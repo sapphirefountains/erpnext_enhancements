@@ -126,10 +126,12 @@ export function can_release(frm) {
 
 /**
  * In milestone billing the base lines bill the milestone's percent; change orders are typed like progress.
- * A Retainage Release application bills no new work at all.
+ * A Retainage Release application bills no new work at all, and a line a change order removed bills nothing
+ * (v1.909.0: it stays on the sheet at zero so the earlier applications still add up).
  */
 export function row_editable(frm, line) {
 	if (kind(frm) === pm.RELEASE) return false;
+	if (Number(line.removed)) return false;
 	return editable(frm) && (schedule(frm).billing_mode !== "Milestones" || !!Number(line.is_change_order));
 }
 
@@ -143,13 +145,20 @@ function rowHtml(frm, line, priced, can) {
 	const c = Number(line.scheduled_value) || 0;
 	const prev = c ? (Number(line.from_previous) * 100) / c : null;
 	const others = Number(line.by_others);
+	const removed = Number(line.removed);
 	const tag = others
 		? `<span class="tag t-oth">${esc(__("BY OTHERS"))}</span>`
+		: removed
+		? `<span class="tag t-oth">${esc(__("REMOVED BY CHANGE ORDER"))}</span>`
 		: Number(line.is_change_order)
 		? `<span class="tag">${esc(__("CHANGE ORDER"))}</span>`
+		: pm.cents(line.co_adjustment)
+		? `<span class="tag">${esc(__("CHANGED BY CHANGE ORDER"))}</span>`
 		: "";
 	const input = others
 		? `<span class="muted">${esc(__("by others"))}</span>`
+		: removed && !can
+		? `<span class="muted">${esc(__("removed"))}</span>`
 		: can
 		? `<input type="text" inputmode="decimal" data-f="pct" aria-label="${esc(__("This period %"))}" value="${esc(
 				line.this_period_pct ? Number(line.this_period_pct) : ""

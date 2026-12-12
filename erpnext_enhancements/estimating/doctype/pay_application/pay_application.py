@@ -21,6 +21,13 @@ Things this is careful about:
 * **A change order row joins from the application whose period reaches its approval date**, and
   "approved this month" means "not on the previous application", so a change order approved in
   March and added to the schedule in June moves line 2 in June, the month it actually moved.
+* **A line's value is the one in force at the end of the period** (v1.909.0). A change order that
+  changed or removed a line applies from the application whose period reaches its approval date, read
+  from the schedule's dated change history (``sov_changes.as_of``), so a reduction approved next month
+  never reaches this month's certificate. Certifying past a value a later change order lowered is
+  refused. The G702's change order summary splits additions from deductions by each change order's
+  net, approved in previous months and this month, and the application stores which change orders it
+  counted (``change_orders_on``), which is also what keeps a counted one from being canceled.
 * **All refusals at once, at certify** (``pay_app_math.refusals``). A pay application that quietly
   computes a defensible-looking wrong number is worse than one that will not certify.
 * **Amending is refused** (it would mint ``PAY-26-0003-1``); a wrong application is canceled, and
@@ -42,6 +49,7 @@ from frappe.utils import add_days, escape_html, flt, getdate, now_datetime
 
 from erpnext_enhancements.estimating import invoicing
 from erpnext_enhancements.estimating import pay_app_math as pm
+from erpnext_enhancements.estimating import sov_changes
 
 LINE_SYNC = ("item_no", "description", "phase_number", "phase_label", "scheduled_value", "by_others")
 LINE_RESULTS = (
@@ -270,7 +278,12 @@ class PayApplication(Document):
 
 	# ------------------------------------------------------------------ pricing
 	def validate(self):
-		sov = frappe.get_doc("Schedule of Values", self.schedule_of_values)
+		# On certify (Frappe sets docstatus 1 before validate on a submit) the schedule is read for update:
+		# its row first, then its lines, the order a change order's approval takes them in
+		# (links.apply_approved_change_order). A locking read sees what committed while it waited, so a change
+		# order approved a moment before is priced in and refuses the certify if this bills past it, and one
+		# approved a moment after waits, then sees this application's billed figures.
+		sov = frappe.get_doc("Schedule of Values", self.schedule_of_values, for_update=self.docstatus == 1)
 		self.project = sov.project
 		self.customer = sov.customer
 		self.billing_mode = sov.billing_mode
@@ -307,14 +320,7 @@ class PayApplication(Document):
 				row.set(field, result[field])
 		for field in TOTALS:
 			self.set(field, priced["totals"][field])
-		prev_keys = set(previous_work)
-		this_month = sum(
-			pm.cents(r.scheduled_value)
-			for r in self.lines
-			if r.is_change_order and r.line_key not in prev_keys
-		)
-		self.co_this_month = pm.dollars(this_month)
-		self.co_previous_months = pm.dollars(pm.cents(self.net_change_orders) - this_month)
+		self.split_change_orders(sov, prev, set(previous_work))
 		if not self.certified_less:
 			self.amount_certified = self.current_payment_due
 		self.billing_context = json.dumps(context, sort_keys=True)
@@ -324,19 +330,31 @@ class PayApplication(Document):
 
 	def sync_lines(self, sov):
 		"""Bring the draft's lines in step with the schedule: its base lines, plus every change order
-		row approved on or before the end of this period. A line no longer on the schedule is kept
-		(and refused at certify, by name) rather than silently dropped."""
+		row approved on or before the end of this period, each at its value at the end of the period. A
+		line no longer on the schedule is kept (and refused at certify, by name) rather than silently
+		dropped."""
 		end = getdate(self.period_to) if self.period_to else None
 		existing = {r.line_key: r for r in self.lines if r.line_key}
 		rows = []
 		on_schedule = set()
 		excluded = []
-		orders = [line.change_order for line in sov.lines if line.change_order]
+		entries = sov_changes.effective_entries(
+			sov.lines, sov_changes.entries_from_rows(sov.get("change_log") or [])
+		)
+		orders = {line.change_order for line in sov.lines if line.change_order}
+		orders |= {e["change_order"] for e in entries if e["change_order"]}
 		canceled = set(
-			frappe.get_all("Change Order", filters={"name": ["in", orders], "docstatus": 2}, pluck="name")
+			frappe.get_all(
+				"Change Order", filters={"name": ["in", sorted(orders)], "docstatus": 2}, pluck="name"
+			)
 			if orders
 			else []
 		)
+		entries = [e for e in entries if e["change_order"] not in canceled]
+		by_key = {}
+		for entry in entries:
+			by_key.setdefault(entry["line_key"], []).append(entry)
+		current_values = {}
 		for line in sov.lines:
 			if line.change_order in canceled:
 				continue
@@ -346,6 +364,13 @@ class PayApplication(Document):
 			on_schedule.add(line.line_key)
 			row = existing.get(line.line_key)
 			values = {f: line.get(f) for f in LINE_SYNC}
+			value, adjustment, removed = sov_changes.as_of(line, by_key.get(line.line_key), end)
+			if not line.by_others and value != pm.cents(line.scheduled_value):
+				current_values[line.line_key] = flt(line.scheduled_value)
+			if not line.by_others:
+				values["scheduled_value"] = pm.dollars(value)
+			values["co_adjustment"] = 0 if line.change_order else pm.dollars(adjustment)
+			values["removed"] = removed
 			values["is_change_order"] = 1 if line.change_order else 0
 			values["line_key"] = line.line_key
 			if row is None:
@@ -362,13 +387,44 @@ class PayApplication(Document):
 			for key, r in existing.items()
 			if key not in on_schedule and (flt(r.this_period_pct) or flt(r.stored))
 		]
+		# A change order with lines approved after the period is left out of it the same way, rows or not.
+		later = [
+			e["change_order"]
+			for e in entries
+			if end and e["change_order"] and sov_changes.iso(e["approved_on"]) > sov_changes.iso(end)
+		]
+		excluded = list(dict.fromkeys(excluded + later))
 		self.flags.on_schedule = on_schedule
 		self.flags.excluded_change_orders = excluded
+		self.flags.change_entries = entries
+		self.flags.current_values = current_values
 		# Existing rows go back as themselves (same child row names), new ones as dicts. append() keeps an
 		# existing row's old idx (frappe v16.56 Document.append), so renumber after.
 		self.set("lines", rows)
 		for i, row in enumerate(self.lines, start=1):
 			row.idx = i
+
+	def split_change_orders(self, sov, prev, prev_keys):
+		"""The G702's change order summary: additions and deductions, approved in previous months and this
+		month, each change order classed by what its lines net to (``sov_changes.g702_split``).
+
+		"Previous months" are the change orders the previous application counted. An application certified
+		before v1.909.0 stored no list; for it, the change orders whose rows it carried are the ones it
+		counted, which is the rule this summary used then."""
+		nets = sov_changes.nets_in_effect(self.flags.change_entries or [], self.period_to)
+		if prev is not None and (prev.get("change_orders_on") or "").strip():
+			before = set(sov_changes.counted(prev.change_orders_on))
+		else:
+			rows = {line.line_key: line.change_order for line in sov.lines if line.change_order}
+			before = {rows[key] for key in prev_keys if key in rows}
+		split = sov_changes.g702_split(nets, before)
+		self.co_previous_additions = pm.dollars(split["previous_additions"])
+		self.co_previous_deductions = pm.dollars(split["previous_deductions"])
+		self.co_this_month_additions = pm.dollars(split["this_additions"])
+		self.co_this_month_deductions = pm.dollars(split["this_deductions"])
+		self.co_previous_months = pm.dollars(split["previous_net"])
+		self.co_this_month = pm.dollars(split["this_net"])
+		self.change_orders_on = json.dumps(sorted(nets))
 
 	def apply_milestone(self, sov):
 		"""Milestone billing: every base line bills the milestone's percent, each milestone once.
@@ -454,6 +510,7 @@ class PayApplication(Document):
 		the schedule's own rows approved after this period, and any customer-approved change order that
 		was never added to the schedule (a closed schedule takes no more)."""
 		on_schedule = {line.change_order for line in sov.lines if line.change_order}
+		on_schedule |= {r.change_order for r in sov.get("change_log") or [] if r.change_order}
 		approved = frappe.get_all(
 			"Change Order",
 			filters={"project": sov.project, "docstatus": 1, "customer_approved": 1},
@@ -490,6 +547,7 @@ class PayApplication(Document):
 			"excluded_change_orders": self.unbilled_change_orders(sov)
 			if self.application_type == pm.FINAL
 			else list(self.flags.excluded_change_orders or ()),
+			"current_values": dict(self.flags.current_values or {}),
 		}
 		reasons = [msg for _code, msg in pm.refusals(context, priced)]
 		# Only a progress application has to bill something: a release bills no work by definition, and a

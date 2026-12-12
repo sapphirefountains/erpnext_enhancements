@@ -1,0 +1,111 @@
+{
+ "actions": [],
+ "creation": "2026-12-11 12:00:00.000000",
+ "description": "One change a change order makes to the project's schedule of values: a new line, a line changed up or down, or a line removed.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "action",
+  "item_no",
+  "description",
+  "current_value",
+  "amount",
+  "new_value",
+  "column_break_floor",
+  "billed_to_date",
+  "line_key"
+ ],
+ "fields": [
+  {
+   "columns": 1,
+   "default": "Change",
+   "fieldname": "action",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Action",
+   "options": "Add\nChange\nRemove",
+   "reqd": 1,
+   "description": "Add a new scope line, change a line's amount up or down, or remove a line (it stays on the schedule at zero)."
+  },
+  {
+   "columns": 1,
+   "fieldname": "item_no",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Item",
+   "read_only_depends_on": "eval:doc.action=='Add'",
+   "description": "The schedule of values line to change or remove, by its item number (2.1). Blank for a new line."
+  },
+  {
+   "columns": 3,
+   "fieldname": "description",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Description of Work",
+   "read_only_depends_on": "eval:doc.action!='Add'",
+   "description": "For a new line, what it is. For a changed or removed line, copied from the schedule."
+  },
+  {
+   "columns": 1,
+   "fieldname": "current_value",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Now",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "The line's value on the schedule before this change order. Frozen when the change order is locked."
+  },
+  {
+   "columns": 2,
+   "fieldname": "amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Change",
+   "read_only_depends_on": "eval:doc.action=='Remove'",
+   "description": "The change, signed: 2,000 adds, -2,000 takes off. A new line's amount. A removal is minus what the line is worth now."
+  },
+  {
+   "columns": 1,
+   "fieldname": "new_value",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "New",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_floor",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "billed_to_date",
+   "fieldtype": "Currency",
+   "label": "Billed to Date",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Billed on the line so far, retainage included: the lowest the line can go."
+  },
+  {
+   "fieldname": "line_key",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Line Key",
+   "no_copy": 1,
+   "print_hide": 1,
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-11 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Project Enhancements",
+ "name": "Change Order Line",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

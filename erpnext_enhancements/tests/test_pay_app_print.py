@@ -264,6 +264,33 @@ class TestRender(_JinjaCase):
 		self.assertRegex(text, r"Total deductions -500\.00")
 		self.assertRegex(text, r"Approved this month \(net\) 1,000\.00")
 
+	def test_the_stored_change_order_summary_splits_by_month_and_sign(self):
+		# v1.909.0: additions and deductions approved in previous months and this month, each change order
+		# classed by what its lines net to, all stored on the application.
+		doc = _sample(
+			change_orders_on='["CO-1", "CO-2", "CO-3"]',
+			co_previous_additions=1500.0,
+			co_previous_deductions=0.0,
+			co_this_month_additions=250.0,
+			co_this_month_deductions=-750.0,
+			net_change_orders=1000.0,
+		)
+		text = _text(_render(_NS["G702_HTML"], doc))
+		self.assertRegex(text, r"Change orders Additions Deductions")
+		self.assertRegex(text, r"Approved in previous months 1,500\.00 0\.00")
+		self.assertRegex(text, r"Approved this month 250\.00 -750\.00")
+		self.assertRegex(text, r"Totals 1,750\.00 -750\.00")
+		self.assertRegex(text, r"Net change by change orders 1,000\.00")
+		self.assertNotIn("(net)", text, "the older summary is for applications stored before the split")
+
+	def test_the_continuation_sheet_says_which_lines_a_change_order_changed(self):
+		doc = _sample()
+		doc.lines[0].__dict__.update({"scheduled_value": 0.0, "removed": 1, "co_adjustment": -4000.0})
+		doc.lines[1].__dict__.update({"co_adjustment": -1000.0})
+		text = _text(_render(_NS["G703_HTML"], doc))
+		self.assertIn("Removed by change order", text)
+		self.assertRegex(text, r"Changed by change order: -1,000\.00")
+
 	def test_amount_certified_only_once_certified(self):
 		draft = _text(_render(_NS["G702_HTML"], _sample(amount_certified=2000.0)))
 		self.assertNotIn("2,000.00", draft)

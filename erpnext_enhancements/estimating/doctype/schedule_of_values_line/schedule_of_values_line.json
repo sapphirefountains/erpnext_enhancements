@@ -16,6 +16,9 @@
   "billed_to_date",
   "change_order",
   "approved_on",
+  "co_adjustment",
+  "removed",
+  "changed_by",
   "source_lines",
   "line_key"
  ],
@@ -99,6 +102,30 @@
    "read_only": 1
   },
   {
+   "fieldname": "co_adjustment",
+   "fieldtype": "Currency",
+   "label": "Changed by Change Orders",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "How much approved change orders have added to this line or taken off it. Its value as signed is the scheduled value less this."
+  },
+  {
+   "fieldname": "removed",
+   "fieldtype": "Check",
+   "label": "Removed by Change Order",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "A change order removed this line. It stays on the schedule at nothing, so earlier pay applications still add up."
+  },
+  {
+   "fieldname": "changed_by",
+   "fieldtype": "Data",
+   "label": "Change Orders",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "The approved change orders that changed this line, oldest first."
+  },
+  {
    "description": "The estimate lines this row was made from.",
    "fieldname": "source_lines",
    "fieldtype": "Small Text",
@@ -118,7 +145,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-10 14:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Schedule of Values Line",

@@ -691,6 +691,11 @@ doc_events = {
 	# instrument. Change Order is this app's own DocType, but its controller lives in
 	# project_enhancements and the rule belongs with the billing. See estimating/links.py.
 	"Change Order": {
+		# v1.909.0: approval changes the contract. Submitting a change order (both approvals are
+		# required) applies it to the project's locked schedule of values at once: its lines add,
+		# change or remove schedule lines, or a lump sum becomes a change-order row. A line taken
+		# below what has been billed on it refuses the submit.
+		"on_submit": "erpnext_enhancements.estimating.links.apply_approved_change_order",
 		"before_cancel": "erpnext_enhancements.estimating.links.guard_change_order_cancel",
 		# ...and one canceled before any certified application had it leaves every schedule of values.
 		"on_cancel": "erpnext_enhancements.estimating.links.drop_canceled_change_order",

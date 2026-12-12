@@ -23,13 +23,29 @@ something. Approval arrives by signature, by email, or in a meeting, and `custom
 is where a person says which. Pretending a portal click is the only valid form would mean the
 common case gets recorded as nothing at all.
 
+Raising one from the schedule of values
+----------------------------------------
+
+``raise_change_order`` is the simple path (v1.909.0): from a locked schedule of values, pick lines and
+for each add a new one, change one up or down, or remove one, give the reason, and the draft change
+order exists, priced by its lines. Approval and the lock are the same two buttons and submit as any
+other change order's. Every check is the change order's own controller's
+(``ChangeOrder._check_schedule_lines``), so the dialog and the form cannot disagree about what is
+allowed.
+
 Indentation note: this file is 4-space, matching the rest of ``api/``. See ``api/README.md``.
 """
+
+import json
 
 import frappe
 from frappe import _
 
-from erpnext_enhancements.project_enhancements.doctype.change_order.change_order import APPROVAL_FLAG
+from erpnext_enhancements.estimating import sov_changes
+from erpnext_enhancements.project_enhancements.doctype.change_order.change_order import (
+    APPROVAL_FLAG,
+    insert_with_retry,
+)
 from erpnext_enhancements.quality import change_orders
 
 
@@ -125,6 +141,77 @@ def revoke_approval(change_order, which):
     doc.flags[APPROVAL_FLAG] = True
     doc.save()
     return _state(doc)
+
+
+@frappe.whitelist(methods=["POST"])
+def raise_change_order(schedule, reason, changes, cause=None):
+    """A draft change order against a schedule of values, in one step. Returns ``{"name", "cost_impact"}``.
+
+    ``changes`` is a list, or its JSON, of ``{"action", "line_key", "description", "amount",
+    "new_value"}``: ``Add`` a new line (``description`` and ``amount``), ``Change`` a line (``amount``,
+    the signed change, or ``new_value``, what the line should be worth, turned into the change against
+    its value now), or ``Remove`` a line (its amount is the line's whole value, worked out by the change
+    order). ``reason`` is what the customer reads first, the change order's "what was asked for";
+    ``cause`` is one of the change order causes, Customer Request when not given.
+
+    Needs read on the schedule and create on Change Order, checked here: a whitelisted function is
+    reachable by any signed-in user. The change order's controller refuses anything else, every reason
+    at once, and nothing is made.
+    """
+    # Imported here, not at the top: the approval-stamp suite loads this module over a frappe stub
+    # whose frappe.utils has none of these.
+    from frappe.utils import escape_html, flt, nowdate
+
+    sov = frappe.get_doc("Schedule of Values", schedule)
+    sov.check_permission("read")
+    frappe.has_permission("Change Order", "create", throw=True)
+    if isinstance(changes, str):
+        try:
+            changes = json.loads(changes or "[]")
+        except ValueError:
+            frappe.throw(_("The lines could not be read. Reload the page and try again."))
+    if not isinstance(changes, list) or not changes:
+        frappe.throw(_("Pick at least one line to add, change or remove."), title=_("Nothing to change"))
+    reason = (reason or "").strip()
+    if not reason:
+        frappe.throw(
+            _("Say why the scope changed. It is the first thing the customer reads."),
+            title=_("Why?"),
+        )
+    cause = cause or "Customer Request"
+    if cause not in change_orders.CAUSES:
+        frappe.throw(_("Cause must be one of {0}.").format(", ".join(change_orders.CAUSES)))
+
+    values = {row.line_key: row.scheduled_value for row in sov.lines if row.line_key}
+    co = frappe.new_doc("Change Order")
+    co.update(
+        {
+            "project": sov.project,
+            "transaction_date": nowdate(),
+            "cause": cause,
+            "client_request_description": f"<p>{escape_html(reason)}</p>",
+        }
+    )
+    for change in changes:
+        if not isinstance(change, dict):
+            frappe.throw(_("The lines could not be read. Reload the page and try again."))
+        action = (change.get("action") or "").strip().title()
+        key = change.get("line_key") or None
+        amount = change.get("amount")
+        new_value = change.get("new_value")
+        if action == sov_changes.CHANGE and new_value not in (None, "") and key in values:
+            amount = sov_changes.change_from_new_value(values[key], new_value)
+        co.append(
+            "sov_changes",
+            {
+                "action": action,
+                "line_key": None if action == sov_changes.ADD else key,
+                "description": (change.get("description") or "").strip() if action == sov_changes.ADD else None,
+                "amount": flt(amount),
+            },
+        )
+    insert_with_retry(co)
+    return {"name": co.name, "cost_impact": co.cost_impact}
 
 
 @frappe.whitelist()

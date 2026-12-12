@@ -46,6 +46,11 @@
   "balance_total",
   "co_previous_months",
   "co_this_month",
+  "co_previous_additions",
+  "co_previous_deductions",
+  "co_this_month_additions",
+  "co_this_month_deductions",
+  "change_orders_on",
   "section_retainage",
   "work_retainage_override",
   "stored_retainage_override",
@@ -361,6 +366,48 @@
    "read_only": 1
   },
   {
+   "description": "Change orders approved before this application whose lines net to an addition (G702 change order summary).",
+   "fieldname": "co_previous_additions",
+   "fieldtype": "Currency",
+   "label": "Additions Approved in Previous Months",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "description": "Change orders approved before this application whose lines net to a deduction, shown negative.",
+   "fieldname": "co_previous_deductions",
+   "fieldtype": "Currency",
+   "label": "Deductions Approved in Previous Months",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "description": "Change orders first counted on this application that net to an addition.",
+   "fieldname": "co_this_month_additions",
+   "fieldtype": "Currency",
+   "label": "Additions Approved This Month",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "description": "Change orders first counted on this application that net to a deduction, shown negative.",
+   "fieldname": "co_this_month_deductions",
+   "fieldtype": "Currency",
+   "label": "Deductions Approved This Month",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "description": "The change orders this application counts, as a JSON list: the next application's \"previous months\", and what keeps a counted change order from being canceled.",
+   "fieldname": "change_orders_on",
+   "fieldtype": "Small Text",
+   "hidden": 1,
+   "label": "Change Orders Counted",
+   "no_copy": 1,
+   "print_hide": 1,
+   "read_only": 1
+  },
+  {
    "collapsible": 1,
    "fieldname": "section_retainage",
    "fieldtype": "Section Break",
@@ -520,7 +567,7 @@
  "index_web_pages_for_search": 0,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-08 20:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Estimating",
  "name": "Pay Application",
