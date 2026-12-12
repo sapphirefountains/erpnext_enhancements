@@ -691,7 +691,7 @@ doc_events = {
 	# instrument. Change Order is this app's own DocType, but its controller lives in
 	# project_enhancements and the rule belongs with the billing. See estimating/links.py.
 	"Change Order": {
-		# v1.908.0: approval changes the contract. Submitting a change order (both approvals are
+		# v1.909.0: approval changes the contract. Submitting a change order (both approvals are
 		# required) applies it to the project's locked schedule of values at once: its lines add,
 		# change or remove schedule lines, or a lump sum becomes a change-order row. A line taken
 		# below what has been billed on it refuses the submit.

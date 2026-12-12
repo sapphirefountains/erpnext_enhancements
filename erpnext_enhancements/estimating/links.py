@@ -69,7 +69,7 @@ def apply_approved_change_order(doc, method=None):
 	"""Change Order ``on_submit`` (hooks.py doc_events): put it on the project's schedule of values now.
 
 	Submit needs both approvals, so a submitted change order is an approved one, and approval is what
-	changes the contract (v1.908.0). A change order with lines names its schedule
+	changes the contract (v1.909.0). A change order with lines names its schedule
 	(``schedule_of_values``, set and checked by the change order itself, which needs the schedule
 	locked): saving the schedule applies it (``ScheduleofValues.apply_change_orders``). A lump-sum one
 	becomes a change-order row at its price when the project's schedule is locked and lacks it. A draft

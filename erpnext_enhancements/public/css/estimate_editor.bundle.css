@@ -267,7 +267,7 @@
 }
 .form-section.sf-est-entry .form-section-description { margin-bottom: var(--sf-space-5); }
 
-/* The schedule of values' "Raise a change order" dialog (schedule_of_values.js, v1.908.0): one card per line
+/* The schedule of values' "Raise a change order" dialog (schedule_of_values.js, v1.909.0): one card per line
    with Keep / Change / Remove, new lines under them, and the additions, deductions and net pinned at the
    bottom. Built for a phone first: 16px inputs, 40px targets, the three choices sharing the card's width. */
 .sf-co-raise .co-find { width: 100%; margin-bottom: var(--sf-space-10); }

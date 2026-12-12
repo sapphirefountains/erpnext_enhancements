@@ -265,7 +265,7 @@ class TestRender(_JinjaCase):
 		self.assertRegex(text, r"Approved this month \(net\) 1,000\.00")
 
 	def test_the_stored_change_order_summary_splits_by_month_and_sign(self):
-		# v1.908.0: additions and deductions approved in previous months and this month, each change order
+		# v1.909.0: additions and deductions approved in previous months and this month, each change order
 		# classed by what its lines net to, all stored on the application.
 		doc = _sample(
 			change_orders_on='["CO-1", "CO-2", "CO-3"]',

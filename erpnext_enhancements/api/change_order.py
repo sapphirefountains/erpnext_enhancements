@@ -26,7 +26,7 @@ common case gets recorded as nothing at all.
 Raising one from the schedule of values
 ----------------------------------------
 
-``raise_change_order`` is the simple path (v1.908.0): from a locked schedule of values, pick lines and
+``raise_change_order`` is the simple path (v1.909.0): from a locked schedule of values, pick lines and
 for each add a new one, change one up or down, or remove one, give the reason, and the draft change
 order exists, priced by its lines. Approval and the lock are the same two buttons and submit as any
 other change order's. Every check is the change order's own controller's

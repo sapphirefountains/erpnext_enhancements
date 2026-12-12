@@ -127,7 +127,7 @@ export function can_release(frm) {
 /**
  * In milestone billing the base lines bill the milestone's percent; change orders are typed like progress.
  * A Retainage Release application bills no new work at all, and a line a change order removed bills nothing
- * (v1.908.0: it stays on the sheet at zero so the earlier applications still add up).
+ * (v1.909.0: it stays on the sheet at zero so the earlier applications still add up).
  */
 export function row_editable(frm, line) {
 	if (kind(frm) === pm.RELEASE) return false;

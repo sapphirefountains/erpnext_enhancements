@@ -21,7 +21,7 @@ Things this is careful about:
 * **A change order row joins from the application whose period reaches its approval date**, and
   "approved this month" means "not on the previous application", so a change order approved in
   March and added to the schedule in June moves line 2 in June, the month it actually moved.
-* **A line's value is the one in force at the end of the period** (v1.908.0). A change order that
+* **A line's value is the one in force at the end of the period** (v1.909.0). A change order that
   changed or removed a line applies from the application whose period reaches its approval date, read
   from the schedule's dated change history (``sov_changes.as_of``), so a reduction approved next month
   never reaches this month's certificate. Certifying past a value a later change order lowered is
@@ -404,7 +404,7 @@ class PayApplication(Document):
 		month, each change order classed by what its lines net to (``sov_changes.g702_split``).
 
 		"Previous months" are the change orders the previous application counted. An application certified
-		before v1.908.0 stored no list; for it, the change orders whose rows it carried are the ones it
+		before v1.909.0 stored no list; for it, the change orders whose rows it carried are the ones it
 		counted, which is the rule this summary used then."""
 		nets = sov_changes.nets_in_effect(self.flags.change_entries or [], self.period_to)
 		if prev is not None and (prev.get("change_orders_on") or "").strip():

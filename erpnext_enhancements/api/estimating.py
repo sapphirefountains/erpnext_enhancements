@@ -888,7 +888,7 @@ def add_change_orders(schedule):
 	(its signed ``cost_impact``, a credit negative) and the date the customer approved it, which is
 	the date that decides the first application it bills on. Returns how many rows were added.
 
-	From v1.908.0 a change order reaches a locked schedule by itself when it is submitted
+	From v1.909.0 a change order reaches a locked schedule by itself when it is submitted
 	(``estimating/links.apply_approved_change_order``), so this is for the ones approved before the
 	schedule was locked. A change order with lines changes the schedule's own rows and is skipped here.
 	"""

@@ -14,7 +14,7 @@ milestone-2 endpoints in ``api/estimating.py`` against an in-memory ``frappe`` s
   approved by the end of its period, counts a change order as "this month" only when it is new, bills
   a milestone's percent on every line, defaults the amount certified to the payment due, and refuses at
   certify with every reason at once; only the latest application can be canceled;
-* change orders with lines (v1.908.0): approving one changes a line up or down, removes one (kept at zero,
+* change orders with lines (v1.909.0): approving one changes a line up or down, removes one (kept at zero,
   flagged) or adds one, and the contract with it; canceling takes it back off; the floor is refused at the
   schedule too; a schedule a change order changed stays locked; the change order's own controller prices
   itself from its lines and refuses lines changed after the customer approved them; a pay application
@@ -1024,7 +1024,7 @@ class TestPayApplication(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------------------------------------------
-# Change orders with lines (v1.908.0)
+# Change orders with lines (v1.909.0)
 
 
 def line_change_order(name, lines, approved_on="2026-12-05 09:00:00", number=5, docstatus=1):
@@ -1327,7 +1327,7 @@ class TestPayApplicationChangeOrders(unittest.TestCase):
 		pa1 = application("PAY-1", period_to="2026-11-30")
 		pct(pa1, "k001", 10)
 		certify(pa1)
-		pa1.change_orders_on = None  # certified before v1.908.0
+		pa1.change_orders_on = None  # certified before v1.909.0
 		pa2 = application("PAY-2", period_to="2026-12-31")
 		self.assertEqual((pa2.co_previous_additions, pa2.co_this_month_additions), (1500.0, 0.0))
 

@@ -152,7 +152,7 @@ already sent. A blank override inherits; `0` is a real rate.
   on it through `api/change_order.record_customer_approval`, and marks the estimate **Approved** with a
   link to it (`api/estimating.decide_change_order_request`). The project manager approves and locks the
   change order on its own form, as before; once it is locked it joins the project's locked schedule of
-  values by itself (v1.908.0), or through Add Approved Change Orders if the schedule was still a draft
+  values by itself (v1.909.0), or through Add Approved Change Orders if the schedule was still a draft
   then. **Not Approved** records the reason; New Revision then makes the next try and
   the turned-down revision keeps its status. Both decided statuses freeze the estimate like Superseded,
   an Approved one is never revised, and the Quotes overview reads them as accepted and rejected. Neither
@@ -368,7 +368,7 @@ G completed + stored = D + E + F            retainage = held before + E x work %
 G702 line 7          = what earlier applications were CERTIFIED for (a short one carries forward)
 ```
 
-### Change orders that add, change or remove lines (v1.908.0)
+### Change orders that add, change or remove lines (v1.909.0)
 
 The operations manager asked for change orders to be simple and to take scope off as well as add it.
 **Raise a Change Order** (the Actions menu of a locked schedule, and a button in its reconciliation

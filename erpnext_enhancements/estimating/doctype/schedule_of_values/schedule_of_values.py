@@ -17,7 +17,7 @@ Things this is careful about:
 * **Manual is the day-one basis**, not a fallback: most jobs have no estimate. "From an estimate"
   fills the lines once (``api/estimating.make_schedule_of_values``) and they stay editable.
 * **A locked schedule is the contract breakdown.** Nobody types over its lines' values; scope changes
-  arrive only by change order. A change order with lines (``Change Order Line``, v1.908.0) adds a line,
+  arrive only by change order. A change order with lines (``Change Order Line``, v1.909.0) adds a line,
   changes one up or down, or removes one, and approving it writes the schedule itself
   (:meth:`ScheduleofValues.apply_change_orders`): a changed line keeps its row at its new value, a
   removed one stays at zero, flagged, and an added one becomes a change-order row. A lump-sum change

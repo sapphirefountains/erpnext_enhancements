@@ -97,7 +97,7 @@ function paint_reconciliation(frm, wrap) {
 }
 
 // ------------------------------------------------------------------------------------------------------------
-// Raise a change order (v1.908.0; the operations manager, 2026-12-11: "make change orders simple and a change
+// Raise a change order (v1.909.0; the operations manager, 2026-12-11: "make change orders simple and a change
 // order could be used to remove scoped items too"). One dialog: the reason, then each line Keep, Change (its
 // new amount) or Remove, and any new lines; it makes the draft change order and opens it, where it is approved
 // and submitted like any other. The hints here only save a round trip: every rule is the change order's own

@@ -27,9 +27,9 @@ Decisions, each for a reason:
   own words. The titles say what the page is ("Application for Payment", "Continuation Sheet")
   and the line numbers and column letters follow the convention every GC's clerk reads.
 * **Every figure is the stored one.** The application stores every number its arithmetic produced
-  (``pay_app_math``), the change-order summary's additions and deductions included (v1.908.0, each
+  (``pay_app_math``), the change-order summary's additions and deductions included (v1.909.0, each
   change order classed by what its lines net to, previous months and this month). Only an application
-  stored before v1.908.0, which has no such figures, falls back to splitting its change-order rows by
+  stored before v1.909.0, which has no such figures, falls back to splitting its change-order rows by
   sign in the template. A certified application is a record and its paper must not move when anything
   else does.
 * **Line 7 is "amounts certified on earlier applications"**, because that is what it is here: a
@@ -200,8 +200,8 @@ _SUMMARY = (
 )
 
 # The change-order summary, as the industry's form lays it out: additions and deductions, approved in
-# previous months and this month, their totals, and the net. All stored (v1.908.0), each change order
-# classed by what its lines net to. An application stored before v1.908.0 has no change_orders_on and
+# previous months and this month, their totals, and the net. All stored (v1.909.0), each change order
+# classed by what its lines net to. An application stored before v1.909.0 has no change_orders_on and
 # none of the four figures, so it keeps the summary it was printed with: the nets by month, and its
 # change-order rows split by sign.
 def _co_split_row(label, add_expr, ded_expr, strong=False):
@@ -365,7 +365,7 @@ def _cell(expr_html, right=True):
 
 # One continuation-sheet row. A line by others is listed and never billed, so its money cells are
 # dashes; a percent of a zero line is None, never 0%. A line a change order removed or changed says so
-# under its description (v1.908.0): it stays on the sheet, at its value after the change.
+# under its description (v1.909.0): it stays on the sheet, at its value after the change.
 _G703_ROW = (
 	'      <tr style="page-break-inside:avoid;">\n'
 	+ _cell(_text('row.get("item_no")'), right=False)

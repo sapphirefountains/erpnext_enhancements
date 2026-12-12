@@ -1057,7 +1057,7 @@ jobs:
       # holds the browser twin to the same cases. No frappe stub.
       - name: Pay application arithmetic (G702 / G703)
         run: python -m unittest erpnext_enhancements.tests.test_pay_app_math -v
-      # Change orders against a schedule of values, as arithmetic (v1.908.0): a change order's lines add,
+      # Change orders against a schedule of values, as arithmetic (v1.909.0): a change order's lines add,
       # change or remove schedule lines and price it; a line below what was billed on it is refused, never
       # clipped; a removed line keeps its row at zero; a value as of a period's end leaves out later
       # changes; the G702 splits additions from deductions by each change order's net. No frappe stub.

@@ -1,4 +1,4 @@
-"""Bench-free tests for change orders against a schedule of values (estimating/sov_changes.py, v1.908.0).
+"""Bench-free tests for change orders against a schedule of values (estimating/sov_changes.py, v1.909.0).
 
 The arithmetic behind "make change orders simple and a change order could be used to remove scoped items
 too" (the operations manager, 2026-12-11), with no frappe at all. What it holds, in made-up numbers:
