@@ -149,5 +149,48 @@ class TestReasonText(unittest.TestCase):
         self.assertEqual(sweeper.reason_text("???", 14), sweeper.reason_text(sweeper.REASON_LIMIT, 14))
 
 
+class _Doc(types.SimpleNamespace):
+    """A Job Interval Document: attributes, and a ``save`` that keeps what was saved."""
+
+    def save(self, ignore_permissions=False):
+        self.saved = {k: v for k, v in vars(self).items() if k != "saved"}
+
+
+class TestCloseOneKeepsTheGuessedEnd(unittest.TestCase):
+    """v1.913.0: the end the sweeper guesses is also kept in ``auto_close_end``. While ``end_time``
+    still equals it, a late clock-out from the Kremio app may replace it (workforce/time_clock.py)."""
+
+    def close(self, status="Open", last_pause_time=None):
+        from unittest import mock
+
+        import erpnext_enhancements.api as api_package
+
+        doc = _Doc(name="JI-1", status=status, start_time=START, last_pause_time=last_pause_time)
+        kiosk = types.ModuleType("erpnext_enhancements.api.time_kiosk")
+        kiosk._stamp_tracking_health = lambda d, settings=None: None
+        kiosk.sync_interval_to_timesheet = lambda d: None
+        gate = types.SimpleNamespace(resolve=lambda d, settings=None: "Skipped", stamp=lambda *a, **k: None)
+        frappe = sys.modules["frappe"]
+        with mock.patch.dict(sys.modules, {"erpnext_enhancements.api.time_kiosk": kiosk}), \
+                mock.patch.object(api_package, "time_kiosk", kiosk, create=True), \
+                mock.patch.object(frappe, "get_doc", lambda doctype, name: doc, create=True), \
+                mock.patch.object(sweeper, "photo_gate", gate), \
+                mock.patch.object(sweeper, "_latest_fix", lambda name: None), \
+                mock.patch.object(sweeper, "_notify", lambda d, limit_hours: None):
+            self.assertTrue(sweeper._close_one("JI-1", 14, NOW, {}))
+        return doc.saved
+
+    def test_the_guessed_end_is_stamped_with_the_end_and_saved(self):
+        saved = self.close()
+        self.assertEqual(saved["end_time"], START + timedelta(hours=14))
+        self.assertEqual(saved["auto_close_end"], saved["end_time"])
+        self.assertEqual((saved["auto_closed"], saved["status"]), (1, "Completed"))
+
+    def test_a_paused_interval_keeps_its_pause_as_the_guessed_end(self):
+        paused_at = START + timedelta(hours=5)
+        saved = self.close(status="Paused", last_pause_time=paused_at)
+        self.assertEqual((saved["end_time"], saved["auto_close_end"]), (paused_at, paused_at))
+
+
 if __name__ == "__main__":
     unittest.main()

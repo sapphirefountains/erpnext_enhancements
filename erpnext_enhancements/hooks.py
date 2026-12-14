@@ -2113,7 +2113,7 @@ doc_events = {
 	"FAC Tool Configuration": {
 		"before_insert": "erpnext_enhancements.ai_governance.fac_tool_categories.set_category_before_insert",
 	},
-	# claude_chat (v1.913.0): a change Claude proposed in Google Chat is an AI Pending Action card with
+	# claude_chat (v1.914.0): a change Claude proposed in Google Chat is an AI Pending Action card with
 	# client_id "claude-chat" and the Claude Chat Request as session_id. When the card's status moves to
 	# Executed, Failed, Cancelled or Expired (gating_api's _transition and the expiry sweep both save the
 	# card), this queues a short job, after the commit, that posts what happened where the answer went:

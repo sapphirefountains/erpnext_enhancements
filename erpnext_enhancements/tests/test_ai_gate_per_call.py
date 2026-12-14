@@ -520,7 +520,7 @@ class TestTimeBoxedExemptions(GateHarness):
 
 
 class TestAlwaysCardClients(GateHarness):
-    """v1.913.0: a client in ALWAYS_CARD_CLIENTS (Claude in Google Chat) gets a card for every
+    """v1.914.0: a client in ALWAYS_CARD_CLIENTS (Claude in Google Chat) gets a card for every
     write. The two exemptions that run a write at once still do for everyone else."""
 
     def _as_client(self, client, tool_name, arguments, exempt_rows=()):

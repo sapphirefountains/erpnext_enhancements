@@ -1,7 +1,7 @@
 # 0020. Claude answers in Google Chat from inside this app, as the person who asked
 
 - **Status:** Accepted
-- **Date:** 2026-12-09 (v1.898.0, PR 1 of 3); PR 2 recorded 2026-12-14 (v1.913.0)
+- **Date:** 2026-12-09 (v1.898.0, PR 1 of 3); PR 2 recorded 2026-12-14 (v1.914.0)
 - **Narrows:** [0011](0011-retire-google-chat-and-coworker-chat.md). 0011 stays in force: the
   Google Chat mirror and the coworker chat product are gone and are not coming back. This record
   adds something 0011 did not consider, a Chat **app** that answers questions, and explains why it
@@ -122,45 +122,61 @@ the app normally and the feature reports itself not ready.
   hold each question and answer; only System Managers can read them, and they cannot be shared,
   emailed, exported or printed.
 
-## PR 2 (v1.913.0): spaces, the room rule, changes as cards
+## PR 2 (v1.914.0): spaces, the room rule, changes as cards
 
 Built 2026-12-14 after the operations manager picked it, alongside the setup of PR 1. Decision 5's
-three parts, and how each was made to fail toward safety:
+three parts, the manager's rules for it, and how each was made to fail toward safety:
+
+**Everything is off until a System Manager ticks it.** Claude Chat Settings has a tool table and a
+space table. A tool or space with no ticked row is off; the Load buttons add rows unticked; no row can
+add a tool that is on neither of the code's lists. In a space that is not ticked the app posts nothing
+at all, whatever the event: adding the app to a space does not switch it on there. A conversation Chat
+calls a direct message counts as one only when it is the asker and the app alone (Chat's
+`singleUserBotDm`, or the member list when that mark is missing); with anyone else in it, it is a space.
 
 **The room rule fails toward privacy.** In a space, the job collects the records each tool result put
 in front of Claude: the record a `get_document` or `fetch` names and every record in its result, each
-`search` hit, the whole doctype for a `list_documents` (a list also says how many there are). An app
-tool whose board or summary reads records the rule cannot list makes the answer private, and so does
-an earlier private answer in the same conversation. The members come from the Chat API's own list,
-read as the app; a Google Group, anyone not linked, a disabled account, a list that does not include
-the asker, or a list that cannot be read makes the answer private. For each person and record the
-check is Frappe's own `has_permission` as that person, with the asker's readable field levels as the
-bar; a whole doctype needs unrestricted read. A private answer is a Chat private message to the asker
-in the space, and the thread gets a note with no data in it. While Claude works, a space sees only a
-count of steps, never a record's name. An answer never mentions anyone.
+search hit (a hit it cannot name makes the answer private), the whole doctype for a `list_documents`
+(a list also says how many there are; one that suggests records of another doctype is private). An
+app tool whose board or summary reads records the rule cannot list makes the answer private, and so do
+a failed call, whose error may quote anything, and an earlier private answer in the same conversation.
+The members come from the Chat API's own list, read as the app; a Google Group, anyone not linked, a
+disabled account, a list that does not include the asker, a list that cannot be read, or a space that
+people outside it can find and read makes the answer private. For each person and record the check is
+`frappe.permissions.has_permission` as that person, plus field levels: Frappe Assistant Core from 3.4.0
+hands Claude only the fields the asker may read, so the asker's levels are the bar; with an older FAC
+every level the doctype uses is. A whole doctype needs unrestricted read, with each list-condition hook
+(the doctype's own and `"*"`, as ERPNext registers) called for that person as Frappe calls it, and no
+Permission Query server script. The check has a 60-second budget and a 60-record cap. A private answer
+is a Chat private message to the asker in the space, and the thread gets a note with no data in it.
+While Claude works, a space sees only a count of steps. An answer never mentions anyone.
 
 **No link button and no account refusal in a space.** A button there could be pressed by someone
-else, and a refusal would tell the room about one person's account. People link in a direct message.
+else, and a refusal would tell the room about one person's account. People link in a direct message;
+a refusal raised while answering goes to the asker privately.
 
-**Changes go through the gate, and fail closed.** `create_document`, `update_document` and
-`create_followup_task` are offered only while Claude Chat Settings' **Allow changes** is ticked, AI
-write gating is on, and the gate is attached to Frappe Assistant Core's tool class in the job's process
-(its marker on `BaseTool._safe_execute`). If any of the three is not seen to hold, Claude only reads.
-The build fails if a change tool is not one the gate counts as a write. The job names itself to the
-gate (client `claude-chat`, the request as session), so each card records where it came from, and an
-`on_update` hook on AI Pending Action posts its outcome back in Chat, with the summary only where the
-answer was not public. The hook only queues, after the commit, and never raises: a note must never
-stop or slow a decision.
-
-**A tool table that can only take tools away.** Claude Chat Settings lists the tools; an unticked one
-is not offered. A tool with no row is on, so a tool added in code later needs no one to touch the
-table, and the table cannot add a tool that is on neither list. The settings controller labels a row
-it does not recognize instead of refusing it, so a tool the code stops offering cannot make the page
-unsaveable (the Single trap in the repository CLAUDE.md).
+**Every change is a card in the asker's name, and changes fail closed.** `create_document`,
+`update_document` and `create_followup_task` are offered only while one is ticked, AI write gating is
+on, and the gate is attached to Frappe Assistant Core's tool class in the job's process (its marker on
+`BaseTool._safe_execute`); the last two are checked again at each call. The job runs as the asker, so
+the card's `requested_by` is them. The gate makes no exception for this client: its
+`ALWAYS_CARD_CLIENTS` names `claude-chat`, and a call from it skips the per-call rule (a Task moved to
+Working runs at once for other assistants) and the settings exemption list (a Comment or ToDo). That
+rule lives in the gate, not here, because only the gate can make it; it can only add cards. The build
+fails if a change tool is not one the gate counts as a write, or if `claude-chat` leaves that set. An
+`on_update` hook on AI Pending Action posts each card's outcome back in Chat, with the summary only
+where the answer was not public. The hook only queues, after the commit, and never raises: a note must
+never stop or slow a decision.
 
 **Setup step 5 moved off TEST.** TEST's outbound lockdown blocks the fetch of Google's signing
 certificates and the Anthropic API, so every event there is refused before its email is read. The
 email check now runs on production with the Chat app visible to one person.
+
+**An independent review before it was offered for merge** found the rule calling `frappe.has_permission`
+with `print_logs`, which frappe 16.63.2's top-level function does not take: every check raised, and the
+fail-closed catch made every answer in a populated space private, silently. It also found the search
+shapes, list suggestions, failed calls, wildcard hooks, discoverable spaces and unmarked direct
+messages above. All were fixed in the same PR, with tests on stubs that carry 16.63.2's real signatures.
 
 ## Residual risks
 
@@ -171,7 +187,7 @@ Accepted in review, written down so they are not rediscovered as surprises:
   a token in transit, inside its lifetime, could pair it with a body of their own. TLS is what stands
   in the way, and the token's short lifetime bounds the window. Nothing in PR 1 writes, so the most
   such a body could do is ask a question as a linked person and have the answer posted to that
-  person's own direct message. From PR 2 such a body could also ask in a space, where the room rule
+  person's own direct message. From PR 2 such a body could also ask in a ticked space, where the room rule
   still decides who sees the answer, and propose a change, which still waits for that person's own
   confirmation in the Desk.
 - **The room rule is checked once, when the answer is posted.** Someone who joins the space later can

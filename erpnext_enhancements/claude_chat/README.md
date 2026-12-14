@@ -5,7 +5,7 @@ through the AI tools this app already gives assistants, **as the person who aske
 only what that person can see in ERPNext. Why it is built this way, and how it relates to the
 retired Google Chat mirror, is in [ADR 0020](../../decisions/adr/0020-claude-in-google-chat.md).
 
-**PR 2 of three (v1.913.0).** PR 1 (v1.898.0) answered direct messages and only read. PR 2 adds:
+**PR 2 of three (v1.914.0).** PR 1 (v1.898.0) answered direct messages and only read. PR 2 adds:
 
 - **Spaces, one at a time.** In a space a System Manager has switched on, mention the app and it
   answers in the thread, but only when everyone in the space may read what the answer drew on.

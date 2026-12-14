@@ -20,6 +20,12 @@ so the hours get a second look — the supervisor digest lists them and My Day b
 and the employee and their ``reports_to`` are emailed. The technician can then file a
 Missed Clock-Out correction with the real time.
 
+The guessed end is also kept in ``auto_close_end`` (v1.913.0). A clock-out from the Kremio
+app that was made before that end but reached the site after it may replace it, held for a
+manager's approval, while ``end_time`` still equals ``auto_close_end``; see
+``workforce/time_clock.py``. Intervals closed before v1.913.0 have no ``auto_close_end`` and
+never qualify.
+
 Stamp-first, at-most-once, per-interval: the closing fields are set before anything
 else touches the row, the candidate query only ever sees Open/Paused rows so a closed
 one is never revisited, and each interval is its own try/except with a commit, so one
@@ -138,12 +144,17 @@ def _close_one(name, limit_hours, now, settings):
 		doc.status, doc.start_time, doc.last_pause_time, _latest_fix(doc.name), limit_hours, now
 	)
 
-	# Stamp first. Everything below is derived from these five fields.
+	# Stamp first. Everything below is derived from these fields.
 	doc.end_time = end_time
 	doc.status = "Completed"
 	doc.last_pause_time = None
 	doc.auto_closed = 1
 	doc.auto_close_reason = reason_text(reason, limit_hours)
+	# The guessed end, kept apart from end_time: while the two still agree, nobody has
+	# changed the end since, which is the one case a late clock-out from the Kremio app
+	# may replace (workforce/time_clock.py). Before the column exists (deploy, then
+	# migrate) the save simply leaves it out.
+	doc.auto_close_end = end_time
 
 	# Photo gate: stamp the verdict, never prompt (there is nobody to ask).
 	status = photo_gate.resolve(doc, settings=settings)
