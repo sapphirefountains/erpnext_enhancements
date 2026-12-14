@@ -168,7 +168,9 @@ CONFIG = {
 			"custom_lead_source",
 			# v1.916.0: required on a NEW event deal (crm_enhancements/event_site.require_on_save), so
 			# asked here too. Their own depends_on shows them only once Events is among the value
-			# streams, and their mandatory_depends_on makes the page ask, as the Desk form does.
+			# streams. Their mandatory_depends_on is checked here on create only (editor.js
+			# required_now), naming them before anything is sent; once the deal exists the page's
+			# autosave checks no requirement, unlike the Desk form, which asks on every save.
 			"custom_water_source",
 			"custom_electricity_source",
 		],

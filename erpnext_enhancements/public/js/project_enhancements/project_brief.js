@@ -120,12 +120,15 @@ function open_project_brief(frm) {
 	});
 }
 
-/** Format a value for display, falling back to a blank underline slot. */
+/** Format a value for display, falling back to a blank underline slot. Line
+ * breaks survive, after escaping, as the row note's do: an event's Water Source
+ * or Electricity Source is often written over two lines (v1.916.0), and the
+ * HTML would otherwise run them together. */
 function slot(value) {
 	if (value === null || value === undefined || value === "") {
 		return '<span class="sf-blank"></span>';
 	}
-	return frappe.utils.escape_html(String(value));
+	return frappe.utils.escape_html(String(value)).replace(/\r?\n/g, "<br>");
 }
 
 function fmt_date(value) {

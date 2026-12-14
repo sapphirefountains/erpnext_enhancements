@@ -312,6 +312,13 @@ class TheHook(unittest.TestCase):
 				event_site.require_on_save(FakeDoc(_deal("Events")))
 		FRAPPE.flags = Flags()
 
+	def test_a_restored_deal_comes_back_as_it_was(self):
+		"""Deleted Document > Restore inserts the old deal, so it is new to the hook, and frappe sets
+		flags.from_restore before that insert (v16.63.2). Refusing it would leave no way back."""
+		event_site.require_on_save(FakeDoc(_deal("Events", status="Needs Analysis"), from_restore=True))
+		source = EVENT_SITE_PY.read_text(encoding="utf-8")
+		self.assertIn("flags.from_restore", source)
+
 	def test_does_nothing_before_the_fields_exist(self):
 		"""doc_events fire in ERPNext's test bootstrap, before fixtures sync."""
 		STATE["meta_fields"] = set()
@@ -368,6 +375,34 @@ class TheBrowserTwin(unittest.TestCase):
 		]
 		out = self.run_js({"project": event_site.PROJECT_SHOWN_WHEN}, docs)
 		self.assertEqual(out["project"], [True, True, True, False, False])
+
+	def test_the_brief_keeps_a_two_line_value_on_two_lines_and_escaped(self):
+		"""project_brief.js ``slot`` draws every text row, these two included. Its own source runs
+		here beside a stand-in for frappe.utils.escape_html that escapes as frappe's does."""
+		source = (APP / "public" / "js" / "project_enhancements" / "project_brief.js").read_text(encoding="utf-8")
+		match = re.search(r"^function slot\(value\) \{.*?^\}", source, re.S | re.M)
+		self.assertIsNotNone(match, "project_brief.js has no top-level slot(value)")
+		runner = (
+			"const frappe = { utils: { escape_html: (s) => String(s).replace(/&/g, '&amp;')"
+			".replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;') } };\n"
+			+ match.group(0)
+			+ "\nconst values = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));\n"
+			"process.stdout.write(JSON.stringify(values.map(slot)));\n"
+		)
+		values = ["Hose bib, north stage\r\n50 ft from the fountain", "<b>panel</b>\nbring 100 ft", "One line", ""]
+		result = subprocess.run(
+			[self.node, "-e", runner], input=json.dumps(values), capture_output=True, text=True, encoding="utf-8"
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual(
+			json.loads(result.stdout),
+			[
+				"Hose bib, north stage<br>50 ft from the fountain",
+				"&lt;b&gt;panel&lt;/b&gt;<br>bring 100 ft",
+				"One line",
+				'<span class="sf-blank"></span>',
+			],
+		)
 
 
 class TheWiring(unittest.TestCase):

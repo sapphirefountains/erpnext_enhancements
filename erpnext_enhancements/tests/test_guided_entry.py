@@ -197,6 +197,31 @@ out.steps = {
 		custom_value_stream: [{ value_stream: "Design" }],
 	}).map((f) => f.fieldname),
 	missing_required_blank: kit.missing_required(steps[0].fields, { party_name: "  ", opportunity_from: "Customer", custom_value_stream: [{}] }).map((f) => f.fieldname),
+	// v1.916.0: the third argument says which fields their mandatory_depends_on requires now.
+	missing_required_by_condition: kit.missing_required(
+		[
+			{ fieldname: "custom_water_source", label: "Water Source", mandatory_depends_on: "eval:1" },
+			{ fieldname: "custom_electricity_source", label: "Electricity Source", mandatory_depends_on: "eval:1" },
+			{ fieldname: "locked", label: "Locked", mandatory_depends_on: "eval:1", read_only: 1 },
+			{ fieldname: "unasked", label: "Unasked" },
+		],
+		{ custom_electricity_source: "Dock outlet" },
+		(field) => !!field.mandatory_depends_on
+	).map((f) => f.fieldname),
+	missing_required_condition_off: kit.missing_required(
+		[{ fieldname: "custom_water_source", label: "Water Source", mandatory_depends_on: "eval:1" }],
+		{},
+		() => false
+	).map((f) => f.fieldname),
+	missing_required_no_condition_reader: kit.missing_required(
+		[{ fieldname: "custom_water_source", label: "Water Source", mandatory_depends_on: "eval:1" }],
+		{}
+	).map((f) => f.fieldname),
+	missing_required_reqd_regardless: kit.missing_required(
+		[{ fieldname: "party_name", label: "Account", reqd: 1 }],
+		{},
+		() => false
+	).map((f) => f.fieldname),
 	editable: kit.editable_fieldnames(steps[0]),
 };
 
@@ -810,6 +835,24 @@ class TestGuidedEntryUnderNode(unittest.TestCase):
 		self.assertEqual(s["missing_required_full"], [])
 		self.assertEqual(s["missing_required_blank"], ["party_name"])
 		self.assertEqual(s["editable"], ["party_name", "opportunity_from", "custom_value_stream"])
+
+	def test_step_one_also_checks_fields_their_condition_requires(self):
+		"""v1.916.0: an event deal's Water Source is required by mandatory_depends_on, not reqd, and
+		until this the page sent the create without it and showed the server's refusal. The editor
+		passes required_now; a read-only field is still never asked for, and reqd still counts."""
+		s = self.out["steps"]
+		self.assertEqual(s["missing_required_by_condition"], ["custom_water_source"])
+		self.assertEqual(s["missing_required_condition_off"], [])
+		self.assertEqual(s["missing_required_no_condition_reader"], [])
+		self.assertEqual(s["missing_required_reqd_regardless"], ["party_name"])
+
+	def test_the_create_check_passes_the_condition_reader(self):
+		"""The pure check only knows a condition if the editor hands it one (editor.js create)."""
+		editor = (JS / "form_kit" / "ui" / "editor.js").read_text(encoding="utf-8")
+		self.assertIn(
+			"this.kit.missing_required(step.fields, this.values, (field) => this.required_now(field))", editor
+		)
+		self.assertIn("required_now(field) {", editor)
 
 	# ---- fields
 

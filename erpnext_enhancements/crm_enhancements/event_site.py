@@ -15,10 +15,17 @@ nothing anyone reads.
 
 **How, in two halves, and why not a plain ``reqd``.**
 
-* **In the browser**, by the fields' ``mandatory_depends_on`` (:data:`REQUIRED_WHEN`). The Desk form
-  and the guided page both refuse to save while it holds and either field is blank, so every save a
-  person makes through a form is covered, new deals and old alike: the six event deals on
-  production that were open or won without a Project on 2026-12-14 ask for both on their next edit.
+* **In the browser**, by the fields' ``mandatory_depends_on`` (:data:`REQUIRED_WHEN`), which is not
+  enforced the same way everywhere:
+
+  - the **Desk form** refuses to save while it holds and either field is blank, new deals and old
+    alike: the six event deals on production that were open or won without a Project on 2026-12-14
+    ask for both on their next edit in the form;
+  - the **guided page and the board's quick add** check it only when they **create** a deal
+    (``public/js/form_kit/ui/editor.js`` ``required_now``), naming the missing fields before
+    anything is sent. Once the deal exists their edits go out through the autosave queue, which
+    checks no requirement, so an old event deal edited there, or moved on the board, saves without
+    them; the fields still show the required asterisk.
 * **On the server**, by :func:`require_on_save` (``validate``), which refuses only a save that
   **opens** the gap (:func:`opened_gaps`): a new event deal without them, a deal that becomes an
   event deal in this save, or a value cleared in this save. Frappe 16.63 never evaluates
@@ -34,6 +41,9 @@ What the server half lets through on purpose, each one a path a plain ``reqd`` w
 * server code acting on its own authority (``flags.ignore_permissions``: the fountain-move
   conversion; the maintenance follow-up and service-call intake are Service deals anyway) and a
   save that asked to skip required fields (``flags.ignore_mandatory``);
+* a deleted deal brought back from Deleted Document. Frappe's ``restore`` re-inserts it, so it looks
+  new, but sets ``flags.from_restore`` first (read at the v16.63.2 tag); it comes back as it was
+  rather than being refused with no form to add the fields in;
 * imports, migrate, patches, installs and the setup wizard.
 
 The halves must agree: :data:`REQUIRED_WHEN` is :func:`required` written for the browser, and
@@ -148,7 +158,8 @@ def _has_fields(doc):
 def require_on_save(doc, method=None):
 	"""``Opportunity.validate``: refuse a person's save that leaves an event deal without its water or
 	electricity source, when this save is what opened the gap. See the module docstring."""
-	if doc.flags.ignore_mandatory or doc.flags.ignore_permissions or _bulk_context():
+	flags = doc.flags
+	if flags.ignore_mandatory or flags.ignore_permissions or flags.from_restore or _bulk_context():
 		return
 	if not _has_fields(doc):
 		return

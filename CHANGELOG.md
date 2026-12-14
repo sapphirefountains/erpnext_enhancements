@@ -37,23 +37,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deal are not a person filling in the form: ERPNext's Declare Lost saves the whole document, the
   Project-creation job saves the deal to link it back, and the Closed Won popup's "No" saves it too.
   Every existing event deal lacks both fields, so each of those would have failed.
-- **In the browser** the fields carry `mandatory_depends_on`, so the Desk form and the guided page
-  refuse to save an event deal without them, new or old. Frappe 16.63 checks `mandatory_depends_on`
-  only in the browser (`Document._get_missing_mandatory_fields` reads `reqd` alone; checked at the
-  v16.63.2 tag, prod's version).
+- **In the browser** the fields carry `mandatory_depends_on`. Frappe 16.63 checks it only in the
+  browser (`Document._get_missing_mandatory_fields` reads `reqd` alone; checked at the v16.63.2 tag,
+  prod's version), and the app's two editors honour it differently:
+  - the **Desk form** refuses every save of an event deal without them, new or old;
+  - the **guided page and the board's quick add** check it only when they **create** a deal: the
+    "Fill these in first" notice names the missing fields before anything is sent. Once the deal
+    exists, their edits go out through the autosave queue, which checks no requirement, so an old
+    event deal edited there, or moved on the board, saves without them. The asterisk still shows.
 - **On the server** a new `Opportunity.validate` hook refuses only a save that *opens* the gap: a
   new event deal without them, a deal that becomes an event deal in that save, or a value cleared
   in that save. An old deal that already lacks them can still change stage on the board, be
   declared Lost, and be linked to its Project. Server code acting on its own authority
-  (`ignore_permissions`, such as the fountain-move conversion), a save with `ignore_mandatory`, and
-  imports, migrate and patches are exempt. ERPNext's Quotation and Sales Order status writes use
-  `db_set` and never reach `validate`.
+  (`ignore_permissions`, such as the fountain-move conversion), a save with `ignore_mandatory`, a
+  deal brought back by Deleted Document > Restore (an insert, so it looks new, but frappe sets
+  `flags.from_restore` first), and imports, migrate and patches are exempt. ERPNext's Quotation and
+  Sales Order status writes use `db_set` and never reach `validate`.
 - **On production (2026-12-14, read-only):** 868 Opportunities, 62 of them event deals (36 Lost,
   21 Closed Won of which 20 have a Project, 3 Needs Analysis, 2 Negotiation/Review). So **6 existing
   deals** ask for both on their next edit in the form: the 5 open ones and the 1 Closed Won deal
   still without a Project. The other 56 are never asked.
 - `tests/test_event_site_fields.py` (new CI step) holds the rule to its cases, runs the fixtures' own
   `eval:` strings under node against the same cases as the Python rule, and checks the placement.
+
+### Changed
+
+- **The guided page's create check now reads `mandatory_depends_on`, for every flow.** Until now
+  `form_kit/steps.js` `missing_required` read the static `reqd` alone: the step-1 fields carried
+  their conditions, and the asterisk showed (`editor.js` `apply_condition`), but the check before
+  `create_record` ignored them, so a new event deal without its Water Source reached the server and
+  came back as a generic save error. `create()` now passes `required_now`, which evaluates a
+  field's `mandatory_depends_on` against the record, skipping a field its own `depends_on` hides.
+  Any other flow whose step-1 field has a `mandatory_depends_on` that holds is asked for it on
+  create too, as the Desk form asks.
+
+### Fixed
+
+- **The Project Brief keeps line breaks in its text rows.** `project_brief.js` `slot()` escaped a
+  value but dropped its line breaks, so a Water Source written over two lines printed as one run-on
+  line (the row note already kept them). It now turns each escaped newline into `<br>`.
+- **Two comments claimed `mandatory_depends_on` is checked on every server save** (the Customer
+  `enforce_industry` entry in `hooks.py`, and `crm_enhancements/data_quality.py`). It is not, at
+  v16.63.2; both now say so. No behaviour change.
 
 ### Deploy notes
 
