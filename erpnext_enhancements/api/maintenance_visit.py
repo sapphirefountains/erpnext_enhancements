@@ -3,7 +3,9 @@
 Three whitelisted endpoints drive the technician's guided visit flow:
 :func:`get_visit_bootstrap` (load + first-open template instantiation),
 :func:`save_visit` (step autosave with optimistic locking and a field
-allowlist) and :func:`finish_visit` (workflow-aware finish). Everything reads
+allowlist) and :func:`finish_visit` (workflow-aware finish). Since v1.917.0,
+:func:`preview_apply_to_all` and :func:`apply_to_all` copy one water feature's work
+done to the visit's other features (``sapphire_maintenance/apply_to_all.py``). Everything reads
 and writes the ordinary **Sapphire Maintenance Record**, so the downstream
 automation chain — Stock Entry, Timesheet, Warranty Claim, Sales Invoice,
 next-visit scheduling — fires exactly as it does for the desk form.
@@ -27,6 +29,10 @@ from erpnext_enhancements.sapphire_maintenance.visit_names import current_visit_
 
 # Imports only frappe, like visit_names.
 from erpnext_enhancements.sapphire_maintenance.item_sizes import size_choices
+
+# Apply to all fountains (v1.917.0): the rules, which import nothing from frappe, and the note.
+from erpnext_enhancements.sapphire_maintenance import apply_to_all as apply_to_all_rules
+from erpnext_enhancements.sapphire_maintenance import apply_to_all_note
 
 DOCTYPE = "Sapphire Maintenance Record"
 # The state a technician's Finish moves a visit into. Kept in step with the record's
@@ -441,6 +447,9 @@ def get_visit_bootstrap(record):
         # v1.712.0: a chemical sold in sizes (1" or 3" tablets) is a size toggle on its line.
         # Never raises.
         "sizes": size_choices(),
+        # v1.917.0: whether this user may change this draft, for the buttons that only a writer
+        # can use (Apply to all fountains). The server checks again on every write.
+        "may_edit": bool(doc.docstatus == 0 and frappe.has_permission(doc.doctype, ptype="write", doc=doc)),
     }
 
 
@@ -676,6 +685,98 @@ def save_visit(record, patch, modified=None):
     }
     state["clock_cleared"] = clock_cleared
     return state
+
+
+def _copyable_visit(record):
+    """The visit, if the caller may fill it in and it has water features to copy between."""
+    doc = _get_record(record)
+    if doc.docstatus != 0:
+        frappe.throw(_("This visit is already submitted."))
+    doc.check_permission("write")
+    serials = apply_to_all_rules.features(doc)
+    if not serials:
+        frappe.throw(_("Apply to all fountains needs a site visit with more than one water feature."))
+    return doc, serials
+
+
+def _feature_labels(doc, serials):
+    return apply_to_all_rules.feature_labels(serials, _feature_names(doc))
+
+
+@frappe.whitelist(methods=["GET", "POST"])
+def preview_apply_to_all(record, source=None):
+    """What **Apply to all fountains** would do on this visit, from ``source``. Changes nothing.
+
+    The dialog's content (v1.917.0): every water feature by name, and for each other one how
+    many lines would be filled, how many are already answered and left as they were, and which
+    required lines would still be blank (readings are never copied). ``source`` defaults to the
+    first feature. The rules are in ``sapphire_maintenance/apply_to_all.py``.
+    """
+    doc, serials = _copyable_visit(record)
+    source = source if source in serials else serials[0]
+    labels = _feature_labels(doc, serials)
+    summary = apply_to_all_rules.describe(apply_to_all_rules.plan(doc, source), labels)
+    summary["features"] = [{"serial": serial, "label": labels[serial]} for serial in serials]
+    summary["modified"] = str(doc.modified)
+    return summary
+
+
+@frappe.whitelist(methods=["POST"])
+def apply_to_all(record, source, targets, modified=None):
+    """Copy the work done on ``source`` to ``targets``, the visit's other water features (v1.917.0).
+
+    The operations manager, 2026-12-14: a technician fills in one fountain and marks the same
+    work complete on the rest in one step. Only lines nothing was entered on are filled, and
+    only work done is copied (``sapphire_maintenance/apply_to_all.py``). The visit is saved the
+    ordinary way, ``doc.save()`` as :func:`save_visit` does, so its permissions, ``validate``
+    and the workflow apply as they do to any edit, with the same optimistic lock.
+
+    The trail is an ``Info`` note on the visit's timeline: which feature to which and every line
+    filled; who and when are the note's own author and time. ``review_history`` shows it in the
+    visit's Review history. An ``Info`` note, because the comment box makes a ``Comment``; and
+    frappe lets a comment's owner rewrite it, which here is whoever pressed Apply, so
+    ``apply_to_all_note.guard_comment`` refuses adding, editing or deleting one by any other way.
+    Nothing is saved and no note is left when there is nothing to fill.
+
+    Args:
+        record: the visit.
+        source: the Serial No whose answers are copied.
+        targets: JSON list of the Serial Nos to fill. Each must be another feature of the visit.
+        modified: the ``modified`` the caller loaded.
+
+    Returns:
+        dict: ``state`` (:func:`_wizard_state`), ``rows`` (each filled row: ``table``, ``name``
+        and the values now on it, for the wizard to show without reloading), and the counts as
+        :func:`preview_apply_to_all` gives them.
+    """
+    doc, serials = _copyable_visit(record)
+    _check_not_stale(doc, modified)
+    if source not in serials:
+        frappe.throw(_("Pick the water feature to copy from."))
+    chosen = frappe.parse_json(targets) if isinstance(targets, str) else targets
+    if not isinstance(chosen, list) or not chosen:
+        frappe.throw(_("Tick at least one water feature to fill."))
+    unknown = [target for target in chosen if target not in serials or target == source]
+    if unknown:
+        frappe.throw(
+            _("{0} is not another water feature of this visit.").format(frappe.utils.escape_html(str(unknown[0])))
+        )
+
+    labels = _feature_labels(doc, serials)
+    result = apply_to_all_rules.plan(doc, source, chosen)
+    rows = []
+    for target in result["targets"]:
+        for table, row, changes in target["fill"]:
+            row.update(changes)
+            rows.append({"table": table, "name": row.name, **changes})
+    if rows:
+        doc.save()
+        apply_to_all_note.add_note(doc, apply_to_all_rules.trail(result, labels))
+
+    summary = apply_to_all_rules.describe(result, labels)
+    summary["state"] = _wizard_state(doc)
+    summary["rows"] = rows
+    return summary
 
 
 @frappe.whitelist(methods=["POST"])

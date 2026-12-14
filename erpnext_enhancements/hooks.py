@@ -1826,8 +1826,20 @@ doc_events = {
 	# EVERY Comment and ToDo, so it returns after reading the row for anything else and never
 	# raises for an unrelated row. before_validate runs even under flags.ignore_validate. Not on
 	# on_trash: deleting one is the safe direction. See knowledge_base/references.py.
+	#
+	# Apply to all fountains (v1.917.0): the note the copy leaves on a visit (an Info Comment starting
+	# "Applied to all fountains:") is what the Visit Review history shows a reviewer, and frappe lets a
+	# comment's owner rewrite it (update_comment checks the owner, not the type; v16.63.2) -- here that
+	# is the technician who pressed Apply. So adding one by any other way than the endpoint, editing one
+	# and deleting one are refused, whoever asks; patches and migrate pass. Also on_trash, unlike the KB
+	# guard: deleting this note is the unsafe direction. Returns at once for any other Comment. See
+	# sapphire_maintenance/apply_to_all_note.py.
 	"Comment": {
-		"before_validate": "erpnext_enhancements.knowledge_base.references.guard_comment",
+		"before_validate": [
+			"erpnext_enhancements.knowledge_base.references.guard_comment",
+			"erpnext_enhancements.sapphire_maintenance.apply_to_all_note.guard_comment",
+		],
+		"on_trash": "erpnext_enhancements.sapphire_maintenance.apply_to_all_note.guard_comment",
 	},
 	"ToDo": {
 		"before_validate": "erpnext_enhancements.knowledge_base.references.guard_todo",

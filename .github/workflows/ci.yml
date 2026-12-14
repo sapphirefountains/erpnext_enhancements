@@ -3788,6 +3788,15 @@ jobs:
       # the history is the browser's, and a superseded answer is dropped.
       - name: Visit Review history page script (escaping, routing, Back)
         run: node scripts/test_visit_review_history.js
+      # Apply to all fountains (v1.917.0): one water feature's work done copied to a site visit's
+      # other features. Guards the copy inventing what nobody checked (a Fail, an N/A, a Yes, a
+      # reading, a note or a photo carried to another fountain), overwriting an answer typed on
+      # one, a submitted or read-only visit being changed, a save that skips the record's own
+      # validate, and the timeline note the reviewer relies on going missing or being forgeable
+      # from the comment box. Runs the real rules, both endpoints against a frappe stub, the
+      # Review history timeline and the wizard's dialog text in node. Own step: its own stub.
+      - name: Apply to all fountains (copy work done, never readings, never overwrite)
+        run: python -m unittest erpnext_enhancements.tests.test_visit_apply_to_all -v
       # Compared with last visit (v1.595.0): each reading beside the same fountain's value at
       # the site's previous approved visit, which the email, the page and the form all read.
       - name: Visit comparison (each reading against the last approved visit)
