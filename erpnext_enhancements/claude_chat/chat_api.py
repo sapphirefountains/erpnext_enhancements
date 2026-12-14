@@ -66,21 +66,53 @@ def access_token(force=False):
 	return token, source
 
 
-def create_message(space, body, message_id=None, thread_name=None):
-	"""Post ``body`` (a Chat Message: ``text``, ``cardsV2``) in ``space``, in ``thread_name`` if given."""
+def create_message(space, body, message_id=None, thread_name=None, private_viewer=None):
+	"""Post ``body`` (a Chat Message: ``text``, ``cardsV2``) in ``space``, in ``thread_name`` if given.
+
+	With ``private_viewer`` (a ``users/{id}``), only that person sees the message ("Only visible to you"
+	in Chat). Only an app can post one, and only with app authentication, which is the only kind this
+	module uses. Google's documentation does not say whether a private message may be a thread reply, so
+	a refusal of one in a thread is tried once more without the thread."""
 	params = {}
 	body = dict(body)
 	if message_id:
 		params["messageId"] = message_id
+	if private_viewer:
+		body["privateMessageViewer"] = {"name": private_viewer}
 	if thread_name:
 		body["thread"] = {"name": thread_name}
 		params["messageReplyOption"] = "REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD"
+	try:
+		return _call("POST", f"{space}/messages", params=params, body=body)
+	except ChatAPIError as e:
+		if not (private_viewer and thread_name and e.status == 400):
+			raise
+	body.pop("thread", None)
+	params.pop("messageReplyOption", None)
 	return _call("POST", f"{space}/messages", params=params, body=body)
 
 
 def update_message(message_name, body, update_mask="text"):
 	"""Replace the fields named in ``update_mask`` of an existing message."""
 	return _call("PATCH", message_name, params={"updateMask": update_mask}, body=body)
+
+
+def list_members(space, max_pages=5):
+	"""Everyone in ``space``, as the Chat API lists them to the app: ``spaces.members.list`` with Google
+	Groups shown (a group's people cannot be listed, and the room rule needs to know one is there). Chat
+	apps, this one included, are never in the list. Raises on any failure: the room rule then answers
+	privately."""
+	memberships, token = [], None
+	for _page in range(max_pages):
+		params = {"pageSize": 1000, "showGroups": "true"}
+		if token:
+			params["pageToken"] = token
+		page = _call("GET", f"{space}/members", params=params)
+		memberships.extend(page.get("memberships") or [])
+		token = page.get("nextPageToken")
+		if not token:
+			return memberships
+	raise ChatAPIError("members", "the space has more members than the room rule reads")
 
 
 def list_spaces(page_size=1):

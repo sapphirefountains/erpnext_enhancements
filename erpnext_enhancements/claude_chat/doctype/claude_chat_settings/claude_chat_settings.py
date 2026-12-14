@@ -4,8 +4,10 @@
 """Claude Chat Settings: the Chat app's identity, who may use it, and the Claude key and model.
 
 Read through ``claude_chat.settings.get`` and never written by code. Every field reads safely before the
-first save: ``enabled`` 0 keeps the module off, so no backfill is needed. :meth:`validate` checks only
-when the module is switched on, so the defaults always save.
+first save: ``enabled`` 0 keeps the module off and ``allow_changes`` 0 keeps Claude read-only, so no
+backfill is needed. :meth:`validate` checks only when the module is switched on, so the defaults always
+save, and it labels the tool table's rows rather than refusing one: a tool the code stops offering must
+never make this page unsaveable.
 """
 
 import re
@@ -28,6 +30,11 @@ class ClaudeChatSettings(Document):
 			self.effort = "medium"
 		if self.max_tool_rounds and not 1 <= cint(self.max_tool_rounds) <= 30:
 			frappe.throw(_("Max Lookup Rounds must be between 1 and 30."))
+		from erpnext_enhancements.claude_chat.settings import tool_kind
+
+		for row in getattr(self, "tools", None) or []:
+			row.tool = (row.tool or "").strip()
+			row.kind = tool_kind(row.tool)
 		if not cint(self.enabled):
 			return
 		problems = []

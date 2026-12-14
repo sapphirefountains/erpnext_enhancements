@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.913.0] - 2026-12-14
+
+### Added
+
+- **Claude in Google Chat, PR 2: spaces, the room rule, and changes as cards** (ADR 0020, decision
+  5). PR 1 (v1.898.0) answered direct messages and only read. It is still off on every site until a
+  System Manager ticks **Enabled** in Claude Chat Settings, and changes stay off until **Allow
+  changes** is ticked too.
+  - **@Claude in a space.** A mention in a space is queued like a direct message, with the working
+    message in the mention's thread. Nobody gets a link button or an account refusal in a space: a
+    button there could be pressed by someone else, and a refusal would tell the room about one
+    person's account. The reply asks them to message the app directly. Being added to a space gets a
+    short note on how answers work there.
+  - **The room rule** (`claude_chat/room.py`). An answer goes in the thread only if everyone in the
+    space may read every record it came from. Otherwise it is sent to the asker alone, as a Chat
+    private message in the space, and the thread gets a note with no data in it. The rule fails
+    toward privacy: an app tool whose result it cannot list (a board or a summary), an earlier
+    private answer in the conversation, a Google Group in the space, anyone not linked or disabled, a
+    member list that does not include the asker, or any failure, all answer privately. Each check is
+    Frappe's own `has_permission` as each member, with the asker's readable field levels as the bar;
+    a `list_documents` result needs unrestricted read of the doctype. In a space the live checklist
+    shows only a count of steps, because a step names a record. Answers never mention anyone: Chat's
+    `<users/…>` markup is taken out, so text inside a record cannot make Claude notify a space.
+  - **Changes, as AI Pending Action cards.** `create_document`, `update_document` and
+    `create_followup_task` are offered only while all three hold, checked on every question: **Allow
+    changes** is ticked, AI write gating is on, and the gate is attached to Frappe Assistant Core's
+    tool class in the job's process. A change goes through the gate as it does from the MCP server,
+    so the asker confirms it in the Desk. The job names itself to the gate (client `claude-chat`,
+    the request as session), and links each card under the answer when Claude leaves the link out.
+  - **A note when a card is decided** (`claude_chat/changes.py`, an `AI Pending Action` `on_update`
+    hook). Executed, Failed, Canceled or Expired is posted where the answer went: the summary in a
+    direct message or a private answer, only the outcome in a space's thread. The hook only queues,
+    after the commit, and never raises, so it cannot stop or slow a decision.
+  - **A tool table** in Claude Chat Settings (new child DocType **Claude Chat Tool**). **Load
+    tools** lists every tool with what it does; an unticked tool is not offered. It can only take
+    tools away. The controller labels a row it does not recognize as **Not offered** instead of
+    refusing it, so a tool the code later drops cannot make the Single unsaveable.
+  - **Claude Chat Request** records where each answer went (Direct message, Thread or Private), why
+    a space's answer went privately, and the cards it proposed. **Test connection** reports whether
+    changes are on, and which condition is missing when they are not.
+
+### Fixed
+
+- **Claude Chat setup step 5 no longer sends the email check to TEST, where it cannot run.** TEST's
+  outbound lockdown blocks the fetch of Google's signing certificates, so every event there is
+  refused before its email is read, and the Anthropic API is blocked too. The check now runs on
+  production with the Chat app visible to one person. The module README and ADR 0020 say why.
+
 ## [1.912.0] - 2026-12-14
 
 ### Added

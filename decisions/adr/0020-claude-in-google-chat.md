@@ -1,7 +1,7 @@
 # 0020. Claude answers in Google Chat from inside this app, as the person who asked
 
 - **Status:** Accepted
-- **Date:** 2026-12-09 (v1.898.0, PR 1 of 3)
+- **Date:** 2026-12-09 (v1.898.0, PR 1 of 3); PR 2 recorded 2026-12-14 (v1.913.0)
 - **Narrows:** [0011](0011-retire-google-chat-and-coworker-chat.md). 0011 stays in force: the
   Google Chat mirror and the coworker chat product are gone and are not coming back. This record
   adds something 0011 did not consider, a Chat **app** that answers questions, and explains why it
@@ -68,7 +68,8 @@ the email in an event. The page links only when Chat shared the person's email a
 account's own; there is no match by display name, which anyone can set. A person whose events carry
 no email cannot be served at all: the allowed domain is required while the feature is on, and an event
 naming no email is refused before the link is read, so a link a System Manager makes in the Desk does
-not help them. The module README's setup checks on TEST that events carry it. The account must have Frappe Assistant Core's **Enable Assistant Access**
+not help them. The module README's setup checks that events carry it, on production with the app
+visible to one person (PR 1 said TEST, where the check cannot run: see PR 2 below). The account must have Frappe Assistant Core's **Enable Assistant Access**
 switch on, the same per-user switch FAC's own endpoint checks. The account's owner is emailed
 whenever a link is made. Every event and the job check the link again, so a disabled account, a
 Website User, or Assistant Access switched off stops working at once. The background job switches to
@@ -121,6 +122,46 @@ the app normally and the feature reports itself not ready.
   hold each question and answer; only System Managers can read them, and they cannot be shared,
   emailed, exported or printed.
 
+## PR 2 (v1.913.0): spaces, the room rule, changes as cards
+
+Built 2026-12-14 after the operations manager picked it, alongside the setup of PR 1. Decision 5's
+three parts, and how each was made to fail toward safety:
+
+**The room rule fails toward privacy.** In a space, the job collects the records each tool result put
+in front of Claude: the record a `get_document` or `fetch` names and every record in its result, each
+`search` hit, the whole doctype for a `list_documents` (a list also says how many there are). An app
+tool whose board or summary reads records the rule cannot list makes the answer private, and so does
+an earlier private answer in the same conversation. The members come from the Chat API's own list,
+read as the app; a Google Group, anyone not linked, a disabled account, a list that does not include
+the asker, or a list that cannot be read makes the answer private. For each person and record the
+check is Frappe's own `has_permission` as that person, with the asker's readable field levels as the
+bar; a whole doctype needs unrestricted read. A private answer is a Chat private message to the asker
+in the space, and the thread gets a note with no data in it. While Claude works, a space sees only a
+count of steps, never a record's name. An answer never mentions anyone.
+
+**No link button and no account refusal in a space.** A button there could be pressed by someone
+else, and a refusal would tell the room about one person's account. People link in a direct message.
+
+**Changes go through the gate, and fail closed.** `create_document`, `update_document` and
+`create_followup_task` are offered only while Claude Chat Settings' **Allow changes** is ticked, AI
+write gating is on, and the gate is attached to Frappe Assistant Core's tool class in the job's process
+(its marker on `BaseTool._safe_execute`). If any of the three is not seen to hold, Claude only reads.
+The build fails if a change tool is not one the gate counts as a write. The job names itself to the
+gate (client `claude-chat`, the request as session), so each card records where it came from, and an
+`on_update` hook on AI Pending Action posts its outcome back in Chat, with the summary only where the
+answer was not public. The hook only queues, after the commit, and never raises: a note must never
+stop or slow a decision.
+
+**A tool table that can only take tools away.** Claude Chat Settings lists the tools; an unticked one
+is not offered. A tool with no row is on, so a tool added in code later needs no one to touch the
+table, and the table cannot add a tool that is on neither list. The settings controller labels a row
+it does not recognize instead of refusing it, so a tool the code stops offering cannot make the page
+unsaveable (the Single trap in the repository CLAUDE.md).
+
+**Setup step 5 moved off TEST.** TEST's outbound lockdown blocks the fetch of Google's signing
+certificates and the Anthropic API, so every event there is refused before its email is read. The
+email check now runs on production with the Chat app visible to one person.
+
 ## Residual risks
 
 Accepted in review, written down so they are not rediscovered as surprises:
@@ -130,7 +171,15 @@ Accepted in review, written down so they are not rediscovered as surprises:
   a token in transit, inside its lifetime, could pair it with a body of their own. TLS is what stands
   in the way, and the token's short lifetime bounds the window. Nothing in PR 1 writes, so the most
   such a body could do is ask a question as a linked person and have the answer posted to that
-  person's own direct message.
+  person's own direct message. From PR 2 such a body could also ask in a space, where the room rule
+  still decides who sees the answer, and propose a change, which still waits for that person's own
+  confirmation in the Desk.
+- **The room rule is checked once, when the answer is posted.** Someone who joins the space later can
+  read the thread's history, and a person whose access is narrowed later keeps what they already saw.
+  Chat's own history setting for the space bounds the first.
+- **The rule trusts the Chat API's member list.** A list that leaves someone out without leaving out
+  the asker would pass. The list is read as the app, and a space that hides members from apps answers
+  privately.
 - **The email claim decides who is in the domain.** With an allowed domain set, an event without an
   email is refused rather than trusted, and the page links only an account whose email matches the
   one Chat shared.

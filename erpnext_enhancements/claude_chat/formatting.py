@@ -18,10 +18,14 @@ _BOLD = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
 _HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$", re.MULTILINE)
 _BULLET = re.compile(r"^(\s*)[-*]\s+", re.MULTILINE)
 _FENCE = re.compile(r"(```.*?```)", re.DOTALL)
+#: Chat's mention markup, ``<users/123>`` or ``<users/all>``. An answer never mentions anyone: in a space
+#: a mention notifies people, and text in a record could ask Claude to write one.
+_MENTION = re.compile(r"<users/[^>]*>")
 
 
 def to_chat_text(text):
-	"""Claude's answer with Markdown links, bold, headings and bullets turned into Chat's markup.
+	"""Claude's answer with Markdown links, bold, headings and bullets turned into Chat's markup, and any
+	mention taken out.
 
 	Fenced code is left exactly as written."""
 	parts = _FENCE.split(text or "")
@@ -34,6 +38,7 @@ def to_chat_text(text):
 		part = _HEADING.sub(lambda m: f"*{m.group(1).strip('*').strip()}*", part)
 		part = _BOLD.sub(lambda m: f"*{m.group(1)}*", part)
 		part = _BULLET.sub(lambda m: f"{m.group(1)}• ", part)
+		part = _MENTION.sub("@someone", part)
 		out.append(part)
 	return "".join(out).strip()
 
@@ -57,10 +62,14 @@ def split_message(text, limit=c.MESSAGE_LIMIT):
 	return pieces or [""]
 
 
-def checklist(steps, heading="_Working on it…_"):
+def checklist(steps, heading="_Working on it…_", public=False):
 	"""The live message while Claude works: a heading and one line per step.
 
-	``steps`` is a list of ``(state, label)``; state is "running", "done" or "failed"."""
+	``steps`` is a list of ``(state, label)``; state is "running", "done" or "failed". ``public`` (a
+	space): a count only, because a label names a record, and whether everyone in the space may see that
+	record is only known once the answer is finished."""
+	if public:
+		return heading + (f"\n_{len(steps)} step{'' if len(steps) == 1 else 's'} so far_" if steps else "")
 	marks = {"running": "◌", "done": "✓", "failed": "✗"}
 	lines = [heading]
 	for state, label in steps[-12:]:
@@ -79,6 +88,24 @@ def footer(steps):
 	more = len(done) - len(shown)
 	line = " · ".join(shown) + (f" · {more} more" if more else "")
 	return f"_Checked: {line}_"
+
+
+def card_lines(cards, text=""):
+	"""Lines under an answer linking each change Claude proposed, for any link the answer does not
+	already give. ``cards`` are the gate's envelopes: ``action_id``, ``summary``, ``approval_url`` and
+	``expires_in``."""
+	lines = []
+	for card in cards:
+		url = card.get("approval_url") or ""
+		if not url or url in (text or ""):
+			continue
+		summary = _clean(card.get("summary") or card.get("action_id") or "Proposed change", 120)
+		summary = summary.replace("<", "‹").replace(">", "›").replace("|", "/")
+		left = f" (expires in {card['expires_in']})" if card.get("expires_in") else ""
+		lines.append(f"• <{url}|{summary}>{left}")
+	if not lines:
+		return ""
+	return "*Waiting for confirmation in ERPNext:*\n" + "\n".join(lines)
 
 
 _VERBS = {
@@ -111,6 +138,6 @@ def tool_label(name, arguments):
 	return (name or "tool").replace("_", " ").capitalize()
 
 
-def _clean(value):
+def _clean(value, limit=60):
 	value = str(value or "").replace("\n", " ").strip()
-	return value[:60]
+	return value[:limit]

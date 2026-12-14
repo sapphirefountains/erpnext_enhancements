@@ -5,11 +5,19 @@ through the AI tools this app already gives assistants, **as the person who aske
 only what that person can see in ERPNext. Why it is built this way, and how it relates to the
 retired Google Chat mirror, is in [ADR 0020](../../decisions/adr/0020-claude-in-google-chat.md).
 
-**This is PR 1 of three, and it only reads.** It answers in direct messages; in a space it says it
-works in direct messages only. It writes nothing to ERPNext. Spaces, the room-safe rule, and
-changes proposed as AI Pending Action cards come in PR 2; files saved to ERPNext, memory per space
-and scheduled posts in PR 3. It is off until a System Manager ticks **Enabled** in
-**Claude Chat Settings**.
+**PR 2 of three (v1.913.0).** PR 1 (v1.898.0) answered direct messages and only read. PR 2 adds:
+
+- **Spaces.** Mention the app in a space and it answers in the thread, but only when everyone in the
+  space may read what the answer drew on. Otherwise it answers the asker privately and says so in the
+  thread ([the room rule](#answers-in-a-space-the-room-rule)).
+- **Changes, as cards.** With **Allow changes** ticked, Claude can propose a change. Each one is an AI
+  Pending Action card the asker confirms in the Desk, and the outcome is posted back in Chat
+  ([changes](#changes-proposed-as-cards)).
+- **A tool table** in Claude Chat Settings, to switch any tool off for Chat.
+
+Files saved to ERPNext, memory per space and scheduled posts come in PR 3. It is all off until a
+System Manager ticks **Enabled** in **Claude Chat Settings**, and changes stay off until **Allow
+changes** is ticked too.
 
 ## How a message is answered
 
@@ -35,13 +43,17 @@ and scheduled posts in PR 3. It is off until a System Manager ticks **Enabled** 
    (`{"type": "MESSAGE", …}`), and answers in the same shape. With an allowed domain set it refuses
    an event from another domain **and one that names no email**; it ignores other bots, and looks
    the person up in **Claude Chat Link**.
-   - Not linked yet, or linked to an account that no longer qualifies: it answers with a **Link my
-     ERPNext account** button (below).
-   - Linked, but the account's **Enable Assistant Access** is off: a plain sentence saying so, and no
-     button, because linking again cannot fix it.
+   - Not linked yet, or linked to an account that no longer qualifies: in a direct message it answers
+     with a **Link my ERPNext account** button (below).
+   - Linked, but the account's **Enable Assistant Access** is off: in a direct message, a plain
+     sentence saying so, and no button, because linking again cannot fix it.
+   - **In a space**, neither of those: a link button there could be pressed by someone else, and a
+     refusal would tell the room about one person's account. The reply only asks them to message the
+     app directly. Being added to a space gets a short note on how answers work there.
    - Already waiting on an answer, or over the hourly cap: a sentence saying so. Nothing is
      recorded or queued.
-   - Otherwise: it records a **Claude Chat Request**, posts a "Working on it…" message, and queues
+   - Otherwise: it records a **Claude Chat Request**, posts a "Working on it…" message (in a space, in
+     the thread of the mention), and queues
      `agent.run` on the `long` queue. Google waits at most 30 seconds for an answer, and Claude
      often takes longer, so the answer is always posted afterwards.
    - A Chat retry of the same message is recognised by its message name (unique on the request) and
@@ -53,7 +65,12 @@ and scheduled posts in PR 3. It is off until a System Manager ticks **Enabled** 
    (8 unless set), or the answer's time budget runs out: no Claude call starts after 360 seconds,
    each call gets at most 90 (one retry), and the job's timeout is 600.
    The "Working on it…" message becomes a live checklist of the lookups, then the answer, with a
-   one-line footer of what was checked. Long answers are split below Chat's 4,096-character limit.
+   one-line footer of what was checked. In a space the checklist shows only a count of steps: a step
+   names a record, and whether everyone there may see it is known only once the answer is finished.
+   Long answers are split below Chat's 4,096-character limit. An answer never mentions anyone:
+   Chat's `<users/…>` markup is taken out, so text in a record cannot make Claude notify a space.
+   In a space, [`room.py`](room.py) then decides whether the answer goes in the thread or to the
+   asker privately.
 5. **The request row keeps the record**: the question, the answer, each tool call, tokens in and
    out, and an estimated cost in US dollars. The answer is recorded **before** it is posted.
    Requests older than the retention setting (90 days unless set) are deleted every night.
@@ -86,7 +103,8 @@ event, so each person links once, while signed in to ERPNext:
 Claude Chat is enabled, and an event that names no email is refused as outside it before the link is
 looked at. A System Manager can still link someone in the Desk (open **Claude Chat Link**, pick the
 row, choose the user and set the status to Linked), for a person who cannot use the page, but that
-does not let an event without an email through. Setup step 5 checks this before anything is enabled.
+does not let an event without an email through. Setup step 5 checks this on production while the
+app is visible to one person.
 
 **The account's owner is emailed every time a link is made**, by the page or in the Desk: which
 Chat account, when, by whom, and how to undo it. One Chat identity links to one ERPNext account and
@@ -95,17 +113,86 @@ its account is disabled, becomes a Website User, leaves the domain or has Assist
 off. A person whose account stopped qualifying is offered a fresh link (the old row goes back to
 Pending). Typing `unlink` revokes it.
 
+## Answers in a space: the room rule
+
+An answer goes in the thread only if **everyone in the space may read every record it came from**
+(ADR 0020, decision 5). Otherwise it is sent to the asker alone, as a private message in the space
+("Only visible to you" in Chat), and the working message becomes a note saying the answer went
+privately. The rule fails toward privacy: anything it cannot check makes the answer private.
+
+**What an answer came from.** As the job calls tools, [`room.py`](room.py) collects the records each
+result put in front of Claude:
+
+| Tool | Counts as |
+|---|---|
+| `get_document`, `fetch` | the record named, and every record in the result (child rows are their parent's) |
+| `search`, `search_documents` | each hit |
+| `list_documents` | the whole doctype, because a list also says how many there are and which |
+| a change tool | the record it names; a card adds none |
+| `get_doctype_info`, `report_list`, `report_requirements`, `water_calc` | nothing: fields, filters, a calculation |
+| **any other tool** | **private**: an app tool's board or summary reads records the rule cannot list |
+
+An earlier private answer in the same conversation makes the next one private too, because it is in
+Claude's context. So does a result the rule cannot parse, or more than 60 records.
+
+**Who is in the space.** The Chat API's member list, read as the app (`spaces.members.list`, with
+Google Groups shown). The answer is private when the list is empty or cannot be read, when it does not
+include the asker (so it is not the whole list), when a Google Group is a member, when there are more
+than 100 people, or when anyone in the space has not linked Google Chat to ERPNext or has a disabled
+account. **So in practice, everyone in a space links once before answers appear in its threads.**
+
+**May they read it.** For each person and record: Frappe's own `has_permission`, as that person
+(roles, User Permissions, sharing, owner rules, any app's `has_permission` hook), and every field
+level the asker can read must be one that person can read too, or a field only the asker sees could
+be in the answer. A whole doctype needs unrestricted read: through a role not limited to the owner,
+with no User Permissions on the person at all, and no app hook that narrows the doctype's lists or
+records.
+
+The request records where the answer went (**Answered**: Direct message, Thread or Private) and, for
+a private one, why (**Why Private**).
+
+## Changes: proposed as cards
+
+With **Allow changes** ticked, Claude is also given `constants.WRITE_TOOLS`: `create_document`,
+`update_document` and `create_followup_task`. It is told to propose only the change the person asked
+for. **A change tool never makes the change.** It goes through this app's AI write gate exactly as it
+does from the MCP server, so it becomes an **AI Pending Action** card that the asker confirms in the
+Desk (ADR 0006 and 0014), with the gate's denylists, sealed arguments and expiry. The few writes the
+gate exempts (a Comment, a ToDo) are made at once, as they are there.
+
+Changes are offered only while all three of these hold, checked on every question (fail closed):
+
+1. **Allow changes** is ticked in Claude Chat Settings.
+2. **AI write gating** is on in ERPNext Enhancements Settings. With it off, the gate lets writes run
+   at once, so a change from Chat would never become a card.
+3. The gate is **attached** in the job's process: Frappe Assistant Core's `BaseTool._safe_execute`
+   carries the gate's marker.
+
+**Test connection** reports which of them is missing. Every name in `WRITE_TOOLS` must be one the gate
+counts as a write, or [`tests/test_claude_chat.py`](../tests/test_claude_chat.py) fails the build.
+
+The job marks itself to the gate as client `claude-chat`, with the request as the session, so each
+card records where it came from. The answer gets a link to each card it proposed, if Claude left the
+link out. When a card is confirmed and made, fails, is canceled or expires,
+[`changes.py`](changes.py) posts a note where the answer went: the card's summary in a direct message
+or a private answer; only the outcome in a space's thread. The note is a courtesy. A deploy that
+flushes the queue can lose one, and the card and its Desk notification are the record.
+
 ## What Claude may use
 
 `constants.READ_TOOLS`: Frappe Assistant Core's read tools (`get_document`, `list_documents`,
-`search` and the rest) and this app's read-only assistant tools. Each is offered only if FAC gives
-the person access to it, and runs as them. **Left out on purpose:** `run_database_query`, because
+`search` and the rest) and this app's read-only assistant tools, plus `constants.WRITE_TOOLS` while
+changes are on (above). Each is offered only if FAC gives the person access to it, and runs as them.
+**Claude Chat Settings' tool table** can switch any of them off: press **Load tools** to list every
+tool with what it does, untick the ones to take away, and save. A tool with no row is on, so a tool
+added to the code later is offered without anyone touching the table. The table can only take tools
+away: a name that is not on either list does nothing, and its row says **Not offered**. **Left out on purpose:** `run_database_query`, because
 SQL never consults DocPerm, and read-only tools that spend money or queue work, which a chat
 question should not do unasked: `generate_report` (can queue a Prepared Report), `supplier_search`
 and `item_naming_suggest` (Gemini), `crew_day_route` and `crew_schedule_suggestions` (Google
-Routes). `crew_who_is_free` stays, because it prices drives without calling Google. No tool that writes is on the list, and
-[`tests/test_claude_chat.py`](../tests/test_claude_chat.py) fails the build if one is added that the
-AI write gate counts as a write. Frappe Assistant Core stays optional: nothing here imports it at
+Routes). `crew_who_is_free` stays, because it prices drives without calling Google. No tool that writes is on
+the read list, and [`tests/test_claude_chat.py`](../tests/test_claude_chat.py) fails the build if one
+is added that the AI write gate counts as a write. Frappe Assistant Core stays optional: nothing here imports it at
 module load.
 
 ## Files
@@ -116,8 +203,10 @@ module load.
 | [`auth.py`](auth.py) | The `auth_hooks` entry: verify Chat's token, sign in as the gateway account |
 | [`google_token.py`](google_token.py) | Token checks for both audiences, with Google's certificates cached for an hour |
 | [`events.py`](events.py) | The event endpoint: normalise both event shapes, link prompts, queue questions |
-| [`agent.py`](agent.py) | The background job: the Claude loop, tools, the live reply, usage and cost |
-| [`chat_api.py`](chat_api.py) | Posting and editing messages as the Chat app (`chat.bot` scope) |
+| [`agent.py`](agent.py) | The background job: the Claude loop, tools, the live reply, usage and cost, whether changes are offered |
+| [`room.py`](room.py) | The room rule: what an answer came from, who is in the space, and whether each of them may read it |
+| [`changes.py`](changes.py) | The note in Chat when a card Claude proposed is decided (an `AI Pending Action` `on_update` hook) |
+| [`chat_api.py`](chat_api.py) | Posting, editing and private messages as the Chat app (`chat.bot` scope), and a space's members |
 | [`formatting.py`](formatting.py) | Markdown to Chat markup, splitting, the checklist and footer |
 | [`link.py`](link.py) | The account link: tokens, the rules, the confirm endpoint |
 | [`settings.py`](settings.py) | Reading Claude Chat Settings, **Test connection**, storing a service account key |
@@ -130,9 +219,10 @@ module load.
 
 | DocType | What it holds |
 |---|---|
-| **Claude Chat Settings** (Single) | Enabled, the Google Cloud project number, the token audience and endpoint URL, the allowed domain, the Anthropic API key (Password), an optional service account key, model, effort, the tool round limit, questions per person per hour and how long requests are kept. Blank numbers mean the code's defaults (8, 20, 90 days). System Manager only |
+| **Claude Chat Settings** (Single) | Enabled, the Google Cloud project number, the token audience and endpoint URL, the allowed domain, the Anthropic API key (Password), an optional service account key, model, effort, the tool round limit, **Allow changes** (off unless ticked), the **Tools** table, questions per person per hour and how long requests are kept. Blank numbers mean the code's defaults (8, 20, 90 days). System Manager only |
+| **Claude Chat Tool** (child of the settings) | One tool: its name, its kind (Read, Change, or Not offered), whether it is on, and what it does |
 | **Claude Chat Link** | One row per Chat user: status (Pending, Linked, Revoked), the ERPNext user, the Chat id, display name and email, the direct message space, and the token hash |
-| **Claude Chat Request** | One row per question: status (Queued, Running, Answered, Failed, Interrupted), who asked, where, the question and answer, tool calls, tokens and cost. Read-only, System Manager only; it cannot be shared, emailed, exported or printed. Deleted after the retention period |
+| **Claude Chat Request** | One row per question: status (Queued, Running, Answered, Failed, Interrupted), who asked, where, where the answer went and why it went privately, the cards it proposed, the question and answer, tool calls, tokens and cost. Read-only, System Manager only; it cannot be shared, emailed, exported or printed. Deleted after the retention period |
 
 ## Setup
 
@@ -156,8 +246,8 @@ until **Test connection** passes every check.
    - Enable the **Google Chat API**.
    - Open **Google Chat API → Configuration**. Name it **Claude**, give it an avatar and a short
      description.
-   - Under **Functionality**, turn on receiving one-to-one messages. Leave joining spaces off until
-     PR 2.
+   - Under **Functionality**, turn on receiving one-to-one messages. Turn on joining spaces and group
+     conversations once direct messages work (step 9).
    - Under **Connection settings**, choose **HTTP endpoint URL** and enter
      `https://<the site>/api/method/erpnext_enhancements.claude_chat.events.receive`.
    - Under **Authentication audience**, choose **HTTP endpoint URL** (the default when the app is
@@ -179,13 +269,16 @@ until **Test connection** passes every check.
    different Google Cloud project from the VM, create a service account key there and store it with
    **Set Service Account Key**; otherwise leave it empty.
 
-5. **On TEST first: confirm that events carry the person's email.** Every event that names no
-   email is refused (the allowed domain is required while enabled), so a Chat app whose events leave
-   `user.email` out can serve nobody, and no other check shows it. Do steps 1, 4 and 6 on TEST, point
-   the Chat app's endpoint URL (step 2) at TEST, tick **Enabled** there, and message the app from an
-   account in the allowed domain. The **Link my ERPNext account** button means the email arrived.
-   "Sorry, I can only help accounts in this organization" means it did not: stop, and do not enable
-   production. Point the endpoint URL back at production before going on.
+5. **Confirm that events carry the person's email, on production, with the app visible to you
+   alone.** Every event that names no email is refused (the allowed domain is required while
+   enabled), so a Chat app whose events leave `user.email` out can serve nobody, and no other check
+   shows it. **This cannot be checked on TEST**: TEST's outbound lockdown blocks both the fetch of
+   Google's signing certificates (so every event there is refused before its email is read) and the
+   Anthropic API. PR 1's version of this step said to use TEST, and it cannot work. Instead, with
+   **Visibility** in the Chat API configuration (step 2) set to your own account only, do step 6,
+   tick **Enabled** on production, and message the app from your account. The **Link my ERPNext
+   account** button means the email arrived. "Sorry, I can only help accounts in this organization"
+   means it did not: untick **Enabled** and stop.
 
 6. **Test connection.** It checks the gateway account, the library, the API key, posting to Chat,
    the tools available to you, and the event settings. Fix anything it flags, then tick
@@ -205,14 +298,33 @@ until **Test connection** passes every check.
 8. **Try it.** Message the app in Chat, press **Link my ERPNext account**, confirm on the page, and
    ask a question. The account's owner gets an email saying the link was made.
 
-## Known limits of PR 1
+9. **Spaces.** Turn on joining spaces in the Chat API configuration (step 2), and widen
+   **Visibility** to the people who will use it. Add the app to a space. Each person in the space
+   links once, by messaging the app directly: until everyone has, answers there go to the asker
+   privately (the room rule). The request's **Why Private** says what stopped an answer going in the
+   thread.
 
-- **Direct messages only, read-only.** See the top of this file for what PR 2 and PR 3 add.
+10. **Changes (optional).** Turn on **AI write gating** in ERPNext Enhancements Settings if it is
+    not on, tick **Allow changes** in Claude Chat Settings, save, and press **Test connection**: its
+    **Changes** line must say "On". Then ask for a small change and confirm the card in the Desk. A
+    note about it appears in Chat.
+
+## Known limits
+
+- **The room rule is checked when the answer is posted.** Someone who joins the space later can read
+  the thread's history, including answers cleared for the people who were there. Chat's own history
+  setting for the space decides how far back they can see.
+- **A space that hides its member list from apps** gets private answers only: the rule cannot see
+  everyone, so it never posts in the thread.
+- **Most app tools make an answer private in a space**, because their boards and summaries read
+  records the rule cannot list. Ask about one record, or a list, to get an answer in the thread.
+- **A change note can be lost to a deploy** (the flush of the queue). The card and its Desk
+  notification still say what happened.
 - **An answer holds a background worker.** Answers run on the `long` queue. The repository's
   process units ([`infra/configs/systemd`](../../infra/configs/systemd)) give that queue workers of
   its own, `background_workers` of them (1 when unset), apart from the `short` and `default` ones;
   the development Procfile ran one worker for every queue. Either way an answer holds a worker while
-  it runs and the jobs behind it on that queue wait. PR 1 bounds that: one question in flight per
+  it runs and the jobs behind it on that queue wait. That is bounded: one question in flight per
   person and an hourly cap per person (Claude Chat Settings, 20 unless set), both checked under a lock
   per person, a 360-second budget for an answer's Claude calls and a 600-second job timeout.
 - **The Google token does not cover the request body.** It proves Chat sent a request for this

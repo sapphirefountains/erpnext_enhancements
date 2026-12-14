@@ -1,8 +1,10 @@
 // Copyright (c) 2026, Sapphire Fountains and contributors
 // For license information, please see license.txt
 
-// Two buttons: Test connection (reports each moving part, posts nothing) and Set Service Account Key
-// (a dialog, because a Password field is a one-line masked input that mangles a pasted JSON key).
+// Three buttons: Test connection (reports each moving part, posts nothing), Set Service Account Key
+// (a dialog, because a Password field is a one-line masked input that mangles a pasted JSON key), and
+// Load tools (fills the tool table with every tool Claude can be given in Chat, keeping each existing
+// row's On box; nothing is saved until the page is).
 
 frappe.ui.form.on("Claude Chat Settings", {
 	refresh(frm) {
@@ -25,6 +27,33 @@ frappe.ui.form.on("Claude Chat Settings", {
 						title: __("Connection test"),
 						message: `<table class="table table-bordered small"><tbody>${rows}</tbody></table>`,
 						wide: true,
+					});
+				},
+			});
+		});
+		frm.add_custom_button(__("Load tools"), () => {
+			frappe.call({
+				method: "erpnext_enhancements.claude_chat.settings.tool_catalog",
+				type: "POST",
+				freeze: true,
+				callback(r) {
+					const known = {};
+					(frm.doc.tools || []).forEach((row) => {
+						known[row.tool] = row;
+					});
+					let added = 0;
+					(r.message || []).forEach((tool) => {
+						const row = known[tool.tool] || frm.add_child("tools", { tool: tool.tool, enabled: 1 });
+						if (!known[tool.tool]) added += 1;
+						row.kind = tool.kind;
+						row.description = tool.description;
+					});
+					frm.refresh_field("tools");
+					frappe.show_alert({
+						message: added
+							? __("Added {0} tools. Untick any to take away, then save.", [added])
+							: __("Every tool is already listed."),
+						indicator: "blue",
 					});
 				},
 			});

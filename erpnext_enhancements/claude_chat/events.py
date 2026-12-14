@@ -12,9 +12,9 @@ event (``{"chat": {"messagePayload": …}}``, Google's default for new Chat apps
 app** event (``{"type": "MESSAGE", "message": …}``). The reply goes back in the same shape
 (:func:`respond`).
 
-What happens, in this first version (direct messages only):
+What happens:
 
-* **A question from a linked person:** a **Claude Chat Request** is recorded (one per Chat message, so
+* **A question from a linked person,** in a direct message or with an @mention in a space: a **Claude Chat Request** is recorded (one per Chat message, so
   a delivery Google retries is answered once), a "Working on it" message is posted in the thread, and
   the work goes to a background job (:mod:`claude_chat.agent`). Chat waits at most 30 seconds for this
   endpoint; the job edits that message as it goes. One question per person at a time, and at most
@@ -22,12 +22,16 @@ What happens, in this first version (direct messages only):
   ``constants.JOB_TIMEOUT_SECONDS``, so the limits are what keep one person from queueing the other jobs
   on that queue behind theirs. Both are checked under a lock per asker (:func:`lock_asker`). A question
   over either limit is answered with a sentence and recorded nowhere.
-* **Anyone not linked yet:** a private button to link their ERPNext account (:mod:`claude_chat.link`).
-  A linked person whose account has Assistant Access off is told so, with no button.
+* **Anyone not linked yet:** in a direct message, a button to link their ERPNext account
+  (:mod:`claude_chat.link`). A linked person whose account has Assistant Access off is told so, with no
+  button. In a space, neither: a link button there could be pressed by someone else, and a refusal
+  would tell the room about one person's account, so the reply only asks them to message Claude
+  directly.
 * **Outside the organization:** when an allowed domain is set, an event from another domain, or one
   that does not say whose email it is, gets a refusal.
-* **In a space:** a short note that spaces come in the next update. Spaces need the room rule (an
-  answer goes in the thread only if every member may read what it came from), which is not built yet.
+* **In a space,** the answer goes in the thread only if everyone in the space may read what it came
+  from, and to the asker privately otherwise (:mod:`claude_chat.room`). Being added to a space gets a
+  short note on how that works.
 
 The request is signed in as the gateway account by the auth hook; this module refuses anything the
 hook did not verify, and never acts as the person who asked.
@@ -48,9 +52,18 @@ HELP = (
 	"I'm Claude, connected to ERPNext. Ask me about projects, maintenance, rentals, crews, inventory, "
 	"suppliers, training and the company knowledge base. I look things up as you, so I see only what you "
 	"can see in ERPNext.\n\n"
-	"For now I only read: I don't change anything in ERPNext yet.\n"
+	"When changes are switched on, I can propose one for you to confirm in ERPNext; I never make a "
+	"change on my own.\n"
 	"Type *unlink* to disconnect your ERPNext account."
 )
+
+SPACE_HELP = (
+	"I'm Claude, connected to ERPNext. Mention me with a question and I'll answer in the thread. I look "
+	"things up as the person who asks, and I answer in the thread only when everyone here can see what "
+	"the answer draws on; otherwise I answer that person privately.\n\n"
+	"To use me here, first message me directly once to link your ERPNext account."
+)
+SPACE_NOT_READY = "I can't answer you here yet. Message me directly and I'll tell you what's needed."
 
 _ADDON_KINDS = (
 	("messagePayload", "message"),
@@ -164,19 +177,16 @@ def handle(event):
 
 	if event["kind"] == "added":
 		if not event["is_dm"]:
-			return {
-				"text": _("Thanks for adding me. For now I answer in direct messages only; spaces come next.")
-			}
+			return {"text": _(SPACE_HELP)}
 		user, refusal = link.check(event["user_name"])
 		if user:
 			return {"text": HELP}
 		return {"text": refusal} if refusal else link_prompt(event, link)
 
-	if not event["is_dm"]:
-		return {"text": _("For now I answer in direct messages only. Message me directly and I'll help.")}
-
 	user, refusal = link.check(event["user_name"])
 	command = event["text"].lower().strip(" /.!")
+	if not event["is_dm"]:
+		return handle_in_space(event, user, refusal, command)
 	if command == "unlink" and (user or refusal):
 		frappe.db.set_value(
 			"Claude Chat Link", {"chat_user": event["user_name"], "status": "Linked"}, "status", "Revoked"
@@ -193,6 +203,19 @@ def handle(event):
 		if event["has_attachment"]:
 			return {"text": _("I can't read files yet. Send your question as text.")}
 		return None
+	return queue_question(event, user)
+
+
+def handle_in_space(event, user, refusal, command):
+	"""An @mention in a space. Nothing here names the person's account state or carries a link token."""
+	if command == "unlink":
+		return {"text": _("Message me directly to unlink your account.")}
+	if refusal or not user:
+		return {"text": _(SPACE_NOT_READY)}
+	if command in ("help", "hi", "hello", ""):
+		if not event["text"] and event["has_attachment"]:
+			return {"text": _("I can't read files yet. Send your question as text.")}
+		return {"text": _(SPACE_HELP)}
 	return queue_question(event, user)
 
 

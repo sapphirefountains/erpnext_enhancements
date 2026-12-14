@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Claude Chat Settings, read; and the settings page's **Test connection** button.
+"""Claude Chat Settings, read; and the settings page's **Test connection** and **Load tools** buttons.
 
 The Single is read here and never written by code: a one-field write to a Single that was never saved
 makes every other field load blank (see the repository CLAUDE.md). Every field reads safely before the
@@ -31,7 +31,30 @@ def get():
 			1, min(cint(doc.get("max_questions_per_hour")) or c.DEFAULT_QUESTIONS_PER_HOUR, 500)
 		),
 		retention_days=max(7, min(cint(doc.get("retention_days")) or c.DEFAULT_RETENTION_DAYS, 3650)),
+		allow_changes=cint(doc.get("allow_changes")),
+		disabled_tools=disabled_tools(doc.get("tools")),
 	)
+
+
+def disabled_tools(rows):
+	"""The tools the table switches off: every row whose Enabled box is unticked. A tool with no row is
+	on, so a tool added to the code later is offered without anyone touching the table. Pure."""
+	off = set()
+	for row in rows or []:
+		name = (row.get("tool") or "").strip()
+		if name and not cint(row.get("enabled")):
+			off.add(name)
+	return frozenset(off)
+
+
+def tool_kind(name):
+	"""What a tool table row's tool is to Claude in Chat: "Read", "Change" or "Not offered". Pure."""
+	name = (name or "").strip()
+	if name in c.READ_TOOLS:
+		return "Read"
+	if name in c.WRITE_TOOLS:
+		return "Change"
+	return "Not offered"
 
 
 def api_key():
@@ -122,8 +145,14 @@ def test_connection():
 	try:
 		from erpnext_enhancements.claude_chat import agent
 
-		tools = agent.available_tools(frappe.session.user)[0]
-		add("ERPNext tools", bool(tools), _("{0} read-only tools available to you.").format(len(tools)))
+		tools, _registry, writes, why = agent.available_tools(frappe.session.user, settings)
+		changes = len([t for t in tools if t["name"] in c.WRITE_TOOLS])
+		add(
+			"ERPNext tools",
+			bool(tools),
+			_("{0} read tools and {1} change tools available to you.").format(len(tools) - changes, changes),
+		)
+		add("Changes", writes or not settings.allow_changes, why)
 	except Exception as e:
 		add("ERPNext tools", False, _short(e))
 
@@ -136,6 +165,24 @@ def test_connection():
 		else _("Set the Google Cloud project number."),
 	)
 	return results
+
+
+@frappe.whitelist(methods=["POST"])
+def tool_catalog():
+	"""Every tool Claude can be given in Chat, for the settings page's tool table: name, kind and
+	Frappe Assistant Core's description. System Managers only; reads nothing else and changes nothing."""
+	frappe.only_for("System Manager")
+	descriptions = {}
+	try:
+		from erpnext_enhancements.claude_chat import agent
+
+		descriptions = agent.tool_descriptions(frappe.session.user)
+	except Exception:
+		pass
+	return [
+		{"tool": name, "kind": tool_kind(name), "description": descriptions.get(name, "")}
+		for name in (*c.READ_TOOLS, *c.WRITE_TOOLS)
+	]
 
 
 def _short(error):
