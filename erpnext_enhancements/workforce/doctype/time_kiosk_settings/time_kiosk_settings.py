@@ -21,10 +21,15 @@ exists (CLAUDE.md), so every field added here ships with a row in
 in-process safety net for the window before that patch runs. A patch that has run
 never runs again, so the v1.912.0 fields are filled by a later one,
 ``patches/backfill_time_clock_notice_defaults.py``, which calls the same function.
+
+Every save that changes ``enable_tracking`` or ``tracking_policy_version`` writes a **Tracking
+Setting Change** row with both values before and after (``on_update``, v1.912.0), so Kremio's time
+clock can tell what was in force when each point was recorded (``time_clock.tracking_spans``).
 """
 
 import frappe
 from frappe.model.document import Document
+from frappe.utils import cint, now_datetime
 
 # Defaults used when the Single doc has never been saved or a field is blank.
 # Kept in sync with the field defaults in time_kiosk_settings.json so the client
@@ -85,7 +90,44 @@ DEFAULTS = {
 
 
 class TimeKioskSettings(Document):
-	pass
+	def on_update(self):
+		record_tracking_change(self.get_doc_before_save(), self)
+
+
+def tracking_state(doc):
+	"""``(tracking on, notice version)`` as ``get_settings`` and the time clock read them: a blank
+	value is its default. ``doc`` None (never saved) reads as the defaults."""
+	get = doc.get if doc is not None else {}.get
+	enabled = get("enable_tracking")
+	version = get("tracking_policy_version")
+	enabled = DEFAULTS["enable_tracking"] if enabled in (None, "") else enabled
+	version = DEFAULTS["tracking_policy_version"] if version in (None, "") else version
+	return bool(cint(enabled)), str(version)
+
+
+def record_tracking_change(before, after):
+	"""Write a Tracking Setting Change row when the switch or the notice version changed.
+
+	The row carries the values before as well as after, so the history needs no baseline row.
+	Runs in the save's own transaction: if the row can't be written, the save fails rather than
+	leave a change with no history. Skipped only while the table does not exist yet (a migrate
+	that has synced the settings but not the new DocType)."""
+	old, new = tracking_state(before), tracking_state(after)
+	if old == new or not frappe.db.table_exists("Tracking Setting Change"):
+		return None
+	row = frappe.get_doc(
+		{
+			"doctype": "Tracking Setting Change",
+			"changed_at": now_datetime(),
+			"changed_by": frappe.session.user,
+			"enable_tracking": 1 if new[0] else 0,
+			"tracking_policy_version": new[1],
+			"previous_enable_tracking": 1 if old[0] else 0,
+			"previous_policy_version": old[1],
+		}
+	)
+	row.insert(ignore_permissions=True)
+	return row
 
 
 def get_settings():

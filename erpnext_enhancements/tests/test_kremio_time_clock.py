@@ -5,7 +5,8 @@ What must hold, and why each is worth a test:
 1. **Decision D, applied here too.** An offline clock event more than 12 hours old is refused, one
    before the person's latest event (from any client) is refused, and one that arrived more than 10
    minutes late is recorded but held for approval. All on epoch ms, so a daylight-saving change
-   neither adds nor removes an hour of lateness.
+   neither adds nor removes an hour of lateness. A clock-out more than 12 hours old is the one
+   exception: it is held, never refused (v1.912.0).
 2. **No point after a clock-out made elsewhere.** The kiosk, a manager or the hourly auto-close can
    end an interval while the phone still believes it is open. ``open_spans`` must show the end at
    once, and ``points`` must refuse a later point itself (``outside_interval``) rather than trust
@@ -15,7 +16,9 @@ What must hold, and why each is worth a test:
 4. **Points stored once, with the right source,** each answered exactly once.
 5. **A photo upload only onto the caller's own interval and a photo registered on it,** an image by
    name and by content.
-6. **Consent to the current notice version only.**
+6. **Consent to the current notice version only,** and ``tracking_spans`` judging each point by the
+   switch and the notice in force at its own time, from the Tracking Setting Change rows the
+   settings save writes.
 7. **Kremio Connect is optional.** The adapter imports without it, nothing else in the app imports
    the adapter or Kremio Connect, and the hook entries point at what exists.
 8. **The kiosk PWA's ``log_time`` is unchanged.** Same signature, same behavior, now through
@@ -44,6 +47,7 @@ from zoneinfo import ZoneInfo
 APP = Path(__file__).resolve().parents[1]
 TIME_KIOSK = APP / "api" / "time_kiosk.py"
 CORE_MODULE = "erpnext_enhancements.workforce.time_clock"
+SETTINGS_MODULE = "erpnext_enhancements.workforce.doctype.time_kiosk_settings.time_kiosk_settings"
 ADAPTER_MODULE = "erpnext_enhancements.kremio_actions.time_clock"
 HOOKS = APP / "hooks.py"
 WORKFORCE = APP / "workforce"
@@ -54,6 +58,7 @@ JOB_INTERVAL_JSON = WORKFORCE / "doctype" / "job_interval" / "job_interval.json"
 PATCHES_TXT = APP / "patches.txt"
 PATCH = APP / "patches" / "backfill_time_clock_notice_defaults.py"
 PHOTO_GATE = WORKFORCE / "photo_gate.py"
+TRACKING_CHANGE = WORKFORCE / "doctype" / "tracking_setting_change"
 
 ZONE = "America/Denver"
 USER = "tech@example.com"
@@ -188,7 +193,7 @@ class _Db:
 		raise AssertionError((doctype, column))
 
 	def table_exists(self, doctype):
-		return doctype == "Time Clock Consent"
+		return doctype in STATE["tables"]
 
 	def count(self, doctype, filters=None):
 		assert doctype == "Job Interval Photo" and filters["parenttype"] == "Job Interval", (doctype, filters)
@@ -210,7 +215,13 @@ def _get_all(doctype, filters=None, fields=None, order_by=None, limit_page_lengt
 		return [_Dict({f: r.get(f) for f in fields}) for r in rows[: limit_page_length or None]]
 	if doctype == "Time Clock Consent":
 		rows = sorted((c for c in STATE["consents"] if _matches(c, filters)), key=lambda c: c["recorded_at"])
-		return [_Dict({f: c.get(f) for f in fields}) for c in reversed(rows)][: limit_page_length or None]
+		if order_by.split(",")[0].split()[1] == "desc":
+			rows.reverse()
+		return [_Dict({f: c.get(f) for f in fields}) for c in rows][: limit_page_length or None]
+	if doctype == "Tracking Setting Change":
+		assert not filters and order_by == "changed_at asc, creation asc", (filters, order_by)
+		rows = sorted(STATE["setting_changes"], key=lambda r: r["changed_at"])
+		return [_Dict({f: r.get(f) for f in fields}) for r in rows][: limit_page_length or None]
 	raise AssertionError(doctype)
 
 
@@ -260,6 +271,8 @@ class _NewDoc:
 			STATE["logs"].append(self.values)
 		elif doctype == "Time Clock Consent":
 			STATE["consents"].append(self.values)
+		elif doctype == "Tracking Setting Change":
+			STATE["setting_changes"].append(self.values)
 		elif doctype == "Error Log":
 			STATE["error_logs"].append(dict(self.values))
 		elif doctype == "File":
@@ -512,12 +525,14 @@ def _fake_kremio():
 FRAPPE = None
 TC = None
 KIOSK = None
+SETTINGS_CTL = None
 _SAVED_MODULES = {}
 _SWAPPED = (
 	"frappe",
 	"frappe.utils",
 	CORE_MODULE,
 	ADAPTER_MODULE,
+	SETTINGS_MODULE,
 	"erpnext_enhancements.workforce.photo_gate",
 	"erpnext_enhancements.workforce.time_edits",
 	"kremio_connect",
@@ -530,8 +545,22 @@ _PACKAGE_ATTRS = ("photo_gate", "time_edits", "time_clock")
 _SAVED_ATTRS = {}
 
 
+def _settings_controller(frappe):
+	"""The settings controller's history writer, cut from its real source (its ``Document`` class
+	needs a bench), as the module ``time_clock`` imports ``tracking_state`` from."""
+	module = types.ModuleType(SETTINGS_MODULE)
+	namespace = _cut(
+		SETTINGS_PY,
+		("DEFAULTS", "tracking_state", "record_tracking_change"),
+		{"frappe": frappe, "cint": _cint, "now_datetime": lambda: STATE["now"]},
+	)
+	for name in ("DEFAULTS", "tracking_state", "record_tracking_change"):
+		setattr(module, name, namespace[name])
+	return module
+
+
 def setUpModule():
-	global FRAPPE, TC, KIOSK
+	global FRAPPE, TC, KIOSK, SETTINGS_CTL
 	for name in _SWAPPED:
 		_SAVED_MODULES[name] = sys.modules.pop(name, None)
 	import erpnext_enhancements.workforce as workforce_package
@@ -547,6 +576,8 @@ def setUpModule():
 	sys.modules["erpnext_enhancements.workforce.time_edits"] = edits
 	workforce_package.photo_gate = gate
 	workforce_package.time_edits = edits
+	SETTINGS_CTL = _settings_controller(FRAPPE)
+	sys.modules[SETTINGS_MODULE] = SETTINGS_CTL
 
 	TC = importlib.import_module(CORE_MODULE)
 	KIOSK = _fake_kiosk(FRAPPE)
@@ -575,6 +606,8 @@ def _reset(**overrides):
 		intervals={},
 		logs=[],
 		consents=[],
+		setting_changes=[],
+		tables={"Time Clock Consent", "Tracking Setting Change"},
 		files=[],
 		tasks={"TASK-1": "PROJ-1", "TASK-9": "PROJ-9"},
 		settings=dict(SETTINGS),
@@ -682,6 +715,25 @@ class EventTimeRules(unittest.TestCase):
 			self.check(self.now - 12 * 3600 * 1000 - 1, self.now)
 		self.assertEqual(caught.exception.reason, "event_too_old")
 		self.assertEqual(caught.exception.details, {"max_age_minutes": 720})
+
+	def test_a_clock_out_older_than_twelve_hours_is_held_not_refused(self):
+		# The operations manager, 2026-12-14: refusing it left the person on the clock until the
+		# auto-close guessed an end. Held, the time the phone recorded reaches a manager.
+		at = self.now - 30 * 3600 * 1000
+		self.assertEqual(
+			TC.check_event_time(at, self.now, False, False, None, self.now, kind="out"), (at, True)
+		)
+		for kind in ("in", "pause", "resume", "switch", None):
+			with self.subTest(kind=kind):
+				with self.assertRaises(TC.Refusal) as caught:
+					TC.check_event_time(at, self.now, False, False, None, self.now, kind=kind)
+				self.assertEqual(caught.exception.reason, "event_too_old")
+
+	def test_a_late_clock_out_before_the_latest_event_is_still_out_of_order(self):
+		at = self.now - 13 * 3600 * 1000
+		with self.assertRaises(TC.Refusal) as caught:
+			TC.check_event_time(at, self.now, False, False, at + 1, self.now, kind="out")
+		self.assertEqual(caught.exception.reason, "event_out_of_order")
 
 	def test_ten_minutes_late_is_applied_and_one_ms_more_is_held(self):
 		self.assertEqual(self.check(self.now - 600_000, self.now)[1], False)
@@ -837,6 +889,30 @@ class Clock(unittest.TestCase):
 		self.assertEqual(caught.exception.reason, "event_too_old")
 		self.assertEqual(STATE["log_time_calls"], [])
 
+	def test_a_clock_out_older_than_twelve_hours_is_recorded_and_held(self):
+		_interval(start="2026-12-10 07:00:00")
+		outcome = TC.clock(USER, "out", self.event("2026-12-10 16:30:00", online=False))
+		self.assertTrue(outcome["held_for_review"])
+		call = STATE["log_time_calls"][-1]
+		self.assertEqual((call["action"], call["at"]), ("Stop", L("2026-12-10 16:30:00")))
+		self.assertIn("clock-out at 2026-12-10 16:30", call["hold_reason"])
+		self.assertIn("19 h 30 min later", call["hold_reason"])
+
+	def test_a_late_clock_out_after_the_auto_close_finds_nothing_to_end(self):
+		# The hourly auto-close ends an interval left open past auto_close_after_hours. A clock-out
+		# that arrives after it is refused as it was before v1.912.0, and the time is added as missed
+		# time: out of order when the auto-close put the end after the phone's clock-out ...
+		_interval(start="2026-12-10 07:00:00", status="Completed", end_time="2026-12-10 21:00:00")
+		with self.assertRaises(TC.Refusal) as caught:
+			TC.clock(USER, "out", self.event("2026-12-10 16:30:00", online=False))
+		self.assertEqual(caught.exception.reason, "event_out_of_order")
+		# ... and not on the clock when it ended it earlier, at the latest point.
+		_interval(start="2026-12-10 07:00:00", status="Completed", end_time="2026-12-10 15:00:00")
+		with self.assertRaises(TC.Refusal) as caught:
+			TC.clock(USER, "out", self.event("2026-12-10 16:30:00", online=False))
+		self.assertEqual(caught.exception.reason, "not_in")
+		self.assertEqual(STATE["log_time_calls"], [])
+
 	def test_an_offline_event_before_a_kiosk_resume_is_out_of_order(self):
 		_interval(pause_log=_log(("2026-12-11 10:00:00", "2026-12-11 10:30:00")))
 		with self.assertRaises(TC.Refusal) as caught:
@@ -867,6 +943,12 @@ class Clock(unittest.TestCase):
 		out = TC._hold_reason("out", M("2026-12-11 11:20:00"), received)
 		self.assertIn("clock-out at 2026-12-11 11:20", out)
 		self.assertNotIn("break does", out)
+
+	def test_the_hold_note_gives_hours_from_two_hours_late(self):
+		received = M("2026-12-11 12:00:00")
+		self.assertIn("119 minutes later", TC._hold_reason("in", received - 119 * 60_000, received))
+		self.assertIn("2 h 0 min later", TC._hold_reason("in", received - 120 * 60_000, received))
+		self.assertIn("26 h 5 min later", TC._hold_reason("out", received - (26 * 60 + 5) * 60_000, received))
 
 	def test_state_refusals(self):
 		with self.assertRaises(TC.Refusal) as caught:
@@ -1081,6 +1163,24 @@ class Points(unittest.TestCase):
 			{"rougher": "low_accuracy"},
 		)
 
+	def test_a_point_at_the_accuracy_limit_is_kept_and_one_above_it_is_not(self):
+		# Inclusive, as the contract now says: a 100.0 m point was kept in the phone test.
+		_interval()
+		STATE["settings"]["keep_low_accuracy_fixes"] = 0
+		result = self.send(
+			[
+				_fix("edge", "2026-12-11 09:00:00", accuracy=100.0),
+				_fix("over", "2026-12-11 09:01:00", accuracy=100.01),
+			]
+		)
+		self.assertEqual((result["accepted"], self.reasons(result)), (["edge"], {"over": "low_accuracy"}))
+		self.assertNotEqual(STATE["logs"][-1]["log_status"], "Low Accuracy")
+		STATE["settings"]["keep_low_accuracy_fixes"] = 1  # as on Sapphire: kept, and marked
+		self.assertEqual(
+			self.send([_fix("kept", "2026-12-11 09:02:00", accuracy=100.01)])["accepted"], ["kept"]
+		)
+		self.assertEqual(STATE["logs"][-1]["log_status"], "Low Accuracy")
+
 	def test_an_impossible_point_is_invalid(self):
 		_interval()
 		result = self.send(
@@ -1266,6 +1366,9 @@ class SelfOnly(unittest.TestCase):
 			"open_spans": lambda: TC.open_spans(OTHER_USER, OTHER_INTERVAL),
 			"points": lambda: TC.points(OTHER_USER, OTHER_INTERVAL, [], DEVICE, "b"),
 			"consent": lambda: TC.record_consent(OTHER_USER, "2", True, DEVICE),
+			"tracking_spans": lambda: TC.tracking_spans(
+				OTHER_USER, M("2026-12-11 06:00:00"), M("2026-12-11 12:00:00")
+			),
 			"summary": lambda: TC.summary(OTHER_USER),
 			"photo": lambda: TC.photo(OTHER_USER, OTHER_INTERVAL, UID, M("2026-12-11 09:00:00")),
 			"photo_upload": lambda: TC.photo_upload(
@@ -1431,6 +1534,237 @@ class Consent(unittest.TestCase):
 		self.assertIsNone(TC.consent_state(EMPLOYEE)["accepted_at"])
 
 
+# --------------------------------------------------------------------------- 6. tracking history
+
+
+def _change(at, on, version="2", was_on=None, was_version=None):
+	"""A Tracking Setting Change row; by default only the switch changed."""
+	return {
+		"changed_at": L(at),
+		"changed_by": "manager@example.com",
+		"enable_tracking": 1 if on else 0,
+		"tracking_policy_version": version,
+		"previous_enable_tracking": (0 if on else 1) if was_on is None else (1 if was_on else 0),
+		"previous_policy_version": version if was_version is None else was_version,
+	}
+
+
+def _answer(version, accepted, at, employee=EMPLOYEE):
+	return {"employee": employee, "policy_version": version, "accepted": accepted, "recorded_at": L(at)}
+
+
+class Windows(unittest.TestCase):
+	def test_ends_are_exclusive_and_the_range_clips_starts_only(self):
+		windows = TC._windows
+		changes = [(3, True), (6, False), (8, True)]
+		self.assertEqual(windows(False, changes, 0, 10), [[3, 6], [8, None]])
+		self.assertEqual(windows(False, changes, 4, 10), [[4, 6], [8, None]])
+		self.assertEqual(windows(False, changes, 6, 10), [[8, None]])  # [3, 6) holds none of 6
+		self.assertEqual(windows(False, changes, 0, 7), [[3, 6]])
+		self.assertEqual(windows(False, changes, 0, 8), [[3, 6], [8, None]])  # to_ms is in the range
+		self.assertEqual(windows(False, changes, 0, 2), [])
+		self.assertEqual(windows(True, [(12, False)], 0, 10), [[0, 12]])  # the real end, past to_ms
+		self.assertEqual(windows(True, [], 5, 10), [[5, None]])
+		self.assertEqual(windows(False, [], 5, 10), [])
+
+	def test_a_repeated_state_changes_nothing_and_an_empty_window_is_left_out(self):
+		self.assertEqual(TC._windows(False, [(3, True), (4, True), (6, False)], 0, 10), [[3, 6]])
+		self.assertEqual(TC._windows(False, [(3, True), (3, False), (7, True)], 0, 10), [[7, None]])
+
+
+class TrackingSpans(unittest.TestCase):
+	"""``tracking_spans``: when the caller's points may be kept, judged at each point's own time."""
+
+	FROM, TO = "2026-12-11 06:00:00", "2026-12-11 12:00:00"  # TO is also "now"
+
+	def setUp(self):
+		_reset()
+
+	def spans(self, start=None, end=None):
+		return TC.tracking_spans(USER, M(start or self.FROM), M(end or self.TO))
+
+	def at(self, *pairs):
+		return [[M(start), M(end) if end else None] for start, end in pairs]
+
+	def test_with_no_history_the_current_settings_hold_throughout(self):
+		self.assertEqual(self.spans(), {"tracking": self.at((self.FROM, None)), "consent": []})
+		STATE["consents"].append(_answer("2", 1, "2026-12-11 07:00:00"))
+		self.assertEqual(self.spans()["consent"], self.at(("2026-12-11 07:00:00", None)))
+		STATE["settings"]["enable_tracking"] = 0
+		self.assertEqual(self.spans()["tracking"], [])
+
+	def test_the_history_is_not_read_before_its_table_exists(self):
+		STATE["setting_changes"].append(_change("2026-12-11 09:00:00", False))
+		STATE["tables"].discard("Tracking Setting Change")
+		self.assertEqual(self.spans()["tracking"], self.at((self.FROM, None)))
+
+	def test_points_from_before_tracking_went_off_stay_in_a_window(self):
+		STATE["settings"]["enable_tracking"] = 0
+		STATE["setting_changes"].append(_change("2026-12-11 09:00:00", False))
+		self.assertEqual(self.spans()["tracking"], self.at((self.FROM, "2026-12-11 09:00:00")))
+
+	def test_before_the_first_row_its_previous_values_hold(self):
+		# Off until 10:00, on until 11:00, off until 11:30, on since.
+		STATE["setting_changes"] += [
+			_change("2026-12-11 11:30:00", True),
+			_change("2026-12-11 10:00:00", True),
+			_change("2026-12-11 11:00:00", False),
+		]
+		self.assertEqual(
+			self.spans()["tracking"],
+			self.at(("2026-12-11 10:00:00", "2026-12-11 11:00:00"), ("2026-12-11 11:30:00", None)),
+		)
+		self.assertEqual(
+			self.spans("2026-12-11 10:30:00", "2026-12-11 10:45:00")["tracking"],
+			self.at(("2026-12-11 10:30:00", "2026-12-11 11:00:00")),
+		)
+
+	def test_a_change_made_around_the_form_counts_where_it_refuses_more(self):
+		# set_single_value writes no row: off counts from the last row, on only from now.
+		STATE["setting_changes"].append(_change("2026-12-11 09:00:00", True))
+		STATE["settings"]["enable_tracking"] = 0
+		self.assertEqual(self.spans()["tracking"], [])
+		STATE["setting_changes"][:] = [_change("2026-12-11 09:00:00", False)]
+		STATE["settings"]["enable_tracking"] = 1
+		self.assertEqual(
+			self.spans()["tracking"], self.at((self.FROM, "2026-12-11 09:00:00"), (self.TO, None))
+		)
+
+	def test_consent_follows_the_notice_version_in_force_at_each_moment(self):
+		# Version 1 until 10:00, version 2 (the current one) since.
+		STATE["setting_changes"].append(
+			_change("2026-12-11 10:00:00", True, version="2", was_on=True, was_version="1")
+		)
+		STATE["consents"] += [_answer("1", 1, "2026-12-11 07:00:00"), _answer("2", 1, "2026-12-11 11:00:00")]
+		self.assertEqual(
+			self.spans(),
+			{
+				"tracking": self.at((self.FROM, None)),
+				"consent": self.at(
+					("2026-12-11 07:00:00", "2026-12-11 10:00:00"), ("2026-12-11 11:00:00", None)
+				),
+			},
+		)
+
+	def test_a_new_notice_set_around_the_form_needs_accepting_from_the_last_row(self):
+		STATE["setting_changes"].append(_change("2026-12-11 09:00:00", True, version="1"))
+		STATE["consents"].append(_answer("1", 1, "2026-12-11 07:00:00"))
+		# The settings read version 2; no row says when it came in.
+		self.assertEqual(
+			self.spans(),
+			{
+				"tracking": self.at(("2026-12-11 09:00:00", None)),
+				"consent": self.at(("2026-12-11 07:00:00", "2026-12-11 09:00:00")),
+			},
+		)
+
+	def test_a_decline_ends_consent_and_a_new_acceptance_restarts_it(self):
+		STATE["consents"] += [
+			_answer("2", 1, "2026-12-11 07:00:00"),
+			_answer("2", 0, "2026-12-11 08:00:00"),
+			_answer("2", 1, "2026-12-11 09:00:00"),
+		]
+		self.assertEqual(
+			self.spans()["consent"],
+			self.at(("2026-12-11 07:00:00", "2026-12-11 08:00:00"), ("2026-12-11 09:00:00", None)),
+		)
+
+	def test_only_the_callers_own_answers_count(self):
+		STATE["consents"].append(_answer("2", 1, "2026-12-11 07:00:00", employee=OTHER_EMPLOYEE))
+		self.assertEqual(self.spans()["consent"], [])
+		STATE["consents"].append(_answer("2", 1, "2026-12-11 07:00:00"))
+		STATE["employees"].pop(USER)
+		self.assertEqual(self.spans(), {"tracking": self.at((self.FROM, None)), "consent": []})
+
+	def test_a_range_must_be_two_times_in_order(self):
+		with self.assertRaises(TC.BadInput) as caught:
+			self.spans(self.TO, self.FROM)
+		self.assertEqual(caught.exception.details, {"field": "to_ms"})
+		for bad in (float("nan"), "1765450800000", None, True):
+			with self.subTest(bad=bad), self.assertRaises(TC.BadInput):
+				TC.tracking_spans(USER, bad, M(self.TO))
+		self.assertEqual(self.spans(self.TO, self.TO)["tracking"], self.at((self.TO, None)))
+
+
+class TrackingSettingHistory(unittest.TestCase):
+	"""The settings save's writer: one row for each change of the switch or the notice version."""
+
+	def setUp(self):
+		_reset()
+		FRAPPE.session.user = "manager@example.com"
+
+	def record(self, before, after):
+		return SETTINGS_CTL.record_tracking_change(before, after)
+
+	def test_a_change_of_either_value_writes_one_row_with_both_sides(self):
+		self.record(
+			{"enable_tracking": 1, "tracking_policy_version": "2"},
+			{"enable_tracking": 0, "tracking_policy_version": "2"},
+		)
+		self.record(
+			{"enable_tracking": 0, "tracking_policy_version": "2"},
+			{"enable_tracking": 0, "tracking_policy_version": "3"},
+		)
+		self.assertEqual(
+			[
+				(
+					r["enable_tracking"],
+					r["tracking_policy_version"],
+					r["previous_enable_tracking"],
+					r["previous_policy_version"],
+				)
+				for r in STATE["setting_changes"]
+			],
+			[(0, "2", 1, "2"), (0, "3", 0, "2")],
+		)
+		row = STATE["setting_changes"][0]
+		self.assertEqual((row["changed_at"], row["changed_by"]), (STATE["now"], "manager@example.com"))
+
+	def test_no_change_writes_nothing_and_a_blank_reads_as_its_default(self):
+		same = {"enable_tracking": 1, "tracking_policy_version": "2"}
+		self.assertIsNone(self.record(same, dict(same, distance_filter_m=50)))
+		self.assertIsNone(
+			self.record(
+				{"enable_tracking": None, "tracking_policy_version": ""},
+				{"enable_tracking": 1, "tracking_policy_version": "1"},
+			)
+		)
+		# Never saved before: the first save is compared with the defaults.
+		self.assertIsNone(self.record(None, {"enable_tracking": 1, "tracking_policy_version": "1"}))
+		self.assertEqual(STATE["setting_changes"], [])
+		self.record(None, {"enable_tracking": 0, "tracking_policy_version": "1"})
+		self.assertEqual(STATE["setting_changes"][-1]["previous_enable_tracking"], 1)
+
+	def test_nothing_is_written_before_the_table_exists(self):
+		STATE["tables"].discard("Tracking Setting Change")
+		self.assertIsNone(self.record({"enable_tracking": 1}, {"enable_tracking": 0}))
+		self.assertEqual(STATE["setting_changes"], [])
+
+	def test_what_the_save_writes_is_what_tracking_spans_reads(self):
+		STATE["now"] = L("2026-12-11 09:00:00")
+		self.record(
+			{"enable_tracking": 1, "tracking_policy_version": "2"},
+			{"enable_tracking": 0, "tracking_policy_version": "2"},
+		)
+		STATE["now"] = L("2026-12-11 12:00:00")
+		STATE["settings"]["enable_tracking"] = 0
+		FRAPPE.session.user = USER
+		self.assertEqual(
+			TC.tracking_spans(USER, M("2026-12-11 06:00:00"), M("2026-12-11 12:00:00"))["tracking"],
+			[[M("2026-12-11 06:00:00"), M("2026-12-11 09:00:00")]],
+		)
+
+	def test_every_settings_save_runs_it(self):
+		tree = ast.parse(SETTINGS_PY.read_text(encoding="utf-8"))
+		(cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef)]
+		self.assertEqual(cls.name, "TimeKioskSettings")
+		(hook,) = [n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "on_update"]
+		self.assertIn(
+			"record_tracking_change(self.get_doc_before_save(), self)",
+			[ast.unparse(n) for n in hook.body],
+		)
+
+
 # --------------------------------------------------------------------------- 7. Kremio Connect optional
 
 
@@ -1492,6 +1826,7 @@ class Adapter(unittest.TestCase):
 			"policy",
 			"offline_events",
 			"last_event_ms",
+			"tracking_spans",
 			"summary",
 			"photo",
 			"photo_upload",
@@ -1547,6 +1882,15 @@ class Adapter(unittest.TestCase):
 		self.assertEqual(
 			self.provider.open_spans(USER, INTERVAL), [{"start_ms": M("2026-12-11 08:00:00"), "end_ms": None}]
 		)
+
+	def test_tracking_spans_pass_through(self):
+		start, end = M("2026-12-11 06:00:00"), M("2026-12-11 12:00:00")
+		self.assertEqual(
+			self.provider.tracking_spans(USER, start, end), {"tracking": [[start, None]], "consent": []}
+		)
+		with self.assertRaises(_InvalidInput) as caught:
+			self.provider.tracking_spans(USER, end, start)
+		self.assertEqual(caught.exception.details, {"field": "to_ms"})
 
 	def test_status_is_the_contracts_fields_and_nothing_else(self):
 		_interval(status="Completed", end_time="2026-12-11 11:00:00")
@@ -1959,6 +2303,36 @@ class Schema(unittest.TestCase):
 			self.assertFalse(perm.get("write") or perm.get("create"), perm["role"])
 		(employee,) = [p for p in meta["permissions"] if p["role"] == "Employee"]
 		self.assertEqual(employee.get("if_owner"), 1)
+
+	def test_tracking_setting_changes_are_written_by_the_settings_save_only(self):
+		meta = json.loads((TRACKING_CHANGE / "tracking_setting_change.json").read_text(encoding="utf-8"))
+		self.assertEqual(
+			(meta["name"], meta["module"], meta.get("in_create"), meta.get("issingle", 0)),
+			("Tracking Setting Change", "Workforce", 1, 0),
+		)
+		fields = {f["fieldname"]: f for f in meta["fields"]}
+		for name in (
+			"changed_at",
+			"changed_by",
+			"enable_tracking",
+			"tracking_policy_version",
+			"previous_enable_tracking",
+			"previous_policy_version",
+		):
+			self.assertEqual(fields[name].get("read_only"), 1, name)
+			# A default would make a row carry a value nobody wrote.
+			self.assertNotIn("default", fields[name], name)
+		for perm in meta["permissions"]:
+			self.assertFalse(perm.get("write") or perm.get("create") or perm.get("delete"), perm["role"])
+		# Frappe derives the class name from the DocType's name; a different one is force-deleted.
+		tree = ast.parse((TRACKING_CHANGE / "tracking_setting_change.py").read_text(encoding="utf-8"))
+		self.assertIn("TrackingSettingChange", [n.name for n in tree.body if isinstance(n, ast.ClassDef)])
+		# Nothing writes a row on migrate: the rows carry the values before, so no baseline is needed.
+		for path in [PATCHES_TXT, *(APP / "patches").glob("*.py")]:
+			text = path.read_text(encoding="utf-8")
+			self.assertFalse(
+				"Tracking Setting Change" in text or "tracking_setting_change" in text, path.name
+			)
 
 
 if __name__ == "__main__":

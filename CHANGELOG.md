@@ -37,8 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     nothing reachable over HTTP can choose the time an event is recorded at.
   - **Late offline events are held for approval (decision D).** A phone offline in a basement
     still clocks out, and the event reaches the site later. One more than 12 hours old is refused
-    (`event_too_old`), and so is one before the person's latest event from any client
-    (`event_out_of_order`). One that arrives more than 10 minutes late is recorded at its own time
+    (`event_too_old`), except a clock-out (below), and so is one before the person's latest event
+    from any client (`event_out_of_order`). One that arrives more than 10 minutes late is recorded at its own time
     but held: `_log_time` calls `time_edits.record_edit` before the change, so the interval waits,
     out of payroll and off the Timesheet, as a hand edit does. Kremio Connect applies the same
     rules first, and this module applies them again rather than trust them. The approver reads
@@ -55,6 +55,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     that is not a date and time rather than take it as now. The instants `status` returns
     (`started_at`, `paused_at`, the consent's `accepted_at`) are ISO 8601 with the site's offset,
     as the contract asks.
+  - **A clock-out more than 12 hours late is held, never refused** (the operations manager's
+    decision, 2026-12-14). Refused, it left the person on the clock with nothing for a manager to
+    approve, until the hourly auto-close ended the interval at a guessed time: the pause, else the
+    latest point, else the shift limit. Held, the time the phone recorded waits for approval like
+    any late event, and the reason gives the lateness in hours and minutes from two hours on.
+    Every other event more than 12 hours old is still refused `event_too_old`, and a clock-out
+    before the person's latest event is still `event_out_of_order`. **One limit stays:** the
+    clock-out still needs the interval open, and the auto-close ends an interval
+    `auto_close_after_hours` after its *start* (14 on Sapphire). So a clock-out more than 12 hours
+    late reaches an open interval only when it came within about two hours of the clock-in, plus up
+    to an hour until the auto-close's next run. Otherwise the answer is `not_in`, or
+    `event_out_of_order` when the auto-close put the end after the phone's clock-out, and the time
+    is added as missed time, as before. Replacing an auto-close's guessed end with the phone's time
+    would be a change to the auto-close, and is not made here.
   - **No location point after a clock-out made somewhere else.** The kiosk, a manager's on-behalf
     close or the hourly auto-close can end an interval while the phone still thinks it is open,
     and its queue keeps sending. `open_spans` reads the interval fresh on every call, so a
@@ -68,7 +82,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     unique `client_id`. A repeat is answered `duplicate`, which the app treats as accepted. The
     source is mapped to `fix_source` (`background` → Background, `catch_up` → Catch-up, ...), and
     the batch's device (OS, app version, permission, precise, power saver) goes into
-    `device_agent`, where a refused permission can be told from a dead zone.
+    `device_agent`, where a refused permission can be told from a dead zone. Accuracy is
+    inclusive: a point at or below `min_accuracy_m` is kept, and one above it is refused
+    `low_accuracy`, or stored as `Low Accuracy` while `keep_low_accuracy_fixes` is on.
   - **Photo uploads are written by the provider,** because Kremio Connect's generic upload needs
     write permission on the document and a technician only reads Job Interval. They go only onto
     the caller's own interval and only for a photo registered on it. The file must be an image by
@@ -99,6 +115,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     tracking is on. Only the trail between events needs both.
   - **Self only.** No input names an employee, and every function refuses a `user` that is not
     the session user. An interval that is not the caller's answers as if it did not exist.
+  - **`tracking_spans(user, from_ms, to_ms)`, the contract's optional method,** says when the
+    caller's points may be kept, judged at each point's own time:
+    `{"tracking": [[start_ms, end_ms or None], ...], "consent": [...]}`. Without it, Kremio Connect
+    judges a whole batch by the switch and consent as they stand when the batch arrives. So a trail
+    recorded while tracking was on, and sent after a manager switched it off, was refused whole, and
+    so was one recorded before the notice changed. `tracking` lists the windows in which Enable
+    Tracking was on, and `consent` those in which the caller held an acceptance of the notice
+    version then in force. Ends are exclusive, None means it still holds, and only windows
+    overlapping the range are returned, with a start before `from_ms` given as `from_ms`. Sapphire
+    always requires the notice, so `consent` always comes from Time Clock Consent rows, and someone
+    with no Employee holds none.
+- **Tracking Setting Change** (Workforce, new DocType). `tracking_spans` needs to know when the
+  switch and the notice version changed, and Time Kiosk Settings is a Single, which keeps only its
+  current values. Its `on_update` now writes a row whenever either value changes, holding the values
+  before and after, who saved and when. The before values are what make a backfill unnecessary: the
+  first row says what held until then, so nothing is written on migrate and no prod data is
+  touched. With no row yet, the current settings hold throughout, which is true, since every
+  change from now on writes one. The row is written in the save's own transaction, so a save that
+  cannot record the change fails rather than leave a gap. A blank value reads as its default, as
+  `get_settings` reads it. A change made around the form (`frappe.db.set_single_value`) writes no
+  row, and `tracking_spans` places such a change where it refuses more, never less: tracking
+  switched off counts from the last row, switched on only from now, and a new notice version from
+  the last row. Written only by the save (`in_create`, every field read-only, no write or delete
+  permission). System and HR Managers read and export it, and Projects Managers read it.
 - **`Job Interval.pause_log`** (Long Text, hidden, read-only, **no default**). Job Interval kept
   only a running pause total and the current pause, so nothing could say *when* an interval was
   open, which `open_spans` needs. `_log_time` now records each pause's start and end for every
@@ -146,7 +186,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
-- `tests/test_kremio_time_clock.py` (bench-free, its own CI step, 90 tests). It covers each rule
+- `tests/test_kremio_time_clock.py` (bench-free, its own CI step, 115 tests). It covers each rule
   above on the real `workforce/time_clock.py`, with the kiosk's own pause-log and point-id helpers
   cut in by `ast`, a fake `kremio_connect`, and `log_time` run through to show the kiosk's
   behavior is unchanged. One test makes the Nearest ranking fail with the coordinates in the
@@ -154,13 +194,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Another holds every reader of `near` in the module to `targets` and `_nearest`. The photo
   verdict is also tested end to end through the real `photo_gate` and the kiosk's real
   `_log_time` and `_close_interval`: one photo still on the phone, minimum 1, a skip reason, and
-  the interval comes out Skipped with the reason.
+  the interval comes out Skipped with the reason. The late clock-out is tested in
+  `check_event_time` and through `clock`, with what an auto-closed interval answers.
+  `tracking_spans` is tested over Tracking Setting Change rows written by the settings
+  controller's real `record_tracking_change`, cut in by `ast`: no history, history from before
+  the first row, a change made around the form, a notice change, a decline, someone else's
+  answers, and no Employee. The accuracy limit is tested at exactly `min_accuracy_m`. Each new
+  rule was checked by breaking it and watching a test fail (21 mutations, all caught).
 
 ### Notes
 
-**Deploy.** `bench migrate`: one new DocType (Time Clock Consent), one new Job Interval column (`pause_log`),
-two new Time Kiosk Settings fields and the backfill patch. No new Python package. With Kremio
-Connect absent, nothing else changes.
+**Deploy.** `bench migrate`: two new DocTypes (Time Clock Consent, Tracking Setting Change), one new
+Job Interval column (`pause_log`), two new Time Kiosk Settings fields and the backfill patch. No
+patch writes a Tracking Setting Change row; the first one is written by the first save that changes
+the switch or the notice version. No new Python package. With Kremio Connect absent, nothing else
+changes.
 
 ## [1.911.0] - 2026-12-14
 

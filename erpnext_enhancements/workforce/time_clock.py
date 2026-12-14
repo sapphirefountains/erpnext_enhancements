@@ -55,6 +55,8 @@ SOURCE = "Kremio"
 #: Decision D (Kremio-on-Sapphire plan, accepted 2026-12-11): an offline clock event keeps the
 #: phone's time when it is at most 12 hours old and not before the person's latest event, and is
 #: held for a manager's approval when it reaches the site more than 10 minutes after it happened.
+#: A clock-out older than 12 hours is held too, never refused (the operations manager, 2026-12-14):
+#: refusing it left the person on the clock with nothing for a manager to approve.
 OFFLINE_MAX_AGE_MINUTES = 12 * 60
 OFFLINE_REVIEW_AFTER_MINUTES = 10
 
@@ -297,6 +299,170 @@ def record_consent(user, policy_version, accepted, device=None):
 
 def _text(value, limit):
 	return str(value)[:limit] if value not in (None, "") else None
+
+
+# --------------------------------------------------------------------------- tracking history
+
+
+def _tracking_timeline(settings):
+	"""``(initial, changes)`` for the tracking switch and the notice version, from Tracking Setting
+	Change rows: ``initial`` is ``(on, version)`` before the first change, ``changes`` is
+	``[(at_ms, on, version), ...]`` in time order.
+
+	With no row, the current settings hold throughout: every save that changes either value writes
+	a row, so no row means no change since the table existed. A change made around the settings
+	form (``set_single_value``) leaves no row; when the current settings disagree with the last
+	row, the unlogged change is placed where it refuses more, never less: tracking switched off
+	counts from the last row, switched on only from now, and a new notice version from the last
+	row (so acceptance of it is needed from then)."""
+	from erpnext_enhancements.workforce.doctype.time_kiosk_settings.time_kiosk_settings import (
+		tracking_state,
+	)
+
+	current = tracking_state(settings)
+	rows = []
+	if frappe.db.table_exists("Tracking Setting Change"):
+		rows = frappe.get_all(
+			"Tracking Setting Change",
+			fields=[
+				"changed_at",
+				"enable_tracking",
+				"tracking_policy_version",
+				"previous_enable_tracking",
+				"previous_policy_version",
+			],
+			order_by="changed_at asc, creation asc",
+			limit_page_length=0,
+		)
+	if not rows:
+		return current, []
+	first = rows[0]
+	initial = (
+		bool(cint(first.get("previous_enable_tracking"))),
+		str(first.get("previous_policy_version") or "1"),
+	)
+	changes = [
+		(
+			site_naive_to_ms(row.get("changed_at")),
+			bool(cint(row.get("enable_tracking"))),
+			str(row.get("tracking_policy_version") or "1"),
+		)
+		for row in rows
+	]
+	last_ms, last_on, last_version = changes[-1]
+	if current[1] != last_version:
+		changes.append((last_ms, last_on, current[1]))
+		last_version = current[1]
+	if current[0] != last_on:
+		changes.append((last_ms if not current[0] else now_ms(), current[0], last_version))
+	return initial, changes
+
+
+def _windows(initial, changes, from_ms, to_ms):
+	"""The windows in which a yes/no state held, as ``[[start_ms, end_ms or None], ...]``. Pure.
+
+	``initial`` is the state before the first change; ``changes`` is ``[(at_ms, state), ...]`` in
+	time order. Only windows overlapping ``[from_ms, to_ms]`` are returned. A start before
+	``from_ms`` is given as ``from_ms``; an end is the moment the state changed (exclusive, and it
+	may be after ``to_ms``), or None while it still holds. A window that opens and closes at the same
+	moment holds no time and is left out."""
+	found, state, since = [], bool(initial), None
+	for at_ms, on in changes:
+		on = bool(on)
+		if on == state:
+			continue
+		if state and (since is None or since < at_ms):
+			found.append([since, at_ms])
+		state, since = on, at_ms
+	if state:
+		found.append([since, None])
+	out = []
+	for start, end in found:
+		if end is not None and end <= from_ms:
+			continue
+		if start is not None and start > to_ms:
+			continue
+		out.append([from_ms if start is None or start < from_ms else start, end])
+	return out
+
+
+def _consent_changes(employee, initial_version, version_changes):
+	"""``(initial, changes)`` for "holds an acceptance of the notice version then in force".
+
+	At any moment the person holds consent when their latest Time Clock Consent row for the version
+	in force then, recorded at or before that moment, is an acceptance: the rule ``consent_state``
+	applies to the current version, applied to every moment."""
+	rows = []
+	if employee and frappe.db.table_exists("Time Clock Consent"):
+		rows = frappe.get_all(
+			"Time Clock Consent",
+			filters={"employee": employee},
+			fields=["policy_version", "accepted", "recorded_at"],
+			order_by="recorded_at asc, creation asc",
+			limit_page_length=0,
+		)
+	answers = [
+		(
+			site_naive_to_ms(row.get("recorded_at")),
+			str(row.get("policy_version") or ""),
+			bool(cint(row.get("accepted"))),
+		)
+		for row in rows
+		if row.get("recorded_at")
+	]
+
+	def version_at(t_ms):
+		version = initial_version
+		for at_ms, changed_to in version_changes:
+			if at_ms > t_ms:
+				break
+			version = changed_to
+		return version
+
+	def holds_at(t_ms):
+		version, held = version_at(t_ms), False
+		for at_ms, answered, accepted in answers:
+			if at_ms > t_ms:
+				break
+			if answered == version:
+				held = accepted
+		return held
+
+	moments = sorted({at_ms for at_ms, _v in version_changes} | {at_ms for at_ms, _v, _a in answers})
+	return False, [(t_ms, holds_at(t_ms)) for t_ms in moments]
+
+
+def tracking_spans(user, from_ms, to_ms):
+	"""When the caller's points may be kept, judged at each point's own time (v1.912.0).
+
+	``{"tracking": [[start_ms, end_ms or None], ...], "consent": [...]}``: ``tracking`` lists the
+	windows overlapping ``[from_ms, to_ms]`` in which Time Kiosk Settings' Enable Tracking was on,
+	``consent`` those in which the caller held an acceptance of the location notice version then in
+	force. Ends are exclusive; None means it still holds. Kremio Connect refuses a point outside
+	``tracking`` as ``tracking_off`` and one outside ``consent`` as ``no_consent``, so a point
+	recorded while tracking was on reaches the site and is kept even after the switch went off, and
+	a point recorded before a notice change is judged by the notice in force when it was recorded.
+
+	The history is Tracking Setting Change (:func:`_tracking_timeline`) and the caller's Time Clock
+	Consent rows. Sapphire always requires the notice (``consent_state``), so ``consent`` always
+	comes from those rows and never stands open for the whole range. A caller with no Employee holds
+	no consent.
+	"""
+	_assert_session(user)
+	from_ms = epoch_ms(from_ms, "range start")
+	to_ms = epoch_ms(to_ms, "range end")
+	if to_ms < from_ms:
+		raise BadInput(_("The range ends before it starts."), field="to_ms")
+	(initial_on, initial_version), changes = _tracking_timeline(_settings())
+	tracking = _windows(initial_on, [(at_ms, on) for at_ms, on, _v in changes], from_ms, to_ms)
+	found = employee_for(user)
+	consent_initial, consent_changes = _consent_changes(
+		found[0] if found else None,
+		initial_version,
+		[(at_ms, version) for at_ms, _on, version in changes],
+	)
+	consent = _windows(consent_initial, consent_changes, from_ms, to_ms)
+	return {"tracking": tracking, "consent": consent}
 
 
 # --------------------------------------------------------------------------- status
@@ -544,7 +710,7 @@ def _has_pause_log():
 		return False
 
 
-def check_event_time(at_ms, received_ms, online, review_required, latest_ms, now):
+def check_event_time(at_ms, received_ms, online, review_required, latest_ms, now, kind=None):
 	"""Decision D's rules, applied again here: ``(at_ms, hold)``, or a :class:`Refusal`.
 
 	Kremio Connect applies them before the provider is called. This module does not rely on that:
@@ -552,11 +718,17 @@ def check_event_time(at_ms, received_ms, online, review_required, latest_ms, now
 	event before the person's latest one (``event_out_of_order``), and holds an offline event that
 	arrived more than ``OFFLINE_REVIEW_AFTER_MINUTES`` late, as well as any event Kremio Connect
 	flagged. Pure, on epoch ms only, so the rules read the same across a daylight-saving change.
+
+	A clock-out (``kind`` ``out``) older than ``OFFLINE_MAX_AGE_MINUTES`` is the one exception: it
+	is held for approval, not refused. Refusing it left the person on the clock until the hourly
+	auto-close guessed an end; held, the time the phone recorded reaches a manager. It is still
+	refused as ``event_out_of_order`` when it falls before the person's latest event.
 	"""
 	at_ms = min(epoch_ms(at_ms, "event time"), now)
 	received_ms = epoch_ms(received_ms, "received time")
 	late_ms = max(received_ms - at_ms, 0)
-	if not online and late_ms > OFFLINE_MAX_AGE_MINUTES * 60_000:
+	too_old = not online and late_ms > OFFLINE_MAX_AGE_MINUTES * 60_000
+	if too_old and kind != "out":
 		raise Refusal(
 			"event_too_old",
 			_("This clock event is more than {0} minutes old. Add the time as missed time.").format(
@@ -570,7 +742,9 @@ def check_event_time(at_ms, received_ms, online, review_required, latest_ms, now
 			_("This clock event happened before your latest one. Add the time as missed time."),
 			last_event_at=site_iso(ms_to_site_naive(latest_ms)),
 		)
-	hold = bool(review_required) or (not online and late_ms > OFFLINE_REVIEW_AFTER_MINUTES * 60_000)
+	hold = (
+		bool(review_required) or too_old or (not online and late_ms > OFFLINE_REVIEW_AFTER_MINUTES * 60_000)
+	)
 	return at_ms, hold
 
 
@@ -578,6 +752,11 @@ def _hold_reason(kind, at_ms, received_ms):
 	"""What the approver reads (``time_edit_reason``). ``record_edit`` keeps only the start and end
 	before the change, so for a break, which changes neither, the note itself says what changed."""
 	minutes = max((received_ms - at_ms) // 60_000, 0)
+	late = (
+		_("{0} minutes").format(minutes)
+		if minutes < 120
+		else _("{0} h {1} min").format(minutes // 60, minutes % 60)
+	)
 	event = {
 		"in": _("clock-in"),
 		"pause": _("break start"),
@@ -586,9 +765,9 @@ def _hold_reason(kind, at_ms, received_ms):
 		"out": _("clock-out"),
 	}[kind]
 	text = _(
-		"Kremio: a {0} at {1} was made in the app while it was offline and reached the site {2} minutes "
-		"later, so it waits for approval."
-	).format(event, _site_label(at_ms), minutes)
+		"Kremio: a {0} at {1} was made in the app while it was offline and reached the site {2} later, "
+		"so it waits for approval."
+	).format(event, _site_label(at_ms), late)
 	if kind in ("pause", "resume"):
 		text += " " + _("The start and end don't change; the break does.")
 	return text
@@ -612,7 +791,10 @@ def clock(
 	``AcceptedEvent`` as a dict. Goes through the kiosk's ``_log_time``, so every rule the kiosk
 	keeps (one open interval, the site and off-site verdict, the photo gate, tracking health, the
 	Timesheet sync, overlap, the submitted-day lock) holds the same way. A late offline event is
-	held through the time-edit approval (``_log_time``'s ``hold_reason``).
+	held through the time-edit approval (``_log_time``'s ``hold_reason``), and so is a clock-out
+	older than ``OFFLINE_MAX_AGE_MINUTES`` (:func:`check_event_time`). Such a clock-out still needs
+	the interval open: once the hourly auto-close has ended it, the answer is ``not_in`` (or
+	``event_out_of_order`` when the auto-close's end is after the phone's clock-out).
 
 	Off-site is flagged and never refused, as at the kiosk: ``offsite_unacknowledged`` is never
 	raised. Returns ``ClockOutcome``'s shape.
@@ -634,6 +816,7 @@ def clock(
 		event.get("review_required"),
 		last_event_ms(user, lock=True),
 		now,
+		kind=kind,
 	)
 	active = _active_interval(employee, for_update=True)
 	state = _state(active)
@@ -864,9 +1047,10 @@ def points(user, interval_id, fixes, device=None, batch_uid=None):
 
 	A ``uid`` already stored, or repeated in the batch, is ``duplicate`` (the app treats it as
 	accepted). The id handling is the batch ingest's (``_storable_client_id``,
-	``_known_client_ids``, the ``UniqueValidationError`` race). A fix worse than
-	``min_accuracy_m`` is stored as ``Low Accuracy`` when ``keep_low_accuracy_fixes`` is on, and
-	refused ``low_accuracy`` when it is off. Each stored point is a Time Kiosk Log row with the
+	``_known_client_ids``, the ``UniqueValidationError`` race). **Accuracy, inclusive:** a point
+	whose ``accuracy_m`` is at or below ``min_accuracy_m`` is kept; one above it is refused
+	``low_accuracy``, unless ``keep_low_accuracy_fixes`` is on, when it is stored as ``Low Accuracy``
+	instead, as the kiosk stores it. Each stored point is a Time Kiosk Log row with the
 	``uid`` as ``client_id``, the source mapped (``background`` is ``Background``, ``catch_up``
 	``Catch-up`` ...) and the batch's device in ``device_agent``. Every point given gets exactly one
 	answer.

@@ -117,6 +117,11 @@ class SapphireTimeClock(TimeClockProvider):
 
 	# --- Optional ---------------------------------------------------------------------
 
+	def tracking_spans(self, user, from_ms, to_ms):
+		"""Optional: when tracking was on and the caller held the notice then in force, so Kremio
+		Connect judges each point at its own time instead of the whole batch at upload."""
+		return _call(time_clock.tracking_spans, user, from_ms, to_ms)
+
 	def summary(self, user):
 		return _call(time_clock.summary, user)
 

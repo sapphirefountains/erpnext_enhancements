@@ -26,7 +26,8 @@ The kiosk **PWA shell** lives in [`../www/`](../www/README.md); the backend endp
 | `doctype/employee_pay_rate/` | Child table on Employee (permlevel 1) — one effective-dated pay rate |
 | `doctype/time_correction_request/` | A technician's ask to change a session; Approve / Decline on the form |
 | `doctype/time_kiosk_log/` | Raw kiosk event log — every location fix |
-| `doctype/time_kiosk_settings/` | Single — kiosk configuration |
+| `doctype/time_kiosk_settings/` | Single — kiosk configuration. Its `on_update` writes a Tracking Setting Change row when Enable Tracking or the notice version changes (v1.912.0) |
+| `doctype/tracking_setting_change/` | **Tracking Setting Change** (v1.912.0): when Enable Tracking or the location notice's version changed, with the values before and after. Written only by the settings save; read-only on the Desk. Read by `time_clock.tracking_spans`. See *Kremio's time clock* |
 | `doctype/time_clock_consent/` | **Time Clock Consent** (v1.912.0): one row each time a person accepts or declines the location notice in the Kremio app, with the notice version and the device. Written only by `time_clock.record_consent`; read-only on the Desk. See *Kremio's time clock* |
 | `permissions.py` | Row scoping for Job Interval and Time Correction Request (hooks.py) |
 | `tracking_health.py` | **Frappe-free** trail scoring: coverage, gaps, stops, distance, dwell |
@@ -624,7 +625,7 @@ Everything lands in the tables the kiosk already uses:
   stored as the kiosk stores it, whether or not the person accepted the notice or tracking is on
   (decision M). Only the trail between events needs both.
 - **Late offline events** (decision D): one made offline more than 12 hours before it reached the
-  site is refused (`event_too_old`), one before the person's latest event from any client is
+  site is refused (`event_too_old`), except a clock-out, which is held (below); one before the person's latest event from any client is
   refused (`event_out_of_order`), and one that arrived more than 10 minutes late is recorded but
   **held**: `_log_time`'s `hold_reason` calls `time_edits.record_edit` first, so the interval is
   `Waiting`, stays out of payroll and off the Timesheet until an approver decides, as a hand edit
@@ -634,12 +635,19 @@ Everything lands in the tables the kiosk already uses:
   held event on an interval still `Waiting` adds its reason below the first. The person's latest
   event is a locking read after the Employee row is locked, so under REPEATABLE READ it sees a
   kiosk event committed after Kremio Connect's first read.
+- **A clock-out more than 12 hours late is held, never refused** (v1.912.0, the operations
+  manager's decision). It still needs the interval open. `sweeper.py` closes an interval
+  `auto_close_after_hours` after its start (14 on Sapphire), so such a clock-out finds it open only
+  when it came within about two hours of the clock-in, plus up to an hour until the sweeper's next
+  run. Otherwise the answer is `not_in`, or `event_out_of_order` when the auto-close's end is after
+  the phone's clock-out, and the time goes in as missed time.
 - **Location points** go to Time Kiosk Log, each `uid` once (the unique index on `client_id`, v1.907.0),
   `fix_source` mapped from Kremio's source (`background` → Background, `catch_up` → Catch-up, ...).
   A point outside the interval's open time is refused `outside_interval` **here**, even though
   Kremio Connect filters on `open_spans` itself: a clock-out made anywhere else (the kiosk, a
   manager's on-behalf close, the hourly sweeper) ends the open time at once, and the phone may not
-  have heard yet.
+  have heard yet. Accuracy is inclusive: a point at or below `min_accuracy_m` is kept, and one above
+  it is refused `low_accuracy`, or stored as `Low Accuracy` while `keep_low_accuracy_fixes` is on.
 - **Open time** comes from the new `pause_log` field on Job Interval: `_log_time` records each
   pause's start and end there for every client, kiosk included. An interval from before v1.912.0
   has no log and counts as one span from start to end.
@@ -660,6 +668,15 @@ Everything lands in the tables the kiosk already uses:
   Notice (Kremio)* section; each answer is a Time Clock Consent row. An answer to an older version
   is refused `notice_changed`. Change the version whenever the text changes, and everyone is asked
   again.
+- **Tracking and consent at each point's own time** (`tracking_spans`, v1.912.0): the windows in
+  which Enable Tracking was on, and those in which the caller held an acceptance of the notice
+  version then in force, as `[[start_ms, end_ms or None], ...]` with exclusive ends. Kremio Connect
+  keeps a point inside both, so a trail recorded while tracking was on survives a later switch-off.
+  The history is **Tracking Setting Change**, which the settings save writes with the values
+  before and after, so the first row says what held until then and nothing is written on migrate.
+  With no row, the current settings hold throughout. A change made with `set_single_value` writes
+  no row and is placed where it refuses more: switched off from the last row, on only from now, a
+  new notice version from the last row.
 - **Policy** (decision F) is read from Time Kiosk Settings: distance filter, heartbeat, accuracy
   thresholds, batch size, and `high_accuracy` as Kremio's `high` or `balanced`.
 
