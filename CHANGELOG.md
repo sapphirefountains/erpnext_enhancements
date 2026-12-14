@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.919.1] - 2026-12-14
+
+Docs only. What approving the Chat app's `chat.app.spaces` scope on prod on 2026-12-14 showed, written
+into the setup step that describes it. PATCH: no code changes.
+
+### Changed
+
+- **`claude_chat/README.md`, setup step 11, corrected against the live approval.**
+  - **The Marketplace SDK's scope list arrives pre-filled.** It copies the project's OAuth consent
+    screen, which on prod listed eleven scopes, among them read access to Calendar, Drive, Gmail, Tasks,
+    Contacts and the directory. The step said to list `chat.app.spaces` "and nothing else" but did not
+    say the others would already be there. An admin approves whatever the listing holds, so the step now
+    says to delete them first. The approved app kept `userinfo.email` and `userinfo.profile`.
+  - **An admin install messages everyone.** It adds the app to each person's direct messages, and
+    `events.py` answers that "added" event with a link card, the Assistant Access refusal, or the help
+    text. The step now says so and says to tell staff first.
+  - **The install dialog does not behave as the step described.** It never offered "Everyone at your
+    organization ▸ Finish". It stayed on screen after **Continue** while the install went through
+    (seen on reload). It installed for everyone, and its own text says an install can also be limited
+    to organizational units or groups. That contradicts the step's "Google does not allow it for one
+    organizational unit only". Whether a narrower install still grants this scope is untested, and the
+    step now says that instead.
+  - **The 24 hours did not apply.** Test connection's **Space privacy check** passed within minutes of
+    the install.
+  - **The approval covers the whole Cloud project.** Google warns that the Marketplace "may grant
+    permissions to all OAuth clients in your project", so other integrations' service-account keys in
+    the same project can also mint the scope. Prod keeps the Chat app in its shared project by the
+    operations manager's choice. The step now says when a project of its own is worth it.
+
 ## [1.919.0] - 2026-12-14
 
 Claude in Google Chat could never answer in a named space's thread: Google tells the app whether a space
