@@ -124,6 +124,14 @@ class _Dict(dict):
 			raise AttributeError(key) from None
 
 
+_COMPARE = {
+	"<": lambda a, b: a < b,
+	">": lambda a, b: a > b,
+	"<=": lambda a, b: a <= b,
+	">=": lambda a, b: a >= b,
+}
+
+
 def _matches(row, filters):
 	for key, wanted in (filters or {}).items():
 		value = row.get(key)
@@ -132,6 +140,8 @@ def _matches(row, filters):
 			if op == "in" and value not in arg:
 				return False
 			if op == "is" and arg == "set" and not value:
+				return False
+			if op in _COMPARE and (value is None or not _COMPARE[op](value, arg)):
 				return False
 		elif value != wanted:
 			return False
@@ -165,6 +175,11 @@ class _Db:
 		if doctype == "File":
 			found = next((f for f in STATE["files"] if f["name"] == filters), None)
 			return found and found.get(fieldname)
+		if doctype == "Timesheet Detail":
+			# timesheet_lock's read: the Timesheet line of an interval, and whether it is submitted.
+			assert filters["parenttype"] == "Timesheet", filters
+			found = STATE["timesheet_lines"].get(filters["custom_job_interval"])
+			return _pick(found, fieldname, as_dict) if found else None
 		raise AssertionError(f"unexpected get_value({doctype!r}, {filters!r})")
 
 	def sql(self, query, values=None, *args, **kwargs):
@@ -190,6 +205,10 @@ class _Db:
 			return STATE["has_client_id"]
 		if (doctype, column) == ("Job Interval", "photo_status"):
 			return True
+		if (doctype, column) in (("Job Interval", "auto_close_end"), ("Job Interval", "late_clock_out")):
+			return STATE["has_auto_close"]
+		if (doctype, column) == ("Timesheet Detail", "custom_job_interval"):
+			return True
 		raise AssertionError((doctype, column))
 
 	def table_exists(self, doctype):
@@ -210,9 +229,10 @@ def _get_all(doctype, filters=None, fields=None, order_by=None, limit_page_lengt
 		]
 	if doctype == "Job Interval":
 		rows = [r for r in STATE["intervals"].values() if _matches(r, filters)]
-		key = order_by.split()[0]
+		key = order_by.split()[0] if order_by else "name"
 		rows.sort(key=lambda r: r.get(key) or datetime.min, reverse=True)
-		return [_Dict({f: r.get(f) for f in fields}) for r in rows[: limit_page_length or None]]
+		limit = limit_page_length or kwargs.get("limit") or None
+		return [_Dict({f: r.get(f) for f in fields}) for r in rows[:limit]]
 	if doctype == "Time Clock Consent":
 		rows = sorted((c for c in STATE["consents"] if _matches(c, filters)), key=lambda c: c["recorded_at"])
 		if order_by.split(",")[0].split()[1] == "desc":
@@ -245,6 +265,8 @@ class _IntervalDoc:
 
 	def save(self, ignore_permissions=False):
 		STATE["saved"].append(self.row.get("name"))
+		STATE["saved_rows"].append(dict(self.row))
+		STATE["order"].append("save")
 
 	def insert(self, ignore_permissions=False):
 		self.row.setdefault("name", f"JI-NEW-{len(STATE['intervals']) + 1}")
@@ -288,10 +310,12 @@ class _NewDoc:
 		STATE["error_logs"].append({**self.values, "deferred": True})
 
 
-def _get_doc(arg, name=None):
+def _get_doc(arg, name=None, for_update=False):
 	if isinstance(arg, dict):
 		return _NewDoc(arg)
 	if arg == "Job Interval":
+		if for_update:
+			STATE["locked"].append(name)
 		return _IntervalDoc(STATE["intervals"][name])
 	raise AssertionError(arg)
 
@@ -385,11 +409,32 @@ KIOSK_REAL = (
 )
 
 
+#: The kiosk's end-anchor rules, run for real; only the distance itself is faked.
+KIOSK_END_ANCHOR = ("_valid_coords", "_distance_to_site", "_is_offsite")
+
+
 def _fake_kiosk(frappe):
 	kiosk = types.ModuleType("fake_time_kiosk")
 	namespace = _cut(TIME_KIOSK, KIOSK_REAL, {"frappe": frappe, "json": json, "re": re})
 	for name in KIOSK_REAL:
 		setattr(kiosk, name, namespace[name])
+	anchor = _cut(
+		TIME_KIOSK,
+		KIOSK_END_ANCHOR,
+		{"flt": _flt, "cint": _cint, "haversine_m": lambda *coords: STATE["distance"]},
+	)
+	for name in KIOSK_END_ANCHOR:
+		setattr(kiosk, name, anchor[name])
+
+	def stamp_tracking_health(doc, settings=None):
+		STATE["health"].append((doc.get("name"), doc.get("end_time")))
+		STATE["order"].append("health")
+		doc.set("tracking_health", f"scored to {doc.get('end_time')}")
+
+	def resync_interval_timesheet(doc):
+		STATE["resynced"].append((doc.get("name"), doc.get("end_time"), doc.get("edit_approval")))
+		STATE["order"].append("resync")
+		return True
 
 	def log_time(**kwargs):
 		STATE["log_time_calls"].append(kwargs)
@@ -422,6 +467,8 @@ def _fake_kiosk(frappe):
 	kiosk.get_tasks_for_project = lambda project: [{"value": "TASK-1", "label": "Pour the basin"}]
 	kiosk.record_job_photo = record_job_photo
 	kiosk.get_shift_summary = lambda: STATE["shift"]
+	kiosk._stamp_tracking_health = stamp_tracking_health
+	kiosk.resync_interval_timesheet = resync_interval_timesheet
 	return kiosk
 
 
@@ -468,13 +515,14 @@ def _fake_photo_gate():
 def _fake_time_edits():
 	edits = types.ModuleType("erpnext_enhancements.workforce.time_edits")
 
-	def record_edit(doc, added=False):
+	def record_edit(doc, added=False, waits=None):
 		STATE["held"].append(
 			{
 				"added": added,
 				"status": doc.get("status"),
 				"end_time": doc.get("end_time"),
 				"inserted": doc.get("name") in STATE["intervals"],
+				**({"waits": waits} if waits is not None else {}),
 			}
 		)
 		doc.set("edit_approval", "Waiting")
@@ -535,13 +583,14 @@ _SWAPPED = (
 	SETTINGS_MODULE,
 	"erpnext_enhancements.workforce.photo_gate",
 	"erpnext_enhancements.workforce.time_edits",
+	"erpnext_enhancements.workforce.timesheet_lock",
 	"kremio_connect",
 	"kremio_connect.timeclock",
 	"kremio_connect.timeclock.models",
 	"kremio_connect.actions",
 	"kremio_connect.actions.errors",
 )
-_PACKAGE_ATTRS = ("photo_gate", "time_edits", "time_clock")
+_PACKAGE_ATTRS = ("photo_gate", "time_edits", "time_clock", "timesheet_lock")
 _SAVED_ATTRS = {}
 
 
@@ -620,6 +669,14 @@ def _reset(**overrides):
 		photo_calls=[],
 		held=[],
 		saved=[],
+		saved_rows=[],
+		order=[],
+		locked=[],
+		health=[],
+		resynced=[],
+		timesheet_lines={},
+		has_auto_close=True,
+		distance=40,
 		inserted=[],
 		race=False,
 		gate_on=False,
@@ -898,16 +955,21 @@ class Clock(unittest.TestCase):
 		self.assertIn("clock-out at 2026-12-10 16:30", call["hold_reason"])
 		self.assertIn("19 h 30 min later", call["hold_reason"])
 
-	def test_a_late_clock_out_after_the_auto_close_finds_nothing_to_end(self):
-		# The hourly auto-close ends an interval left open past auto_close_after_hours. A clock-out
-		# that arrives after it is refused as it was before v1.912.0, and the time is added as missed
-		# time: out of order when the auto-close put the end after the phone's clock-out ...
-		_interval(start="2026-12-10 07:00:00", status="Completed", end_time="2026-12-10 21:00:00")
+	def test_a_late_clock_out_after_an_auto_close_before_v1_913_finds_nothing_to_end(self):
+		# The hourly auto-close ends an interval left open past auto_close_after_hours. One closed
+		# before v1.913.0 has no auto_close_end, so a clock-out that arrives after it is refused as
+		# it always was, and the time is added as missed time: out of order when the auto-close put
+		# the end after the phone's clock-out ...
+		_interval(
+			start="2026-12-10 07:00:00", status="Completed", end_time="2026-12-10 21:00:00", auto_closed=1
+		)
 		with self.assertRaises(TC.Refusal) as caught:
 			TC.clock(USER, "out", self.event("2026-12-10 16:30:00", online=False))
 		self.assertEqual(caught.exception.reason, "event_out_of_order")
 		# ... and not on the clock when it ended it earlier, at the latest point.
-		_interval(start="2026-12-10 07:00:00", status="Completed", end_time="2026-12-10 15:00:00")
+		_interval(
+			start="2026-12-10 07:00:00", status="Completed", end_time="2026-12-10 15:00:00", auto_closed=1
+		)
 		with self.assertRaises(TC.Refusal) as caught:
 			TC.clock(USER, "out", self.event("2026-12-10 16:30:00", online=False))
 		self.assertEqual(caught.exception.reason, "not_in")
@@ -1007,6 +1069,358 @@ class Clock(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- 2. open time and points
+
+
+# --------------------------------------------------------------------------- a clock-out after the auto-close
+
+AC_START = "2026-12-10 08:00:00"
+AC_END = "2026-12-10 22:00:00"  # the auto-close's guess: start + 14 h
+PHONE_OUT = "2026-12-10 17:00:00"  # the phone's clock-out, made offline
+SYNCED = "2026-12-11 11:00:00"  # when it reached the site: 18 h later
+
+
+def _auto_closed(name=INTERVAL, start=AC_START, end=AC_END, **fields):
+	"""An interval the hourly auto-close ended at ``end`` (v1.913.0, so it has ``auto_close_end``)."""
+	values = {
+		"auto_closed": 1,
+		"auto_close_reason": "End time = clock-in + 14 h.",
+		"auto_close_end": L(end),
+		"late_clock_out": None,
+		"corrected": 0,
+		"edit_approval": None,
+		"time_edit_reason": None,
+		"site_latitude": 40.7,
+		"site_longitude": -111.9,
+		"site_radius_m": 150,
+		"end_latitude": None,
+		"end_longitude": None,
+		"end_accuracy": None,
+		"end_distance_m": None,
+		"offsite_end": None,
+	}
+	values["end_time"] = end
+	values["status"] = "Completed"
+	values.update(fields)  # an ``end_time`` here is an end somebody changed since
+	return _interval(name, start=start, **values)
+
+
+class LateClockOutAfterAutoClose(unittest.TestCase):
+	"""A held clock-out that reached the site after the auto-close ended its interval replaces the
+	auto-close's guessed end, held for approval; everything else keeps the answer it had."""
+
+	def setUp(self):
+		_reset()
+
+	def event(self, at=PHONE_OUT, online=False, received=SYNCED, review=False, at_ms=None, **extra):
+		at_ms = M(at) if at_ms is None else at_ms
+		event = {
+			"event_uid": UID,
+			"event_ms": at_ms,
+			"at_ms": at_ms,
+			"received_ms": M(received),
+			"online": online,
+			"review_required": review,
+			"anchor": {"uid": UID, "t_ms": at_ms, "lat": 40.76, "lng": -111.89, "accuracy_m": 9.0},
+		}
+		event.update(extra)
+		return event
+
+	def assertUntouched(self, row, end=AC_END):
+		self.assertEqual(row["end_time"], L(end))
+		self.assertIsNone(row["late_clock_out"])
+		self.assertIn(row["edit_approval"], (None, "", "Approved", "Waiting", "Sent Back"))
+		self.assertEqual(STATE["held"], [])
+		self.assertEqual(STATE["saved"], [])
+		self.assertEqual(STATE["resynced"], [])
+
+	def refused(self, event, kind="out"):
+		with self.assertRaises(TC.Refusal) as caught:
+			TC.clock(USER, kind, event)
+		return caught.exception.reason
+
+	# ---- what it does
+
+	def test_a_held_clock_out_replaces_the_auto_close_end_held_for_approval(self):
+		row = _auto_closed()
+		outcome = TC.clock(USER, "out", self.event())
+		self.assertEqual(outcome, {"held_for_review": True, "offsite": None})
+		self.assertEqual(row["end_time"], L(PHONE_OUT))
+		self.assertEqual(row["late_clock_out"], L(PHONE_OUT))
+		self.assertEqual(row["auto_close_end"], L(AC_END))  # the guess is kept for a send back
+		self.assertEqual(row["status"], "Completed")
+		self.assertEqual(row["edit_approval"], "Waiting")
+		# record_edit ran before the change, so the approver sees it change from the guessed end,
+		# and it waits whoever the person is.
+		self.assertEqual(
+			STATE["held"],
+			[{"added": False, "status": "Completed", "end_time": L(AC_END), "inserted": True, "waits": True}],
+		)
+		self.assertEqual(STATE["locked"], [INTERVAL])  # judged on a locking read
+		self.assertEqual(STATE["saved"], [INTERVAL])
+		self.assertEqual(STATE["saved_rows"][0]["end_time"], L(PHONE_OUT))
+		self.assertEqual(STATE["health"], [(INTERVAL, L(PHONE_OUT))])  # scored to the new end
+		self.assertEqual(STATE["resynced"], [(INTERVAL, L(PHONE_OUT), "Waiting")])  # line off while held
+		self.assertEqual(STATE["order"], ["health", "save", "resync"])
+		self.assertEqual(STATE["log_time_calls"], [])  # never through the kiosk's clock-out
+		# check_event_time is skipped: the person's latest event is never read.
+		self.assertFalse(any("max(start_time)" in q for q in STATE["sql"]), STATE["sql"])
+
+	def test_the_phone_end_anchor_and_the_kiosk_off_site_verdict_are_kept(self):
+		row = _auto_closed()
+		TC.clock(USER, "out", self.event())
+		self.assertEqual(
+			(row["end_latitude"], row["end_longitude"], row["end_accuracy"], row["end_distance_m"]),
+			(40.76, -111.89, 9.0, 40),
+		)
+		self.assertEqual(row["offsite_end"], 0)
+		_reset(distance=400)
+		row = _auto_closed()
+		TC.clock(USER, "out", self.event())
+		self.assertEqual(row["offsite_end"], 1)
+		# No anchor: the end anchor stays as the auto-close left it.
+		_reset()
+		row = _auto_closed()
+		TC.clock(USER, "out", self.event(anchor=None))
+		self.assertEqual(row["end_time"], L(PHONE_OUT))
+		self.assertEqual(
+			[
+				row[f]
+				for f in ("end_latitude", "end_longitude", "end_accuracy", "end_distance_m", "offsite_end")
+			],
+			[None] * 5,
+		)
+
+	def test_the_hold_note_says_when_how_late_the_guess_and_what_approving_does(self):
+		row = _auto_closed()
+		TC.clock(USER, "out", self.event())
+		note = row["time_edit_reason"]
+		self.assertIn("clock-out at 2026-12-10 17:00", note)
+		self.assertIn("18 h 0 min later", note)
+		self.assertIn("ended this interval at 2026-12-10 22:00", note)
+		self.assertIn("Approving sets the end to the app's clock-out, 2026-12-10 17:00", note)
+		self.assertIn("sending it back keeps the auto-close's end, 2026-12-10 22:00", note)
+
+	def test_a_clock_out_held_but_younger_than_twelve_hours_replaces_it_too(self):
+		# An 8 h shift synced 7 h later: held for being late, not for being old.
+		row = _auto_closed(start="2026-12-10 20:00:00", end="2026-12-11 10:00:00")
+		outcome = TC.clock(USER, "out", self.event(at="2026-12-11 04:00:00", received="2026-12-11 11:00:00"))
+		self.assertTrue(outcome["held_for_review"])
+		self.assertEqual(row["end_time"], L("2026-12-11 04:00:00"))
+		self.assertIn("7 h 0 min later", row["time_edit_reason"])
+
+	def test_review_required_holds_an_online_clock_out_and_replaces_it(self):
+		row = _auto_closed()
+		received = "2026-12-10 17:00:00"
+		TC.clock(USER, "out", self.event(online=True, review=True, received=received))
+		self.assertEqual(row["end_time"], L(PHONE_OUT))
+		self.assertIn("0 minutes later", row["time_edit_reason"])
+
+	# ---- the window
+
+	def test_the_window_is_strictly_between_the_start_and_the_guessed_end(self):
+		for at_ms, replaced in (
+			(M(AC_START), False),
+			(M(AC_START) + 1, True),
+			(M(AC_END) - 1, True),
+			(M(AC_END), False),
+			(M(AC_START) - 60_000, False),
+			(M(AC_END) + 60_000, False),
+		):
+			with self.subTest(at=at_ms - M(AC_START)):
+				_reset()
+				row = _auto_closed()
+				if replaced:
+					self.assertTrue(TC.clock(USER, "out", self.event(at_ms=at_ms))["held_for_review"])
+					self.assertEqual(row["late_clock_out"], TC.ms_to_site_naive(at_ms))
+				else:
+					# The answer it always had: out of order before the guessed end, not on the
+					# clock at or after it.
+					reason = self.refused(self.event(at_ms=at_ms))
+					self.assertEqual(reason, "event_out_of_order" if at_ms < M(AC_END) else "not_in")
+					self.assertUntouched(row)
+
+	# ---- whose end it may replace
+
+	def test_an_interval_a_person_closed_is_left_alone(self):
+		row = _auto_closed(auto_closed=0)
+		self.assertEqual(self.refused(self.event()), "event_out_of_order")
+		self.assertUntouched(row)
+
+	def test_an_end_a_manager_changed_is_left_alone(self):
+		row = _auto_closed(end_time="2026-12-10 18:00:00")
+		self.assertEqual(self.refused(self.event()), "event_out_of_order")
+		self.assertUntouched(row, end="2026-12-10 18:00:00")
+		# A manager's end past the guess too: still not the auto-close's.
+		_reset()
+		row = _auto_closed(end_time="2026-12-10 23:00:00")
+		self.refused(self.event())
+		self.assertUntouched(row, end="2026-12-10 23:00:00")
+
+	def test_an_interval_reopened_since_is_left_alone(self):
+		row = _auto_closed(status="Open")
+		self.assertEqual(self.refused(self.event()), "event_out_of_order")
+		self.assertUntouched(row)
+		self.assertEqual(row["status"], "Open")
+
+	def test_a_corrected_interval_is_left_alone(self):
+		row = _auto_closed(corrected=1)
+		self.refused(self.event())
+		self.assertUntouched(row)
+
+	def test_an_interval_with_an_edit_waiting_or_sent_back_is_left_alone(self):
+		for held in ("Waiting", "Sent Back"):
+			with self.subTest(held=held):
+				_reset()
+				row = _auto_closed(edit_approval=held)
+				self.refused(self.event())
+				self.assertUntouched(row)
+
+	def test_an_earlier_approved_edit_of_the_start_does_not_stop_it(self):
+		row = _auto_closed(edit_approval="Approved", start="2026-12-10 09:00:00")
+		TC.clock(USER, "out", self.event())
+		self.assertEqual(row["end_time"], L(PHONE_OUT))
+
+	def test_an_interval_closed_before_v1_913_has_no_guessed_end_and_is_left_alone(self):
+		row = _auto_closed(auto_close_end=None)
+		self.refused(self.event())
+		self.assertUntouched(row)
+
+	def test_another_persons_interval_is_never_found(self):
+		row = _auto_closed(employee=OTHER_EMPLOYEE)
+		self.assertEqual(self.refused(self.event()), "not_in")
+		self.assertUntouched(row)
+		# Nor counted against the person's own: theirs is still the only one.
+		_reset()
+		_auto_closed("JI-ELSEWHERE", employee=OTHER_EMPLOYEE)
+		row = _auto_closed()
+		TC.clock(USER, "out", self.event())
+		self.assertEqual(row["end_time"], L(PHONE_OUT))
+		self.assertEqual(STATE["intervals"]["JI-ELSEWHERE"]["end_time"], L(AC_END))
+
+	def test_an_on_time_clock_out_is_not_held_and_moves_nothing(self):
+		for name, event in (
+			("online", self.event(online=True, received="2026-12-10 17:01:00")),
+			("offline, five minutes late", self.event(received="2026-12-10 17:05:00")),
+		):
+			with self.subTest(name):
+				_reset()
+				row = _auto_closed()
+				self.assertEqual(self.refused(event), "event_out_of_order")
+				self.assertUntouched(row)
+
+	def test_only_a_clock_out_replaces_it(self):
+		late = self.event(received="2026-12-11 02:00:00")  # held, not too old
+		for kind in ("in", "pause", "resume", "switch"):
+			with self.subTest(kind=kind):
+				_reset()
+				row = _auto_closed()
+				with self.assertRaises((TC.Refusal, TC.BadInput)):
+					TC.clock(USER, kind, late, target=("Project", "PROJ-1"))
+				self.assertUntouched(row)
+		_reset()
+		row = _auto_closed()
+		TC.clock(USER, "out", late)
+		self.assertEqual(row["end_time"], L(PHONE_OUT))
+
+	def test_before_migrate_nothing_changes(self):
+		_reset(has_auto_close=False)
+		row = _auto_closed()
+		self.assertEqual(self.refused(self.event()), "event_out_of_order")
+		self.assertUntouched(row)
+
+	# ---- which interval
+
+	def test_the_interval_id_names_the_interval_and_must_hold_the_time(self):
+		row = _auto_closed()
+		TC.clock(USER, "out", self.event(interval_id=INTERVAL))
+		self.assertEqual(row["end_time"], L(PHONE_OUT))
+		# An id naming another of the person's auto-closed intervals, one not holding the time ...
+		_reset()
+		row = _auto_closed()
+		_auto_closed(OTHER_INTERVAL, start="2026-12-09 08:00:00", end="2026-12-09 22:00:00")
+		self.refused(self.event(interval_id=OTHER_INTERVAL))
+		self.assertUntouched(row)
+		# ... another person's interval, or no usable id, finds nothing.
+		# A list would be read as a filter operator, so only a plain string is ever used.
+		for interval_id in ("JI-ELSEWHERE", "", 42, ["!=", ""]):
+			with self.subTest(interval_id=interval_id):
+				_reset()
+				row = _auto_closed()
+				_auto_closed("JI-ELSEWHERE", employee=OTHER_EMPLOYEE)
+				with self.assertRaises(TC.Refusal):
+					TC.clock(USER, "out", self.event(interval_id=interval_id))
+				self.assertUntouched(row)
+
+	def test_two_intervals_holding_the_time_are_ambiguous(self):
+		row = _auto_closed()
+		_auto_closed(OTHER_INTERVAL, start="2026-12-10 09:00:00", end="2026-12-10 23:00:00")
+		self.refused(self.event())
+		self.assertUntouched(row)
+
+	def test_a_later_interval_does_not_stop_it_and_is_left_alone(self):
+		row = _auto_closed()
+		later = _interval(OTHER_INTERVAL, status="Open", start="2026-12-11 07:00:00")
+		self.assertGreater(TC.last_event_ms(USER), M(PHONE_OUT))  # out of order, without this path
+		TC.clock(USER, "out", self.event())
+		self.assertEqual(row["end_time"], L(PHONE_OUT))
+		self.assertEqual((later["status"], later["end_time"]), ("Open", None))
+		self.assertEqual(STATE["saved"], [INTERVAL])
+
+	# ---- the day lock
+
+	def test_a_day_on_a_submitted_timesheet_is_refused_like_a_managers_edit(self):
+		row = _auto_closed()
+		STATE["timesheet_lines"][INTERVAL] = {"parent": "TS-0001", "docstatus": 1}
+		with self.assertRaises(FRAPPE.ValidationError) as caught:
+			TC.clock(USER, "out", self.event())
+		self.assertIn("already on submitted Timesheet TS-0001", str(caught.exception))
+		self.assertUntouched(row)
+		self.assertIsNone(row["time_edit_reason"])
+		# A Draft Timesheet is not a lock: the resync moves its line.
+		_reset()
+		row = _auto_closed()
+		STATE["timesheet_lines"][INTERVAL] = {"parent": "TS-0001", "docstatus": 0}
+		TC.clock(USER, "out", self.event())
+		self.assertEqual(row["end_time"], L(PHONE_OUT))
+
+	# ---- delivered again
+
+	def test_a_repeated_delivery_changes_nothing_and_gets_the_same_answer(self):
+		row = _auto_closed()
+		first = TC.clock(USER, "out", self.event())
+		again = TC.clock(USER, "out", self.event(event_uid="another-delivery"))
+		self.assertEqual(again, first)
+		self.assertEqual(len(STATE["held"]), 1)
+		self.assertEqual(STATE["saved"], [INTERVAL])
+		self.assertEqual(len(STATE["resynced"]), 1)
+		# The same once a manager decided either way.
+		for decided_end in (PHONE_OUT, AC_END):
+			with self.subTest(decided_end=decided_end):
+				row["edit_approval"], row["end_time"] = "Approved", L(decided_end)
+				self.assertEqual(TC.clock(USER, "out", self.event()), first)
+				self.assertEqual(row["end_time"], L(decided_end))
+				self.assertEqual(STATE["saved"], [INTERVAL])
+
+	def test_a_second_different_late_clock_out_is_left_alone(self):
+		row = _auto_closed()
+		TC.clock(USER, "out", self.event())
+		with self.assertRaises(TC.Refusal):
+			TC.clock(USER, "out", self.event(at="2026-12-10 16:00:00"))
+		self.assertEqual(row["late_clock_out"], L(PHONE_OUT))
+		self.assertEqual(STATE["saved"], [INTERVAL])
+
+	# ---- the kiosk
+
+	def test_the_kiosk_has_no_such_path(self):
+		# The kiosk's clock-out is always now, never after an auto-close; nothing there reads the
+		# new fields, so its answers are exactly as before.
+		source = TIME_KIOSK.read_text(encoding="utf-8")
+		for name in ("auto_close_end", "late_clock_out"):
+			self.assertNotIn(name, source)
+
+	def test_the_sweeper_stamps_the_guessed_end(self):
+		source = (WORKFORCE / "sweeper.py").read_text(encoding="utf-8")
+		self.assertIn("doc.auto_close_end = end_time", source)
 
 
 class OpenTime(unittest.TestCase):
@@ -2333,6 +2747,28 @@ class Schema(unittest.TestCase):
 			self.assertFalse(
 				"Tracking Setting Change" in text or "tracking_setting_change" in text, path.name
 			)
+
+	def test_the_auto_close_fields_have_no_default_and_no_backfill(self):
+		# A default on a normal doctype's new column is written into every existing row by the
+		# ALTER. With none, an interval auto-closed before v1.913.0 has no auto_close_end, so a late
+		# clock-out never replaces its end: conservative, and no patch writes prod data.
+		meta = json.loads(JOB_INTERVAL_JSON.read_text(encoding="utf-8"))
+		fields = _fields(JOB_INTERVAL_JSON)
+		for name in ("auto_close_end", "late_clock_out"):
+			field = fields[name]
+			self.assertNotIn("default", field, name)
+			self.assertEqual(
+				(field["fieldtype"], field.get("read_only"), field.get("no_copy")), ("Datetime", 1, 1), name
+			)
+		order = meta["field_order"]
+		self.assertEqual(
+			order[order.index("auto_close_reason") : order.index("auto_close_reason") + 3],
+			["auto_close_reason", "auto_close_end", "late_clock_out"],
+		)
+		self.assertGreater(meta["modified"], "2026-12-11 12:00:00.000000")  # or migrate skips the sync
+		for path in [PATCHES_TXT, *(APP / "patches").glob("*.py")]:
+			text = path.read_text(encoding="utf-8")
+			self.assertFalse("auto_close_end" in text or "late_clock_out" in text, path.name)
 
 
 if __name__ == "__main__":

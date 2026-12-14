@@ -35,8 +35,8 @@ The kiosk **PWA shell** lives in [`../www/`](../www/README.md); the backend endp
 | `costing.py` | Pay rate → interval cost → Activity Cost |
 | `sites.py` | Where a project's site is; Google geocoding of project addresses. `geocode_text` (v1.578.0) is the app's one server-side geocoder, also used by the Project Planner's routing: it never raises or logs, and reports a failure only as Google's status or an exception class name, because a `requests` error contains the request URL and the key with it |
 | `corrections.py` | Reviewing a Time Correction Request: apply, re-sync, email |
-| `time_edits.py` | Approval of hand edits (v1.833.0): marks an interval `Waiting` when its own employee changes its times or enters it by hand, tells the approver, `get_waiting_edits` (GET, the approvals page) and `approve_time_edit` / `send_back_time_edit` (POST) for the employee's `reports_to` supervisor, an HR Manager or a System Manager who is neither that employee nor the editor. See *Editing time* |
-| `sweeper.py` | Hourly auto-close of forgotten clock-outs |
+| `time_edits.py` | Approval of hand edits (v1.833.0): marks an interval `Waiting` when its own employee changes its times or enters it by hand, tells the approver, `get_waiting_edits` (GET, the approvals page) and `approve_time_edit` / `send_back_time_edit` (POST) for the employee's `reports_to` supervisor, an HR Manager or a System Manager who is neither that employee nor the editor. Sending back a late Kremio clock-out that replaced the auto-close's end puts that end back (v1.913.0). See *Editing time* |
+| `sweeper.py` | Hourly auto-close of forgotten clock-outs. Keeps the guessed end in `auto_close_end` too (v1.913.0), which a late clock-out from the Kremio app may replace. See *Sweeper* |
 | `digest.py` | The 06:45 supervisor digest |
 | `photo_gate.py` | The job-photo capture gate (WP-2) |
 | `kiosk_offline.py` | The Time Kiosk offline marker (v1.753.2): the `ee_kiosk_key` cookie that says whose kept kiosk a shared phone may show and replay offline, its `on_login`/`on_logout` hooks, the `X-Kiosk-Key` echo on kiosk answers, and the check that refuses another person's queued location points. See `../www/README.md` (`kiosk-sw.js`) |
@@ -422,6 +422,17 @@ The **Job Interval form** keeps *Edit Approval* → **Approve Edit** / **Send Ba
 re-syncs the line, and `send_back_time_edit`, which records who and when (with an optional
 note), restores nothing, keeps the interval out and emails the employee, whose My Day row then
 reads *Sent back*. Editing it again puts it back to Waiting and tells the approver again.
+
+**One edit is undone when it is sent back (v1.913.0):** a clock-out from the Kremio app that
+replaced the auto-close's guessed end (*Kremio's time clock*). The interval counted with that end
+before the app's clock-out arrived, so `send_back_time_edit` puts it back
+(`time_edits.is_auto_close_replacement`, `_keep_auto_close_end`): the end returns to
+`auto_close_end`, the app's end anchor is cleared, tracking health is scored again, and the
+interval is **Approved**, so it counts as it did. The review note starts "The app's clock-out was
+not approved", and the employee is emailed that the guessed end stays. It applies only while the
+edit is exactly that one: Waiting, the end still the app's clock-out, the end before it the
+guessed end and the start unchanged. Anything edited while it waited makes it an ordinary edit,
+sent back as any other. Approving it is an ordinary approval.
 Intervals that existed before the field read blank, which counts, as before: nothing in history
 is marked.
 
@@ -495,6 +506,11 @@ prompting (there is nobody to ask); health and cost are computed; the Timesheet 
 synced; the employee and their supervisor are emailed. Stamp-first, at-most-once, per-interval
 try/except with a commit each, so one bad row cannot stop the sweep and a closed row is never
 revisited. The technician's remedy is a Missed Clock-Out correction with the real time.
+
+The guessed end is also kept in `auto_close_end` (v1.913.0). While `end_time` still equals it,
+nobody has changed the end, and a late clock-out from the Kremio app may replace it, held for
+approval (*Kremio's time clock*). The field has no default and no backfill: an interval
+auto-closed before v1.913.0 has none, so it never qualifies.
 
 ## Supervisor digest (v1.480.0)
 
@@ -636,11 +652,44 @@ Everything lands in the tables the kiosk already uses:
   event is a locking read after the Employee row is locked, so under REPEATABLE READ it sees a
   kiosk event committed after Kremio Connect's first read.
 - **A clock-out more than 12 hours late is held, never refused** (v1.912.0, the operations
-  manager's decision). It still needs the interval open. `sweeper.py` closes an interval
-  `auto_close_after_hours` after its start (14 on Sapphire), so such a clock-out finds it open only
-  when it came within about two hours of the clock-in, plus up to an hour until the sweeper's next
-  run. Otherwise the answer is `not_in`, or `event_out_of_order` when the auto-close's end is after
-  the phone's clock-out, and the time goes in as missed time.
+  manager's decision). `sweeper.py` closes an interval `auto_close_after_hours` after its start
+  (14 on Sapphire), so such a clock-out finds it open only when it came within about two hours of
+  the clock-in, plus up to an hour until the sweeper's next run. Otherwise it replaces the
+  auto-close's end, as below.
+- **A held clock-out after the auto-close replaces the guessed end** (v1.913.0, the operations
+  manager's decision). `time_clock._late_clock_out` runs for a clock-out before anything else
+  reads the person's events. It acts only when all of these hold, and otherwise the answer is the
+  one it always was (`not_in`, or `event_out_of_order` when a later event exists):
+  - the clock-out is held: more than 10 minutes late while offline, older than 12 hours, or
+    flagged `review_required` by Kremio Connect. An on-time clock-out never moves an end a
+    manager may already have read;
+  - it belongs to exactly one of the person's intervals: the event's `interval_id` when it carries
+    one (a plain string only, since a list would read as a filter operator), else the one whose
+    span holds its time. A second candidate makes it ambiguous, and nothing changes;
+  - that interval was ended by the auto-close and nobody has changed its end since: Completed,
+    `auto_closed`, `end_time` equal to `auto_close_end`, not `corrected`, and no edit waiting or
+    sent back. An interval auto-closed before v1.913.0 has no `auto_close_end` and never
+    qualifies;
+  - the phone's time is strictly between the start and the guessed end.
+
+  The interval is read again with a lock and judged on that read. On a day already on a submitted
+  Timesheet it is refused exactly as a manager's edit is (`timesheet_lock.assert_not_locked`, the
+  phone's `validation_error`), and nothing changes. Otherwise `time_edits.record_edit` runs first,
+  then the end becomes the phone's time (`late_clock_out` keeps it), the end anchor and the
+  kiosk's off-site verdict are written, and health is scored for the shorter span. The save holds
+  the interval as a hand edit is held, the approver is told, and the resync takes the Timesheet
+  line off. The note gives the phone's time, how late it arrived and the guessed end, and says
+  approving sets the end to the phone's time. Approving keeps it; sending it back puts the
+  guessed end back (*Editing time*). The answer is `held_for_review: true` with no off-site
+  verdict, and a repeated delivery changes nothing and gets the same answer. A different late
+  clock-out for the same interval is left alone.
+
+  `check_event_time` is skipped on this path, on purpose: the guessed end, and any event after
+  it, is later than the phone's clock-out by definition. **Kremio Connect applies its own
+  out-of-order check before calling the provider** (`TIMECLOCK.md` §9), against the later of its
+  own latest event and `last_event_ms`, which includes the guessed end. Until Kremio Connect lets
+  such a clock-out through, it never reaches this code. `last_event_ms` and `features` are
+  unchanged.
 - **Location points** go to Time Kiosk Log, each `uid` once (the unique index on `client_id`, v1.907.0),
   `fix_source` mapped from Kremio's source (`background` → Background, `catch_up` → Catch-up, ...).
   A point outside the interval's open time is refused `outside_interval` **here**, even though

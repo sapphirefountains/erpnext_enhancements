@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Sapphire's rules for Kremio's time clock (v1.912.0).
+"""Sapphire's rules for Kremio's time clock (v1.912.0, late clock-out after the auto-close v1.913.0).
 
 Kremio is Infinary's mobile app for Frappe; its server app, Kremio Connect, offers a time clock
 with background location to any site app that implements its provider interface (Kremio
@@ -724,10 +724,7 @@ def check_event_time(at_ms, received_ms, online, review_required, latest_ms, now
 	auto-close guessed an end; held, the time the phone recorded reaches a manager. It is still
 	refused as ``event_out_of_order`` when it falls before the person's latest event.
 	"""
-	at_ms = min(epoch_ms(at_ms, "event time"), now)
-	received_ms = epoch_ms(received_ms, "received time")
-	late_ms = max(received_ms - at_ms, 0)
-	too_old = not online and late_ms > OFFLINE_MAX_AGE_MINUTES * 60_000
+	at_ms, too_old, hold = _lateness(at_ms, received_ms, online, review_required, now)
 	if too_old and kind != "out":
 		raise Refusal(
 			"event_too_old",
@@ -742,21 +739,35 @@ def check_event_time(at_ms, received_ms, online, review_required, latest_ms, now
 			_("This clock event happened before your latest one. Add the time as missed time."),
 			last_event_at=site_iso(ms_to_site_naive(latest_ms)),
 		)
+	return at_ms, hold
+
+
+def _lateness(at_ms, received_ms, online, review_required, now):
+	"""``(at_ms, too_old, hold)``: the event's time, never after ``now``, and decision D's verdicts on
+	how late it reached the site. Shared by :func:`check_event_time` and :func:`_late_clock_out`, so
+	the two can never disagree about which events are held."""
+	at_ms = min(epoch_ms(at_ms, "event time"), now)
+	received_ms = epoch_ms(received_ms, "received time")
+	late_ms = max(received_ms - at_ms, 0)
+	too_old = not online and late_ms > OFFLINE_MAX_AGE_MINUTES * 60_000
 	hold = (
 		bool(review_required) or too_old or (not online and late_ms > OFFLINE_REVIEW_AFTER_MINUTES * 60_000)
 	)
-	return at_ms, hold
+	return at_ms, too_old, hold
+
+
+def _late_text(at_ms, received_ms):
+	"""How late an event reached the site, for a person: minutes below two hours, then hours."""
+	minutes = max((received_ms - at_ms) // 60_000, 0)
+	if minutes < 120:
+		return _("{0} minutes").format(minutes)
+	return _("{0} h {1} min").format(minutes // 60, minutes % 60)
 
 
 def _hold_reason(kind, at_ms, received_ms):
 	"""What the approver reads (``time_edit_reason``). ``record_edit`` keeps only the start and end
 	before the change, so for a break, which changes neither, the note itself says what changed."""
-	minutes = max((received_ms - at_ms) // 60_000, 0)
-	late = (
-		_("{0} minutes").format(minutes)
-		if minutes < 120
-		else _("{0} h {1} min").format(minutes // 60, minutes % 60)
-	)
+	late = _late_text(at_ms, received_ms)
 	event = {
 		"in": _("clock-in"),
 		"pause": _("break start"),
@@ -792,9 +803,12 @@ def clock(
 	keeps (one open interval, the site and off-site verdict, the photo gate, tracking health, the
 	Timesheet sync, overlap, the submitted-day lock) holds the same way. A late offline event is
 	held through the time-edit approval (``_log_time``'s ``hold_reason``), and so is a clock-out
-	older than ``OFFLINE_MAX_AGE_MINUTES`` (:func:`check_event_time`). Such a clock-out still needs
-	the interval open: once the hourly auto-close has ended it, the answer is ``not_in`` (or
-	``event_out_of_order`` when the auto-close's end is after the phone's clock-out).
+	older than ``OFFLINE_MAX_AGE_MINUTES`` (:func:`check_event_time`).
+
+	A held clock-out made while the interval was still open, but reaching the site after the
+	hourly auto-close had ended it, replaces the auto-close's guessed end, held for approval
+	(:func:`_late_clock_out`, v1.913.0). Any other clock-out after the auto-close gets the answer
+	it always did: ``not_in``, or ``event_out_of_order`` when a later event exists.
 
 	Off-site is flagged and never refused, as at the kiosk: ``offsite_unacknowledged`` is never
 	raised. Returns ``ClockOutcome``'s shape.
@@ -809,6 +823,10 @@ def clock(
 	online = bool(event.get("online"))
 	# Serialize this person's clock events, then read their state as it is now.
 	frappe.db.get_value("Employee", employee, "name", for_update=True)
+	if kind == "out":
+		outcome = _late_clock_out(employee, event, received_ms, online, now)
+		if outcome is not None:
+			return outcome
 	at_ms, hold = check_event_time(
 		event.get("at_ms"),
 		received_ms,
@@ -821,16 +839,7 @@ def clock(
 	active = _active_interval(employee, for_update=True)
 	state = _state(active)
 
-	lat = lng = accuracy = None
-	anchor = event.get("anchor") or None
-	if (
-		anchor
-		and _finite(anchor.get("lat"))
-		and _finite(anchor.get("lng"))
-		and _finite(anchor.get("accuracy_m"))
-	):
-		if -90 <= anchor["lat"] <= 90 and -180 <= anchor["lng"] <= 180 and anchor["accuracy_m"] >= 0:
-			lat, lng, accuracy = anchor["lat"], anchor["lng"], anchor["accuracy_m"]
+	lat, lng, accuracy = _anchor_fix(event)
 
 	project = None
 	if kind in ("in", "switch"):
@@ -872,6 +881,21 @@ def clock(
 	if kind in ("in", "switch", "out"):
 		offsite = _offsite(result.get("offsite"))
 	return {"held_for_review": hold, "offsite": offsite}
+
+
+def _anchor_fix(event):
+	"""The event's ``anchor`` as ``(lat, lng, accuracy)``; three Nones when it is missing, not a
+	finite number or out of range."""
+	anchor = event.get("anchor") or None
+	if (
+		anchor
+		and _finite(anchor.get("lat"))
+		and _finite(anchor.get("lng"))
+		and _finite(anchor.get("accuracy_m"))
+	):
+		if -90 <= anchor["lat"] <= 90 and -180 <= anchor["lng"] <= 180 and anchor["accuracy_m"] >= 0:
+			return anchor["lat"], anchor["lng"], anchor["accuracy_m"]
+	return None, None, None
 
 
 def _offsite(block):
@@ -921,6 +945,187 @@ def _check_photo_gate(interval_name, skip_reason):
 			allow_skip=bool(cint(settings.get("allow_photo_skip"))),
 			require_reason=bool(cint(settings.get("require_skip_reason"))),
 		) from None
+
+
+# --------------------------------------------------------------------------- a clock-out after the auto-close
+
+#: Read from each candidate by :func:`_auto_closed_for`; the verdict is :func:`_auto_close_verdict`'s.
+_AUTO_CLOSE_FIELDS = ["name", "start_time", "auto_close_end"]
+
+
+def _auto_close_columns():
+	"""False in the minutes between a deploy's new code and its ``bench migrate``."""
+	try:
+		return bool(frappe.db.has_column("Job Interval", "auto_close_end")) and bool(
+			frappe.db.has_column("Job Interval", "late_clock_out")
+		)
+	except Exception:
+		return False
+
+
+def _late_clock_out(employee, event, received_ms, online, now):
+	"""A held clock-out for an interval the auto-close already ended: the ``ClockOutcome``, or None.
+
+	The hourly auto-close (``workforce/sweeper.py``) ends an interval nobody clocked out of with a
+	guessed end, ``auto_close_end``. When the phone was offline, its clock-out can reach the site
+	after that. Without this, Kremio's answer is ``not_in`` or ``event_out_of_order`` and the time
+	the phone recorded is lost. With it, the phone's time replaces the guessed end, held for a
+	manager's approval (:func:`_replace_auto_close_end`), and the answer is ``held_for_review``.
+
+	All of these must hold, and anything else returns None, so ``clock`` gives the answer it always
+	did:
+
+	* the clock-out is held (:func:`_lateness`): it reached the site more than
+	  ``OFFLINE_REVIEW_AFTER_MINUTES`` late while offline, is older than ``OFFLINE_MAX_AGE_MINUTES``,
+	  or Kremio Connect flagged it ``review_required``. An on-time clock-out never moves an end that
+	  a manager may already have read;
+	* it belongs to exactly one interval, by ``event["interval_id"]`` when the event carries one,
+	  else by its time (:func:`_auto_closed_for`);
+	* that interval's end is still the auto-close's, and the phone's time is strictly inside it
+	  (:func:`_auto_close_verdict`).
+
+	This skips :func:`check_event_time`, on purpose: the auto-close's end, and any event after it,
+	is later than the phone's clock-out by definition, so ``event_out_of_order`` would always refuse
+	it. Nothing else is skipped, and only a clock-out that passes every check above gets here.
+
+	A repeated delivery of a clock-out already applied changes nothing and gets the same answer.
+	The answer carries no off-site verdict, for that reason; the interval's end anchor has it.
+	"""
+	at_ms, _too_old, hold = _lateness(
+		event.get("at_ms"), received_ms, online, event.get("review_required"), now
+	)
+	if not hold:
+		return None
+	found = _auto_closed_for(employee, at_ms, event.get("interval_id"))
+	if found is None:
+		return None
+	doc, verdict = found
+	if verdict == "replace":
+		_replace_auto_close_end(doc, at_ms, received_ms, *_anchor_fix(event))
+	return {"held_for_review": True, "offsite": None}
+
+
+def _auto_closed_for(employee, at_ms, interval_id=None):
+	"""``(doc, verdict)`` for the one auto-closed interval of ``employee`` whose span holds
+	``at_ms``, locked for update; None when there is no such interval, more than one, or the
+	verdict is None.
+
+	``interval_id``, when the event carries one, narrows the search to that interval; it must
+	still hold ``at_ms``. The candidates are found on a plain read, then the one interval is read
+	again with a lock (a current read) and judged on what that read returns, so an edit a manager
+	committed a moment ago is seen.
+	"""
+	if not _auto_close_columns():
+		return None
+	at = ms_to_site_naive(at_ms)
+	filters = {
+		"employee": employee,
+		"status": "Completed",
+		"auto_closed": 1,
+		"start_time": ["<", at],
+		"auto_close_end": [">", at],
+	}
+	if interval_id is not None:
+		if not isinstance(interval_id, str) or not interval_id:
+			return None
+		filters["name"] = interval_id
+	rows = frappe.get_all("Job Interval", filters=filters, fields=_AUTO_CLOSE_FIELDS, limit=2)
+	if len(rows) != 1:
+		return None
+	doc = frappe.get_doc("Job Interval", rows[0].name, for_update=True)
+	verdict = _auto_close_verdict(doc, employee, at)
+	return (doc, verdict) if verdict else None
+
+
+def _auto_close_verdict(doc, employee, at):
+	"""What a held clock-out at ``at`` (naive site time) may do to ``doc``: ``"replace"`` its end,
+	``"replay"`` (this very clock-out was already applied), or None (leave it alone).
+
+	``"replace"`` only when the auto-close ended ``doc`` and nobody has changed its end since:
+
+	* it is ``employee``'s, Completed and ``auto_closed``;
+	* it has an ``auto_close_end`` (v1.913.0; an interval auto-closed before that has none, so it
+	  never qualifies) and its ``end_time`` still equals it. A person's correction or a manager's
+	  edit of the end moves ``end_time`` away from it;
+	* it is not ``corrected`` (an approved Time Correction Request) and no edit of its times is
+	  waiting or sent back;
+	* ``start_time < at < auto_close_end``, strictly. A clock-out at the start would leave nothing,
+	  and one at or after the guessed end would not move it earlier;
+	* no late clock-out has replaced its end before. One does once; the same time again is a
+	  repeated delivery (``"replay"``), and any other time is left alone.
+	"""
+	from erpnext_enhancements.workforce import time_edits
+
+	at = get_datetime(at)
+	if (
+		doc.get("employee") != employee
+		or doc.get("status") != "Completed"
+		or not cint(doc.get("auto_closed"))
+		or not doc.get("auto_close_end")
+		or not doc.get("start_time")
+	):
+		return None
+	auto_close_end = get_datetime(doc.auto_close_end)
+	if not get_datetime(doc.start_time) < at < auto_close_end:
+		return None
+	if doc.get("late_clock_out"):
+		return "replay" if get_datetime(doc.late_clock_out) == at else None
+	if (
+		not doc.get("end_time")
+		or get_datetime(doc.end_time) != auto_close_end
+		or cint(doc.get("corrected"))
+		or time_edits.is_held(doc)
+	):
+		return None
+	return "replace"
+
+
+def _auto_close_note(at_ms, received_ms, auto_close_end):
+	"""What the approver reads (``time_edit_reason``) for a late clock-out that replaced the end."""
+	at = _site_label(at_ms)
+	end = get_datetime(auto_close_end).strftime("%Y-%m-%d %H:%M")
+	return _(
+		"Kremio: the app's clock-out at {0} reached the site {1} later, after the auto-close had "
+		"already ended this interval at {2}. Approving sets the end to the app's clock-out, {0}; "
+		"sending it back keeps the auto-close's end, {2}."
+	).format(at, _late_text(at_ms, received_ms), end)
+
+
+def _replace_auto_close_end(doc, at_ms, received_ms, lat, lng, accuracy):
+	"""Set ``doc``'s end to the phone's clock-out, held for approval like a hand edit.
+
+	On a day already on a submitted Timesheet it is refused exactly as a manager's edit is
+	(``timesheet_lock.assert_not_locked``), before anything changes. Otherwise
+	``time_edits.record_edit`` runs first, so the auto-close's end is what the approver sees the
+	edit change from, then the end, the phone's end anchor with the kiosk's off-site verdict, and
+	tracking health for the shorter span are written. The save holds the interval (Waiting, out
+	of payroll), ``JobInterval.on_update`` tells the approver, and the resync takes its Timesheet
+	line off until somebody decides. ``closed_via`` stays as the auto-close left it;
+	``late_clock_out`` says where the end came from.
+
+	Approving keeps this end (``time_edits.approve_time_edit``); sending it back puts the
+	auto-close's end back (``time_edits.send_back_time_edit``).
+	"""
+	from erpnext_enhancements.workforce import time_edits, timesheet_lock
+
+	timesheet_lock.assert_not_locked(doc)
+	kiosk = _time_kiosk()
+	at = ms_to_site_naive(at_ms)
+	time_edits.record_edit(doc, waits=True)
+	doc.time_edit_reason = _auto_close_note(at_ms, received_ms, doc.auto_close_end)
+	doc.late_clock_out = at
+	doc.end_time = at
+	if kiosk._valid_coords(lat, lng):
+		doc.end_latitude = flt(lat)
+		doc.end_longitude = flt(lng)
+		doc.end_accuracy = flt(accuracy)
+		distance = kiosk._distance_to_site(doc, lat, lng)
+		doc.end_distance_m = distance
+		offsite = kiosk._is_offsite(doc, distance)
+		doc.offsite_end = 1 if offsite else 0 if offsite is False else None
+	kiosk._stamp_tracking_health(doc)
+	doc.save(ignore_permissions=True)
+	kiosk.resync_interval_timesheet(doc)
 
 
 # --------------------------------------------------------------------------- open time and points

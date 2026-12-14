@@ -482,6 +482,183 @@ class TestDecidingAnEdit(unittest.TestCase):
 		self.assertEqual(self.doc.edit_approval, "Approved")
 
 
+# ----------------------------------------------------------------- a late clock-out after the auto-close
+
+AC_START = dt.datetime(2026, 11, 18, 8, 0)
+AC_END = dt.datetime(2026, 11, 18, 22, 0)  # the auto-close's guess
+PHONE_OUT = dt.datetime(2026, 11, 18, 17, 0)  # the Kremio app's clock-out, synced late
+
+
+def _replaced(**values):
+	"""An auto-closed interval as ``time_clock._replace_auto_close_end`` leaves it."""
+	base = {
+		"start_time": AC_START,
+		"end_time": PHONE_OUT,
+		"auto_closed": 1,
+		"auto_close_end": AC_END,
+		"late_clock_out": PHONE_OUT,
+		"edit_approval": "Waiting",
+		"edited_by": "tech@example.test",
+		"edited_on": NOW,
+		"edit_previous_start": AC_START,
+		"edit_previous_end": AC_END,
+		"sync_status": "Held - Not Approved",
+		"end_latitude": 40.76,
+		"end_longitude": -111.89,
+		"end_accuracy": 9.0,
+		"end_distance_m": 40,
+		"offsite_end": 0,
+		"time_edit_reason": "Kremio: the app's clock-out at 2026-11-18 17:00 reached the site late.",
+	}
+	base.update(values)
+	return FakeInterval(**base)
+
+
+class TestALateClockOutAfterTheAutoClose(unittest.TestCase):
+	"""v1.913.0: a clock-out from the Kremio app replaced the auto-close's guessed end, waiting.
+	Approving keeps it; sending it back puts the guessed end back, and the interval counts again."""
+
+	#: email_style under the stub, as plain text: what the person reads, without the shell.
+	EMAIL = {
+		"callout": lambda text, tone="info": f"[{tone}] {text}",
+		"kv": lambda rows: "".join(f"{k}: {v};" for k, v in rows),
+		"p": lambda text: text,
+		"prose": lambda text: text,
+		"note": lambda text: text,
+		"wrap": lambda body, **kw: f"{kw.get('title')}: {body}",
+	}
+
+	def setUp(self):
+		from erpnext_enhancements import email_style
+
+		self._email_style = {name: getattr(email_style, name) for name in self.EMAIL}
+		for name, standin in self.EMAIL.items():
+			setattr(email_style, name, standin)
+		self.resynced, self.scored = [], []
+		self._orig = (time_edits._resync, time_edits._restamp_health)
+		time_edits._resync = lambda doc: self.resynced.append(
+			(doc.name, doc.end_time, doc.edit_approval, doc.sync_status, doc.saves)
+		)
+		time_edits._restamp_health = lambda doc: self.scored.append((doc.end_time, doc.saves))
+		frappe.sent.clear()
+		frappe.errors.clear()
+		self.doc = _replaced()
+		frappe.docs[("Job Interval", self.doc.name)] = self.doc
+
+	def tearDown(self):
+		from erpnext_enhancements import email_style
+
+		for name, original in self._email_style.items():
+			setattr(email_style, name, original)
+		time_edits._resync, time_edits._restamp_health = self._orig
+		_as("tech@example.test")
+
+	def test_record_edit_keeps_the_guessed_end_as_the_end_before(self):
+		# What time_clock does: record_edit first, then the new end.
+		doc = FakeInterval(start_time=AC_START, end_time=AC_END, auto_closed=1, auto_close_end=AC_END)
+		_as("tech@example.test")
+		self.assertTrue(time_edits.record_edit(doc, waits=True))
+		doc.late_clock_out = doc.end_time = PHONE_OUT
+		self.assertEqual((doc.edit_previous_start, doc.edit_previous_end), (AC_START, AC_END))
+		self.assertTrue(time_edits.is_auto_close_replacement(doc))
+		self.assertEqual(time_edits.describe_change(doc), "End 2026-11-18 22:00 to 2026-11-18 17:00")
+		self.assertTrue(doc.flags.edit_wait_started, "the approver is told after the save")
+
+	def test_only_exactly_that_edit_is_a_replacement(self):
+		self.assertTrue(time_edits.is_auto_close_replacement(_replaced()))
+		for name, values in (
+			("approved", {"edit_approval": "Approved"}),
+			("sent back", {"edit_approval": "Sent Back"}),
+			("never waited", {"edit_approval": None}),
+			("no late clock-out", {"late_clock_out": None}),
+			("closed before v1.913.0", {"auto_close_end": None}),
+			("the end edited again", {"end_time": dt.datetime(2026, 11, 18, 16, 0)}),
+			("the end before was not the guess", {"edit_previous_end": dt.datetime(2026, 11, 18, 21, 0)}),
+			("the start edited too", {"start_time": dt.datetime(2026, 11, 18, 9, 0)}),
+			("added by hand", {"edit_previous_start": None, "edit_previous_end": None}),
+		):
+			with self.subTest(name):
+				self.assertFalse(time_edits.is_auto_close_replacement(_replaced(**values)))
+
+	def test_sending_it_back_puts_the_guessed_end_back_and_it_counts_again(self):
+		_as("lead@example.test")
+		out = time_edits.send_back_time_edit(self.doc.name, note="  The phone was wrong  ")
+		self.assertEqual(out, {"status": "Approved", "interval": self.doc.name})
+		self.assertEqual(self.doc.end_time, AC_END)
+		for field in ("end_latitude", "end_longitude", "end_accuracy", "end_distance_m", "offsite_end"):
+			self.assertIsNone(self.doc[field], field)
+		self.assertEqual(self.doc.edit_approval, "Approved")
+		self.assertFalse(time_edits.is_held(self.doc), "it counts toward payroll again")
+		self.assertEqual(self.doc.edit_reviewed_by, "lead@example.test")
+		self.assertEqual(self.doc.edit_reviewed_on, NOW)
+		self.assertEqual(
+			self.doc.edit_review_note,
+			"The app's clock-out was not approved: the auto-close's end stays.\nThe phone was wrong",
+		)
+		self.assertEqual(self.doc.sync_status, "Pending")
+		# Kept as the record, so the same clock-out delivered again changes nothing.
+		self.assertEqual((self.doc.late_clock_out, self.doc.auto_close_end), (PHONE_OUT, AC_END))
+		# Health scored to the restored end before the save; the Timesheet line written after it.
+		self.assertEqual(self.scored, [(AC_END, 0)])
+		self.assertEqual(self.doc.saves, 1)
+		self.assertEqual(self.resynced, [(self.doc.name, AC_END, "Approved", "Pending", 1)])
+
+	def test_the_person_is_told_the_guessed_end_stays(self):
+		_as("lead@example.test")
+		time_edits.send_back_time_edit(self.doc.name)
+		self.assertEqual(self.doc.edit_review_note, "The app's clock-out was not approved: the auto-close's end stays.")
+		self.assertEqual(len(frappe.sent), 1)
+		mail = frappe.sent[0]
+		self.assertEqual(mail["recipients"], ["tech@example.test"])
+		self.assertIn("app clock-out not approved", mail["subject"])
+		self.assertIn("[warning] The clock-out your app sent for JOB-INT-00001 was not approved", mail["message"])
+		self.assertIn("counts toward payroll with it", mail["message"])
+		self.assertIn("End: 2026-11-18 22:00;", mail["message"])
+		self.assertIn("Your app's clock-out: 2026-11-18 17:00;", mail["message"])
+		self.assertNotIn("not counted", mail["message"])
+
+	def test_a_failed_email_never_undoes_the_decision(self):
+		_as("lead@example.test")
+		original = frappe.sendmail
+		frappe.sendmail = lambda **kw: (_ for _ in ()).throw(RuntimeError("mail server down"))
+		try:
+			out = time_edits.send_back_time_edit(self.doc.name)
+		finally:
+			frappe.sendmail = original
+		self.assertEqual(out["status"], "Approved")
+		self.assertEqual(self.doc.end_time, AC_END)
+		self.assertEqual(frappe.errors, [f"Time edit email failed: {self.doc.name}"])
+
+	def test_approving_it_keeps_the_app_end(self):
+		_as("lead@example.test")
+		out = time_edits.approve_time_edit(self.doc.name)
+		self.assertEqual(out["status"], "Approved")
+		self.assertEqual(self.doc.end_time, PHONE_OUT)
+		self.assertEqual((self.doc.end_latitude, self.doc.end_distance_m), (40.76, 40))
+		self.assertEqual(self.doc.sync_status, "Pending")
+		self.assertEqual(self.scored, [])
+		self.assertEqual(self.resynced, [(self.doc.name, PHONE_OUT, "Approved", "Pending", 1)])
+
+	def test_the_same_people_decide_it(self):
+		for user in ("tech@example.test", "other.tech@example.test", "pm@example.test"):
+			with self.subTest(user=user):
+				_as(user)
+				with self.assertRaises(frappe.PermissionError):
+					time_edits.send_back_time_edit(self.doc.name)
+				self.assertEqual(self.doc.end_time, PHONE_OUT)
+				self.assertEqual(self.doc.edit_approval, "Waiting")
+
+	def test_an_edit_made_while_it_waited_is_sent_back_as_any_edit_is(self):
+		later_end = dt.datetime(2026, 11, 18, 16, 0)
+		self.doc.end_time = later_end
+		_as("lead@example.test")
+		out = time_edits.send_back_time_edit(self.doc.name)
+		self.assertEqual(out["status"], "Sent Back")
+		self.assertEqual(self.doc.end_time, later_end, "sending back restores nothing")
+		self.assertTrue(time_edits.is_held(self.doc))
+		self.assertEqual(self.scored, [])
+
+
 # ----------------------------------------------------------------- a save on the Desk form
 
 
