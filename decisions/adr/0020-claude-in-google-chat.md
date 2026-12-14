@@ -142,8 +142,9 @@ app tool whose board or summary reads records the rule cannot list makes the ans
 a failed call, whose error may quote anything, and an earlier private answer in the same conversation.
 The members come from the Chat API's own list, read as the app; a Google Group, anyone not linked, a
 disabled account, a list that does not include the asker, a list that cannot be read, or a space that
-people outside it can find and read makes the answer private. For each person and record the check is
-`frappe.permissions.has_permission` as that person, plus field levels: Frappe Assistant Core from 3.4.0
+Google does not say is PRIVATE makes the answer private. For each person and record the check is
+`frappe.permissions.has_permission` as that person, run signed in as that person because a hook may
+read the session rather than the user it is handed, plus field levels: Frappe Assistant Core from 3.4.0
 hands Claude only the fields the asker may read, so the asker's levels are the bar; with an older FAC
 every level the doctype uses is. A whole doctype needs unrestricted read, with each list-condition hook
 (the doctype's own and `"*"`, as ERPNext registers) called for that person as Frappe calls it, and no
@@ -177,6 +178,12 @@ with `print_logs`, which frappe 16.63.2's top-level function does not take: ever
 fail-closed catch made every answer in a populated space private, silently. It also found the search
 shapes, list suggestions, failed calls, wildcard hooks, discoverable spaces and unmarked direct
 messages above. All were fixed in the same PR, with tests on stubs that carry 16.63.2's real signatures.
+A second review, of the fixed branch, found the checks still ran signed in as Administrator. Frappe
+passes each permission hook the user it asks about, but this app's KPI Snapshot hook read the
+session's roles instead, so a Finance snapshot would have passed for anyone in a space. The check now
+signs in as each person, and the KPI hook reads the user it is given. That review also found a
+`search` result of an unexpected shape passing unchecked, and a space that says nothing about its
+access counting as private; both now answer privately.
 
 ## Residual risks
 

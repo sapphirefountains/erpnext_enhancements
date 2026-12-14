@@ -107,8 +107,10 @@ def run(request):
 	if not doc:
 		return
 	if not _space_still_on(doc):
-		# Switched off in Claude Chat Settings since the question came in: nothing more is posted there.
+		# Switched off in Claude Chat Settings since the question came in: nothing more is posted there,
+		# and the "Working on it" message the event posted says it went unanswered.
 		_finish(doc, "Failed", error=_("Claude was switched off in this space before it answered."))
+		LiveReply(doc).withdraw()
 		return
 	reply = LiveReply(doc)
 	trail = Trail()
@@ -123,6 +125,22 @@ def run(request):
 		card_text = formatting.card_lines(trail.cards, answer)
 		if card_text:
 			answer = f"{answer}\n\n{card_text}"
+		if not _space_still_on(doc):
+			# Switched off while Claude worked: the answer stays on this record, and only the working
+			# message changes, to say it went unanswered. A card it proposed is still in the Desk.
+			_finish(
+				doc,
+				"Failed",
+				answer=answer,
+				usage=usage,
+				steps=steps,
+				error=_(
+					"Claude was switched off in this space while it worked, so the answer was not posted."
+				),
+				cards=trail.cards,
+			)
+			reply.withdraw()
+			return
 		# Recorded, then posted (see the module docstring).
 		_finish(
 			doc,
@@ -181,7 +199,11 @@ def where_to_answer(doc, trail):
 		return c.IN_DIRECT_MESSAGE, ""
 	from erpnext_enhancements.claude_chat import room
 
-	return room.check(doc, trail.records, trail.unknown)
+	try:
+		return room.check(doc, trail.records, trail.unknown)
+	finally:
+		# The rule signs in as each person it checks, and signs back in after; this makes sure of it.
+		frappe.set_user("Administrator")
 
 
 def _mark_cards(doc):
@@ -675,6 +697,8 @@ class LiveReply:
 		"Ask me in a direct message instead."
 	)
 
+	SWITCHED_OFF = "_Claude was switched off here, so this went unanswered._"
+
 	def __init__(self, doc):
 		self.doc = doc
 		self.space = doc.space
@@ -702,6 +726,18 @@ class LiveReply:
 		except Exception as e:
 			log_failure("Claude Chat: could not post in Chat", f"{self.doc.name}: {str(e)[:300]}")
 		return bool(self.message)
+
+	def withdraw(self):
+		"""The space was switched off: the working message, if one was posted, says this went unanswered.
+		Posts nothing new. Never raises."""
+		if not self.message:
+			return
+		from erpnext_enhancements.claude_chat import chat_api
+
+		try:
+			chat_api.update_message(self.message, {"text": self.SWITCHED_OFF})
+		except Exception:
+			pass
 
 	def _wait_turn(self):
 		gap = time.monotonic() - self.last_edit

@@ -640,6 +640,25 @@ class TestSnapshotReads(unittest.TestCase):
 		self.assertNotIn("NOT EXISTS", condition)
 		self.assertEqual(self._parent_query(condition), ["KPI-Executive", "KPI-Finance"])
 
+	def test_both_hooks_judge_the_user_frappe_names_not_the_session(self):
+		"""Frappe hands both hooks the user it asks about, which is not always the session's: Claude in
+		Google Chat checks whether someone else in a space may read a snapshot, while signed in as
+		Administrator. The department scope read the session's roles before v1.915.0."""
+		frappe = self.permissions.frappe
+		roles = {"someone@example.com": ["System Manager"], "sam@example.com": ["Sales Manager"]}
+		saved = frappe.get_roles
+		frappe.get_roles = lambda user=None: list(roles[user or frappe.session.user])
+		try:
+			finance = types.SimpleNamespace(department="Finance")
+			self.assertTrue(self.permissions.has_permission(finance, "read", "someone@example.com"))
+			self.assertFalse(self.permissions.has_permission(finance, "read", "sam@example.com"))
+			self.assertEqual(self.permissions.get_permission_query_conditions("someone@example.com"), "")
+			condition = self.permissions.get_permission_query_conditions("sam@example.com")
+			self.assertIn("`department` IN (", condition)
+			self.assertNotIn("'Finance'", condition)
+		finally:
+			frappe.get_roles = saved
+
 	def test_the_parent_list_for_a_system_manager_has_no_condition(self):
 		STATE["roles"] = ["System Manager"]
 		self.assertEqual(self.permissions.get_permission_query_conditions("someone@example.com"), "")

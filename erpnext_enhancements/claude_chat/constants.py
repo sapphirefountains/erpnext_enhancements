@@ -157,12 +157,13 @@ READ_TOOLS = (
 	"workforce_time_status",
 )
 
-#: The tools that change something, offered only while all three hold (``agent.writes_ready``): Claude
-#: Chat Settings' "Allow changes" is ticked, AI write gating is on in ERPNext Enhancements Settings, and
-#: the gate is attached to Frappe Assistant Core's tool class in this process. Each then becomes an AI
-#: Pending Action card the asker confirms in the Desk, exactly as for the MCP server; the few writes the
-#: gate exempts (a Comment, a ToDo) run at once, as they do there. tests/test_claude_chat.py holds every
-#: name here to one the gate counts as a write, so none of them can run without the gate's say.
+#: The tools that change something. One is offered only while it is ticked in Claude Chat Settings' tool
+#: table, AI write gating is on in ERPNext Enhancements Settings, and the gate is attached to Frappe
+#: Assistant Core's tool class in this process (``agent.writes_ready``). Every call then becomes an AI
+#: Pending Action card the asker confirms in the Desk, a Comment or a ToDo included: the gate's
+#: ``ALWAYS_CARD_CLIENTS`` holds this app's ``CLIENT_ID``, so neither the writes it exempts for the MCP
+#: server nor its per-call shortcuts (a Task status move) run at once from Chat. tests/test_claude_chat.py
+#: holds every name here to one the gate counts as a write, so none of them can run without the gate's say.
 WRITE_TOOLS = (
 	"create_document",
 	"create_followup_task",

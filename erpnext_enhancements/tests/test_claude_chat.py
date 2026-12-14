@@ -1597,6 +1597,16 @@ class TestRoom(unittest.TestCase):
 			({("Project", "PRJ-1")}, None),
 		)
 		self.assertEqual(self.records("create_document", {"doctype": "Task", "data": {}}, envelope), (set(), None))
+		# A comment or a to-do names the record it is about inside the values it sends.
+		about = {"reference_doctype": "Project", "reference_name": "PRJ-1", "content": "x"}
+		for args in (
+			{"doctype": "Comment", "data": about},
+			{"doctype": "Comment", "data": json.dumps(about)},
+			{"doctype": "ToDo", "records": [{"description": "y"}, about]},
+			{"documents": [{"doctype": "Comment", "data": about}]},
+		):
+			with self.subTest(args=args):
+				self.assertEqual(self.records("create_document", args, envelope), ({("Project", "PRJ-1")}, None))
 
 	def test_a_result_it_cannot_parse_is_private(self):
 		self.assertIn("cannot read", self.records("get_document", {"doctype": "Project", "name": "P"}, "PRJ-1: Open")[1])
@@ -1617,6 +1627,11 @@ class TestRoom(unittest.TestCase):
 		self.assertEqual(self.records("search_documents", {"doctype": "Item"}, rows), ({("Item", "PUMP-1")}, None))
 		self.assertIn("cannot read", self.records("search_documents", {}, [{"name": "PUMP-1"}])[1])
 		self.assertIn("cannot name", self.records("search", {}, {"results": [{"title": "no id"}]})[1])
+		# A search result in a shape the rule does not know names no records, so it cannot pass unchecked.
+		for shape in ([{"id": "Project/PRJ-1"}], {"hits": [{"id": "Project/PRJ-1"}]}, {"results": "PRJ-1"}):
+			with self.subTest(shape=shape):
+				self.assertIn("cannot read", self.records("search", {"query": "x"}, shape)[1])
+		self.assertEqual(self.records("search", {"query": "x"}, {"results": []}), (set(), None))
 
 	def test_a_list_that_suggests_other_records_is_private(self):
 		unresolved = {"data": [], "unresolved_filters": {"customer": {"target_doctype": "Customer", "suggestions": ["Acme Ltd"]}}}
@@ -1705,8 +1720,58 @@ class TestRoom(unittest.TestCase):
 			self.assertIn("1 people", m.room.space_members(self._space_doc())[1])
 		finally:
 			m.chat_api.list_members, m.chat_api.get_space, frappe_stub.get_all = saved
-		self.assertIsNone(m.room.space_problem({"name": "spaces/AAA"}))  # a group chat has no access settings
+		# A group chat has no access settings, and only its members read it.
+		self.assertIsNone(m.room.space_problem({"name": "spaces/AAA", "spaceType": "GROUP_CHAT"}))
+		# A space must say PRIVATE: one that says nothing is answered privately.
+		for space in ({"name": "spaces/AAA", "spaceType": "SPACE"}, {"name": "spaces/AAA"}):
+			with self.subTest(space=space):
+				self.assertIn("did not say", m.room.space_problem(space))
 		self.assertIn("could not be read", m.room.space_problem({}))
+
+	def test_each_person_is_checked_signed_in_as_themselves(self):
+		"""A permission hook that reads the session instead of the user it is handed, as the KPI Snapshot
+		hook did, must see the person being checked, never the job's Administrator, who reads everything.
+		And the job is signed back in as Administrator afterwards."""
+		seen = []
+		allowed = {("sam@example.com", "KPI-Sales")}
+		meta = types.SimpleNamespace(name="KPI Snapshot", fields=[], get_permlevel_access=lambda ptype, user=None: [0])
+		permissions = types.ModuleType("frappe.permissions")
+
+		def has_permission(doctype, ptype="read", doc=None, user=None, *, print_logs=True, **kw):
+			session = frappe_stub.session.user
+			seen.append(session)
+			return session == "Administrator" or (session, doc.name) in allowed
+
+		permissions.has_permission = has_permission
+		saved = {k: getattr(frappe_stub, k, None) for k in ("get_meta", "is_table", "get_lazy_doc")}
+		saved_members, saved_user = m.room.space_members, frappe_stub.session.user
+		frappe_stub.get_meta = lambda doctype: meta
+		frappe_stub.is_table = lambda doctype: False
+		frappe_stub.get_lazy_doc = lambda doctype, name: _Dict(doctype=doctype, name=name)
+		sys.modules["frappe.permissions"] = permissions
+		m.room.space_members = lambda doc: (["sam@example.com", "lee@example.com"], None)
+		frappe_stub.session.user = "Administrator"
+		try:
+			where, why = m.room.check(self._space_doc(), {("KPI Snapshot", "KPI-Finance")}, [])
+			self.assertEqual(where, m.constants.PRIVATELY)
+			self.assertIn("KPI-Finance", why)
+			self.assertEqual(seen, ["sam@example.com"])
+			self.assertEqual(frappe_stub.session.user, "Administrator")
+			seen.clear()
+			where, _why = m.room.check(self._space_doc(), {("KPI Snapshot", "KPI-Sales")}, [])
+			self.assertEqual((where, seen), (m.constants.PRIVATELY, ["sam@example.com", "lee@example.com"]))
+			m.room.space_members = lambda doc: (["sam@example.com"], None)
+			self.assertEqual(m.room.check(self._space_doc(), {("KPI Snapshot", "KPI-Sales")}, []), (m.constants.IN_THREAD, ""))
+			self.assertEqual(frappe_stub.session.user, "Administrator")
+		finally:
+			for k, v in saved.items():
+				if v is None:
+					frappe_stub.__dict__.pop(k, None)
+				else:
+					setattr(frappe_stub, k, v)
+			m.room.space_members = saved_members
+			frappe_stub.session.user = saved_user
+			sys.modules.pop("frappe.permissions", None)
 
 	def test_the_check_has_a_budget_and_a_total(self):
 		records = {("Project", f"P-{i}") for i in range(m.constants.MAX_ROOM_RECORDS + 1)}
@@ -1900,15 +1965,55 @@ class TestSpaceSwitch(unittest.TestCase):
 		saved = {k: getattr(m.agent, k) for k in ("_claim", "_finish", "LiveReply")}
 		m.agent._claim = lambda request: _Dict(name=request, space_kind="Space", space="spaces/AAA")
 		m.agent._finish = lambda doc, status, **kw: finished.append((status, kw.get("error")))
-		m.agent.LiveReply = lambda doc: made.append(doc)
+		# Only the "Working on it" message the event posted changes, to say this went unanswered.
+		m.agent.LiveReply = lambda doc: types.SimpleNamespace(withdraw=lambda: made.append(doc.name))
 		frappe_stub.settings["spaces"] = [_Dict(space="spaces/AAA", enabled=0)]
 		try:
 			m.agent.run("R1")
 		finally:
 			for k, v in saved.items():
 				setattr(m.agent, k, v)
-		self.assertEqual(made, [])
+		self.assertEqual(made, ["R1"])
 		self.assertEqual(finished, [("Failed", "Claude was switched off in this space before it answered.")])
+
+	def test_an_answer_is_not_posted_once_its_space_is_switched_off(self):
+		finished, withdrawn, posted = [], [], []
+
+		class Reply:
+			def __init__(self, doc):
+				pass
+
+			def withdraw(self):
+				withdrawn.append(True)
+
+			def final(self, *a):
+				posted.append(a)
+				return True
+
+		def converse(doc, reply, trail):
+			frappe_stub.settings["spaces"] = [_Dict(space="spaces/AAA", enabled=0)]  # switched off meanwhile
+			return "PRJ-1 is Open.", None, []
+
+		names = ("_claim", "_finish", "LiveReply", "converse", "where_to_answer", "_linked_asker", "_mark_cards", "_unmark_cards")
+		saved = {k: getattr(m.agent, k) for k in names}
+		m.agent._claim = lambda request: _Dict(name=request, space_kind="Space", space="spaces/AAA")
+		m.agent._finish = lambda doc, status, **kw: finished.append((status, kw.get("answer"), kw.get("error")))
+		m.agent.LiveReply = Reply
+		m.agent.converse = converse
+		m.agent.where_to_answer = lambda doc, trail: (m.constants.IN_THREAD, "")
+		m.agent._linked_asker = lambda doc: "pat@example.com"
+		m.agent._mark_cards = lambda doc: None
+		m.agent._unmark_cards = lambda: None
+		try:
+			m.agent.run("R1")
+		finally:
+			for k, v in saved.items():
+				setattr(m.agent, k, v)
+		self.assertEqual((posted, withdrawn), ([], [True]))
+		(status, answer, error), = finished
+		self.assertEqual(status, "Failed")
+		self.assertIn("PRJ-1", answer)  # kept on the record
+		self.assertIn("while it worked", error)
 
 	def test_load_spaces_lists_spaces_and_group_chats_not_direct_messages(self):
 		original = m.chat_api.all_spaces
@@ -2049,7 +2154,11 @@ class TestChanges(unittest.TestCase):
 		try:
 			self.assertEqual(self._post(self.card(), request), [])
 			self.assertEqual(len(self._post(self.card(), _Dict(request, space_kind="Direct message"))), 1)
+			# Claude Chat switched off altogether: no note anywhere, a direct message included.
+			frappe_stub.settings["enabled"] = 0
+			self.assertEqual(self._post(self.card(), _Dict(request, space_kind="Direct message")), [])
 		finally:
+			frappe_stub.settings["enabled"] = 1
 			baseline_tables()
 
 
@@ -2258,6 +2367,13 @@ class TestLiveReplyInASpace(unittest.TestCase):
 		reply = m.agent.LiveReply(self.doc)
 		self.assertFalse(reply.final("PRJ-1 is *Open*.", [], m.constants.PRIVATELY))
 		self.assertEqual(self.calls, [("update", "spaces/AAA/messages/W1", m.agent.LiveReply.PRIVATE_FAILED)])
+
+	def test_a_space_switched_off_gets_a_plain_note_in_place_of_the_working_message(self):
+		m.agent.LiveReply(self.doc).withdraw()
+		self.assertEqual(self.calls, [("update", "spaces/AAA/messages/W1", m.agent.LiveReply.SWITCHED_OFF)])
+		self.calls.clear()
+		m.agent.LiveReply(_Dict(self.doc, reply_message="")).withdraw()
+		self.assertEqual(self.calls, [])  # nothing was posted, so nothing is posted now
 
 	def test_a_thread_answer_replaces_the_working_message(self):
 		reply = m.agent.LiveReply(self.doc)

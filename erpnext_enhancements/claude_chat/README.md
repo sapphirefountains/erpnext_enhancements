@@ -19,7 +19,9 @@ retired Google Chat mirror, is in [ADR 0020](../../decisions/adr/0020-claude-in-
 
 Files saved to ERPNext, memory per space and scheduled posts come in PR 3. It is all off until a
 System Manager ticks **Enabled** in **Claude Chat Settings**, and after that Claude has only the tools
-and spaces ticked there.
+and spaces ticked there. **That includes direct messages: after PR 2 deploys, Claude has no tools at
+all** until a System Manager presses **Setup ▸ Load tools**, ticks the tools Claude may use, and
+saves. Until then every question gets "I have no ERPNext tools I can use for you yet".
 
 ## How a message is answered
 
@@ -132,10 +134,10 @@ result put in front of Claude:
 | Tool | Counts as |
 |---|---|
 | `get_document`, `fetch` | the record named, and every record in the result (child rows are their parent's) |
-| `search`, `search_documents` | each hit (for a `link_value` search, the record its value names); a hit with no name: **private** |
+| `search`, `search_documents` | each hit (for a `link_value` search, the record its value names); a hit with no name, or a result without a `results` list: **private** |
 | `list_documents` | the whole doctype, because a list also says how many there are and which; a list that came back with `unresolved_filters` suggests records of another doctype: **private** |
 | a call that failed, or returned an error | **private**: the error text may quote anything |
-| a change tool | the record it names; a card adds none |
+| a change tool | the record it names, and the record a comment or follow-up is about (`reference_doctype`, `reference_name`, in the call or in its values); a card adds none |
 | `get_doctype_info`, `report_list`, `report_requirements`, `water_calc` | nothing: fields, filters, a calculation |
 | **any other tool** | **private**: an app tool's board or summary reads records the rule cannot list |
 
@@ -147,13 +149,19 @@ that runs past its 60-second budget.
 Google Groups shown). The answer is private when the list is empty or cannot be read, when it does not
 include the asker (so it is not the whole list), when a Google Group is a member, when there are more
 than 100 people, or when anyone in the space has not linked Google Chat to ERPNext or has a disabled
-account. It is private too when people outside the space can find it and read it (`spaces.get`,
-`accessSettings.accessState` not PRIVATE): then the member list is not everyone who reads the thread.
+account. It is private too unless Google says the space is PRIVATE (`spaces.get`,
+`accessSettings.accessState`): one that people outside it can find and read, or one that says nothing,
+may have readers who are not on the member list. A group chat has no access settings, and only its
+members read it.
 **So in practice, everyone in a space links once before answers appear in its threads.**
 
 **May they read it.** For each person and record: Frappe's own
 `frappe.permissions.has_permission`, as that person (roles, User Permissions, sharing, owner rules, any
-app's `has_permission` hook), and the field levels. Frappe Assistant Core from 3.4.0 hands Claude only
+app's `has_permission` hook), and the field levels. Each person's check runs **signed in as that
+person** (`frappe.set_user`), and the job signs back in as Administrator after. Frappe hands every hook
+the user it asks about, but a hook can read the session instead, and Administrator reads everything:
+until v1.915.0 the KPI Snapshot hook read `frappe.get_roles()` with no user, so a Finance snapshot
+would have passed for everyone in a space. Frappe Assistant Core from 3.4.0 hands Claude only
 the fields the asker may read (`readable_doc_dict`), so every level the asker reads must be one the
 person reads too; with an older FAC, which hands over every field, the person must read every level the
 doctype and its child tables use. The rule checks which FAC it is running with. A whole doctype needs
@@ -312,8 +320,8 @@ until **Test connection** passes every check.
    account** button means the email arrived. "Sorry, I can only help accounts in this organization"
    means it did not: untick **Enabled** and stop.
 
-6. **Tools, then Test connection.** Press **Setup ▸ Load tools**, tick the read tools Claude may use in Chat
-   (every row arrives unticked), and save; leave the change tools unticked for now (step 10). Then
+6. **Tools, then Test connection.** Press **Setup ▸ Load tools**, tick the read tools Claude may use
+   in Chat (every row arrives unticked), and save; leave the change tools unticked for now (step 10). Then
    press **Test connection**. It checks the gateway account, the library, the API key, posting to
    Chat, the tools on for you, the spaces, and the event settings. Fix anything it flags, then tick
    **Enabled** and save. If it says the gateway account is missing (its patch failed once, and
@@ -334,15 +342,20 @@ until **Test connection** passes every check.
 
 9. **Spaces, one at a time.** Turn on joining spaces in the Chat API configuration (step 2), and
    widen **Visibility** to the people who will use it. Add the app to the space; nothing is posted
-   there yet. In Claude Chat Settings press **Setup ▸ Load spaces** (each new row arrives unticked), tick
-   that space, and save. You can also paste the space's address from Chat into a new row; it is
+   there yet. In Claude Chat Settings press **Setup ▸ Load spaces** (each new row arrives unticked),
+   tick that space, and save. You can also paste the space's address from Chat into a new row; it is
    turned into the `spaces/…` name on save. Each person in the space links once, by messaging the app
    directly: until everyone has, answers there go to the asker privately (the room rule). The
    request's **Why Private** says what stopped an answer going in the thread. Untick the row to stop
-   Claude posting there; a question it was already working on gets no answer in the space.
+   Claude posting there; a question it was already working on gets no answer in the space, and its
+   "Working on it" message says so.
 
-10. **Changes (optional).** Turn on **AI write gating** in ERPNext Enhancements Settings if it is
-    not on, tick the change tools to give in Claude Chat Settings' tool table, save, and press
+10. **Changes (optional).** First, the check nothing bench-free can make: on TEST, with **AI write
+    gating** on, call `create_document` through Frappe Assistant Core (the MCP connector will do). It
+    must come back as an AI Pending Action card and create no record. If it creates the record, the
+    installed FAC's `execute_tool` no longer passes through the gate, and no change tool may be ticked
+    anywhere. Then, on production: turn on **AI write gating** in ERPNext Enhancements Settings if it
+    is not on, tick the change tools to give in Claude Chat Settings' tool table, save, and press
     **Test connection**: its **Changes** line must say "On". Then ask for a small change and confirm
     the card in the Desk. A note about it appears in Chat.
 

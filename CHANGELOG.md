@@ -15,17 +15,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   decision 5). PR 1 (v1.898.0) answered direct messages and only read. Everything here is off on every
   site until a System Manager ticks **Enabled** in Claude Chat Settings, and after that Claude has only
   the tools and spaces ticked there.
+  - **After this deploys, Claude has no tools anywhere, direct messages included,** until a System
+    Manager opens Claude Chat Settings, presses **Setup ▸ Load tools**, ticks the tools Claude may use
+    and saves. Until then every question gets "I have no ERPNext tools I can use for you yet". PR 1
+    was never switched on, so nobody loses anything today, but the setup steps change.
   - **Tools and spaces are off until ticked.** Claude Chat Settings gains a tool table (child DocType
-    **Claude Chat Tool**) and a space table (**Claude Chat Space**). **Load tools** and **Load spaces**,
-    grouped under **Setup**, list what there is, each new row unticked; a tool or space with no ticked row is off, so a tool
-    added to the code later is offered only once someone ticks it. No row can add a tool that is on
-    neither of the code's lists. With no tool ticked, Claude is not called and the person is told so.
+    **Claude Chat Tool**) and a space table (**Claude Chat Space**). **Load tools** and **Load
+    spaces**, grouped under **Setup**, list what there is, each new row unticked; a tool or space with
+    no ticked row is off, so a tool added to the code later is offered only once someone ticks it. No
+    row can add a tool that is on neither of the code's lists. With no tool ticked, Claude is not called and the person is told so.
     The controller labels a tool it does not recognize as **Not offered**, and turns a pasted space
     address into its `spaces/…` name, instead of refusing the row, so neither can make the Single
     unsaveable.
   - **A space that is not ticked gets nothing at all**: not the intro when someone adds the app, not
     a refusal, not an answer, not a change note. Adding the app to a space does not switch it on
-    there. A space unticked while Claude works gets no answer. A conversation Chat calls a direct
+    there. A space unticked while Claude works gets no answer, and its "Working on it" message says
+    the question went unanswered. A conversation Chat calls a direct
     message counts as one only when it is the asker and the app alone (`singleUserBotDm`, or the
     member list when that mark is missing); otherwise it is a space.
   - **@Claude in a ticked space.** A mention is queued like a direct message, with the working
@@ -35,12 +40,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **The room rule** (`claude_chat/room.py`). An answer goes in the thread only if everyone in the
     space may read every record it came from; otherwise it is sent to the asker alone, as a Chat
     private message in the space, and the thread gets a note with no data in it. It fails toward
-    privacy: an app tool whose result it cannot list, a search hit it cannot name, a list that
-    suggests records of another doctype, a failed call (its error may quote anything), an earlier
-    private answer in the conversation, a Google Group in the space, anyone not linked or disabled, a
-    member list without the asker, a space people outside it can find and read, more than 60 records,
-    a check past its 60-second budget, or any failure, all answer privately. Each check is
-    `frappe.permissions.has_permission` as each member, plus the field levels: the asker's, since
+    privacy: an app tool whose result it cannot list, a search result or hit it cannot read or name, a
+    list that suggests records of another doctype, a failed call (its error may quote anything), an
+    earlier private answer in the conversation, a Google Group in the space, anyone not linked or
+    disabled, a member list without the asker, a space Google does not say is PRIVATE (one people
+    outside it can find, or one that says nothing), more than 60 records, a check past its 60-second
+    budget, or any failure, all answer privately. A comment or follow-up Claude proposes counts the
+    record it is about. Each check is `frappe.permissions.has_permission` as each member, run
+    **signed in as that member** (`frappe.set_user`), plus the field levels. Signing in matters
+    because a permission hook may read the session instead of the user Frappe passes it, and the job
+    is otherwise signed in as Administrator, who reads everything: the KPI Snapshot hook (below) would
+    have let a Finance snapshot into a thread for anyone. The levels are the asker's, since
     Frappe Assistant Core 3.4.0 hands Claude only the fields the asker may read, or every level the
     doctype uses with an older FAC. A list needs unrestricted read, with each `permission_query_conditions`
     hook (the doctype's own and `"*"`) called for that person as Frappe calls it. Answers never
@@ -68,6 +78,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **KPI Snapshot's permission hooks judge the user Frappe asks about, not the session's.**
+  `kpi_dashboards/permissions.py` worked out the visible departments from `frappe.get_roles()` with
+  no user, in both `has_permission` and `get_permission_query_conditions`, though Frappe passes each
+  the user in question. In the Desk the two are the same person. Code that asks about someone else
+  got the session's answer instead, so under a System Manager's session every department read as
+  visible to anyone. Both now pass `user` through; the revenue rule already did.
 - **Claude Chat setup step 5 no longer sends the email check to TEST, where it cannot run.** TEST's
   outbound lockdown blocks the fetch of Google's signing certificates, so every event there is
   refused before its email is read, and the Anthropic API is blocked too. The check now runs on

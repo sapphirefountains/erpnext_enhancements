@@ -12,16 +12,17 @@ call, the ERPNext records the result put in front of Claude:
 
 * ``get_document`` and ``fetch``: the record named in the call, plus every record in the result.
 * ``search``: the ``Doctype/name`` of each hit. ``search_documents``: each hit's doctype and name, or,
-  for a ``link_value`` search, the search's doctype and each hit's value. A hit the rule cannot name
-  makes the answer private.
+  for a ``link_value`` search, the search's doctype and each hit's value. A hit the rule cannot name,
+  or a result without a ``results`` list, makes the answer private.
 * ``list_documents``: the whole doctype (``(doctype, None)``), because a list also says how many records
   there are, and which ones. A whole doctype passes only for a person whose read of it is unrestricted.
   A list that came back with ``unresolved_filters`` names records of another doctype as suggestions, so
   it makes the answer private.
 * **A tool that failed,** or returned ``success: false``: its error text may quote anything, so the
   answer is private.
-* The tools that change something: the record the call names, and any record in its result. A proposed
-  change returns a card, not a record.
+* The tools that change something: the record the call names, the record a comment or follow-up is
+  about (``reference_doctype`` and ``reference_name``, in the call or in the values it sends), and any
+  record in its result. A proposed change returns a card, not a record.
 * ``NO_RECORD_TOOLS`` (fields, report filters, a water calculation): nothing.
 * **Any other tool** reads records the rule cannot list (an app tool's board or summary), so the answer
   is private. So is an answer whose conversation history holds an earlier private answer.
@@ -34,7 +35,9 @@ ERPNext or has a disabled account.
 
 **May they read it** (:class:`Reader`, frappe). For each person and record: Frappe's own
 ``frappe.permissions.has_permission`` on the record, as that person (roles, User Permissions, sharing,
-owner rules, an app's ``has_permission`` hook), and the field levels must hold too. Frappe Assistant
+owner rules, an app's ``has_permission`` hook), and the field levels must hold too. Each person's check
+runs signed in as that person, because a hook may read the session rather than the user Frappe hands it,
+and the job is otherwise signed in as Administrator, who may read everything. Frappe Assistant
 Core from 3.4.0 returns only the fields the asker may read (``readable_doc_dict``), so each person must
 read every level the asker reads; with an older FAC, which returns every field, each person must read
 every level the doctype (and its child tables) uses. For a whole doctype: read through a role that is not
@@ -42,9 +45,10 @@ limited to the owner, no User Permissions on the person at all, and no list cond
 ``permission_query_conditions`` hook (the doctype's own or ``"*"``, as ERPNext registers) or Permission
 Query server script, each evaluated for that person as Frappe would.
 
-**And the space itself:** a space that people outside it can find and preview
-(``accessSettings.accessState`` DISCOVERABLE) is answered privately, because the member list is not
-everyone who can read the thread. The whole check has a time budget; past it, the answer is private.
+**And the space itself:** a space is answered in its thread only when Google says it is PRIVATE
+(``accessSettings.accessState``). One that people outside it can find and preview (DISCOVERABLE), or
+that says nothing, is answered privately, because the member list may not be everyone who can read the
+thread. A group chat has no access settings and only its members read it. The whole check has a time budget; past it, the answer is private.
 
 What it does not cover, written down in the module README: someone who joins the space later reads the
 thread's history, and the rule is checked when the answer is posted, not when it is read.
@@ -84,7 +88,8 @@ def records_from_call(name, arguments, result):
 			return set(), "a list without a doctype"
 		records.add((doctype, None))
 	if name in c.WRITE_TOOLS:
-		_add(records, args.get("reference_doctype"), args.get("reference_name"))
+		for values in _change_values(args):
+			_add(records, values.get("reference_doctype"), values.get("reference_name"))
 	if result is None:
 		return records, f"{name} failed, and its error text may name records the rule cannot check"
 	data = _parsed(result)
@@ -93,7 +98,9 @@ def records_from_call(name, arguments, result):
 	if isinstance(data, dict) and (data.get("success") is False or data.get("error")):
 		return records, f"{name} returned an error, which may name records the rule cannot check"
 	if name == "search":
-		for hit in (data.get("results") or []) if isinstance(data, dict) else []:
+		if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+			return records, "a search result the room rule cannot read"
+		for hit in data["results"]:
 			if not isinstance(hit, dict) or "/" not in _text(hit.get("id")):
 				return records, "a search hit the room rule cannot name"
 			_add_id(records, hit.get("id"))
@@ -109,6 +116,23 @@ def records_from_call(name, arguments, result):
 	if len(records) > c.MAX_ROOM_RECORDS:
 		return records, f"the answer drew on more than {c.MAX_ROOM_RECORDS} records"
 	return records, None
+
+
+def _change_values(args):
+	"""The sets of field values a change tool's call carries: the call itself (``create_followup_task``),
+	its ``data`` (``create_document``, ``update_document``), and each record of a batch (``records``, or
+	each of ``documents``' ``data``). ``data`` sent as a JSON string is read too."""
+	found = [args]
+	data = _parsed(args.get("data")) if isinstance(args.get("data"), str) else args.get("data")
+	if isinstance(data, dict):
+		found.append(data)
+	for row in args.get("records") if isinstance(args.get("records"), list) else []:
+		if isinstance(row, dict):
+			found.append(row)
+	for row in args.get("documents") if isinstance(args.get("documents"), list) else []:
+		if isinstance(row, dict) and isinstance(row.get("data"), dict):
+			found.append(row["data"])
+	return found
 
 
 def _search_hits(data, args, records):
@@ -219,15 +243,17 @@ def decide(records, unknown, members_problem, members, can_read, out_of_time=Non
 
 	``members`` are the ERPNext accounts of everyone in the space but the asker, ``can_read(user,
 	doctype, name)`` says whether one of them may read a record (name None: the whole doctype), and
-	``out_of_time()``, when given, ends the check early, privately."""
+	``out_of_time()``, when given, ends the check early, privately. Person by person, so a reader that
+	signs in as each person (:class:`Reader`) does so once each."""
 	if unknown:
 		return c.PRIVATELY, unknown[0]
 	if members_problem:
 		return c.PRIVATELY, members_problem
 	if len(records) > c.MAX_ROOM_RECORDS:
 		return c.PRIVATELY, f"the answer drew on more than {c.MAX_ROOM_RECORDS} records"
-	for doctype, name in sorted(records, key=lambda r: (r[0], r[1] or "")):
-		for user in members:
+	ordered = sorted(records, key=lambda r: (r[0], r[1] or ""))
+	for user in members:
+		for doctype, name in ordered:
 			if out_of_time is not None and out_of_time():
 				return c.PRIVATELY, "checking who may read the answer took too long"
 			if not can_read(user, doctype, name):
@@ -241,19 +267,24 @@ def check(doc, records, unknown):
 	(a failure answers privately)."""
 	if unknown:
 		return c.PRIVATELY, unknown[0]
+	reader = None
 	try:
 		deadline = time.monotonic() + c.ROOM_CHECK_SECONDS
 		members, problem = space_members(doc)
+		reader = Reader(doc.asker)
 		return decide(
 			records,
 			[],
 			problem,
 			members,
-			Reader(doc.asker).can_read,
+			reader.can_read,
 			out_of_time=lambda: time.monotonic() > deadline,
 		)
 	except Exception as e:
 		return c.PRIVATELY, f"the room rule could not be checked ({type(e).__name__})"
+	finally:
+		if reader is not None:
+			reader.close()
 
 
 def space_members(doc):
@@ -290,33 +321,71 @@ def space_members(doc):
 
 
 def space_problem(space):
-	"""Why a space's member list is not everyone who can read its thread, or None. Pure."""
+	"""Why a space's member list may not be everyone who can read its thread, or None. Pure.
+
+	Google fills in ``accessSettings`` only for a ``spaceType`` of SPACE; a group chat (and a direct
+	message) has none, and only its members read it. Anything else must say PRIVATE: a space that says
+	nothing is treated like one people outside it can find."""
 	if not isinstance(space, dict) or not space.get("name"):
 		return "the space could not be read"
+	if space.get("spaceType") in ("GROUP_CHAT", "DIRECT_MESSAGE"):
+		return None
 	state = (space.get("accessSettings") or {}).get("accessState") or ""
-	if state and state != "PRIVATE":
+	if state == "PRIVATE":
+		return None
+	if state == "DISCOVERABLE":
 		return "people outside the space can find it and read it"
-	return None
+	return "Google did not say the space is private"
 
 
 class Reader:
 	"""Whether a person may read a record, as Frappe decides it, with the field levels as the bar (see
-	the module docstring). Each answer is cached for the request, and each record is loaded once."""
+	the module docstring). Each answer is cached for the request, and each record is loaded once.
+
+	Each check runs signed in as the person it is about (``frappe.set_user``). Frappe passes that person
+	to every permission hook as ``user``, but a hook can still read the session instead: the KPI
+	Snapshot hook read ``frappe.get_roles()`` with no user until v1.915.0, and the job is signed in as
+	Administrator here, so a Finance snapshot would have passed for anyone. :meth:`close` signs back in as whoever
+	was signed in before the first check; :func:`check` always calls it."""
 
 	def __init__(self, asker):
 		self.asker = asker
 		self.cache = {}
 		self.docs = {}
 		self.fields_filtered = fac_filters_fields()
+		self.signed_in_before = None
 
 	def can_read(self, user, doctype, name):
 		key = (user, doctype, name)
 		if key not in self.cache:
 			try:
+				self._sign_in_as(user)
 				self.cache[key] = self._can_read(user, doctype, name)
 			except Exception:
 				self.cache[key] = False
 		return self.cache[key]
+
+	def _sign_in_as(self, user):
+		import frappe
+
+		current = frappe.session.user
+		if current == user:
+			return
+		if self.signed_in_before is None:
+			self.signed_in_before = current
+		frappe.set_user(user)
+
+	def close(self):
+		"""Sign back in as whoever was signed in before the first check. Never raises."""
+		if self.signed_in_before is None:
+			return
+		import frappe
+
+		try:
+			frappe.set_user(self.signed_in_before)
+		except Exception:
+			pass  # the job signs in as Administrator again itself (agent.where_to_answer)
+		self.signed_in_before = None
 
 	def _can_read(self, user, doctype, name):
 		import frappe

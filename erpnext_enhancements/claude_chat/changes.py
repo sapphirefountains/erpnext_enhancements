@@ -71,8 +71,9 @@ def post_note(action, request):
 		from erpnext_enhancements.claude_chat import chat_api
 		from erpnext_enhancements.claude_chat import settings as chat_settings
 
-		if not chat_settings.space_on(asked.space_kind, asked.space):
-			return  # the space was switched off since: nothing more is posted there
+		settings = chat_settings.get()
+		if not settings.get("enabled") or not chat_settings.space_on(asked.space_kind, asked.space, settings):
+			return  # Claude Chat, or this space, was switched off since: nothing more is posted there
 		where = note_place(asked)
 		if where == c.PRIVATELY and not asked.chat_user:
 			return  # a private note with no one to show it to would post publicly: say nothing
