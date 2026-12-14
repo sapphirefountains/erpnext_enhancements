@@ -70,18 +70,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **It skips `check_event_time`, and nothing else.** The guessed end, and any event after it, is
     later than the phone's clock-out by definition, so the out-of-order rule would refuse every one
     of these. Only a clock-out that passed every check above skips it.
-  - **Kremio Connect must let these through first.** Kremio Connect applies its own out-of-order
-    check before it calls the provider (`TIMECLOCK.md` §9), against the later of its own latest
-    event and the provider's `last_event_ms`, and that includes the guessed end. So until Kremio
-    Connect skips its check for such a clock-out, this code is never reached. The provider side is
-    complete and tested on its own; `last_event_ms` and the offered `features` are unchanged until
-    that is agreed. Kremio Connect is not installed on Sapphire in any case.
-  - New tests: 26 in `test_kremio_time_clock` (141), 8 in `test_time_edit_approval` (104) and 2 in
-    `test_workforce_sweeper` (16). They cover the window's four edges, intervals a person, a manager
+  - **The provider declares a new feature, `auto_close_end`, and it does something only with a
+    Kremio Connect that knows it** (0.12.0, kremio-connect#44 at `924e14e`, unreleased). Kremio
+    Connect checks order before it calls the provider (`TIMECLOCK.md` §9), against the later of its
+    own latest event and the provider's `last_event_ms`, and that includes the guessed end. With
+    the feature, for a clock-out it checks only its own log for the person, which holds neither the
+    guessed end nor a kiosk clock-in, and leaves the rest to the provider. So every clock-out that
+    is not this case still gets `event_out_of_order` from `check_event_time` here, and a test holds
+    that. Every other kind, and a provider without the feature, is unchanged. An older Kremio
+    Connect ignores the feature and still refuses such a clock-out itself, as before.
+    `last_event_ms` is unchanged. Kremio Connect is not installed on Sapphire in any case, so
+    nothing changes at runtime until it is.
+  - New tests: 27 in `test_kremio_time_clock` (142), 8 in `test_time_edit_approval` (104) and 2 in
+    `test_workforce_sweeper` (16). They cover the window's four edges, `event_out_of_order` from the
+    provider outside the window, the declared feature, intervals a person, a manager
     or a correction closed or changed, a reopened interval, an edit waiting or sent back, the
     other kinds, a later interval, the day lock, the interval id (a list included, which a filter
     would read as an operator), ambiguity, another person's interval, the minutes before migrate,
-    repeated delivery, and approve and send back. 50 mutations of the new rules were run and 49
+    repeated delivery, and approve and send back. 52 mutations of the new rules were run and 51
     fail the suites. The one that survives removes a guard in `is_auto_close_replacement` that
     the end comparison already covers; it stays because `frappe.utils.get_datetime(None)` returns
     now, not None.

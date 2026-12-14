@@ -685,11 +685,14 @@ Everything lands in the tables the kiosk already uses:
   clock-out for the same interval is left alone.
 
   `check_event_time` is skipped on this path, on purpose: the guessed end, and any event after
-  it, is later than the phone's clock-out by definition. **Kremio Connect applies its own
-  out-of-order check before calling the provider** (`TIMECLOCK.md` §9), against the later of its
-  own latest event and `last_event_ms`, which includes the guessed end. Until Kremio Connect lets
-  such a clock-out through, it never reaches this code. `last_event_ms` and `features` are
-  unchanged.
+  it, is later than the phone's clock-out by definition. **It needs the provider feature
+  `auto_close_end`, which the adapter declares, and a Kremio Connect that knows it** (0.12.0,
+  kremio-connect#44 at `924e14e`). Kremio Connect checks order before it calls the provider
+  (`TIMECLOCK.md` §9), against the later of its own latest event and `last_event_ms`, which
+  includes the guessed end. With the feature, for a clock-out it checks only its own log and
+  leaves `last_event_ms` to the provider, so every clock-out that is not this case still gets
+  `event_out_of_order` from `check_event_time` here. An older Kremio Connect ignores the feature
+  and refuses such a clock-out itself, as before. `last_event_ms` is unchanged.
 - **Location points** go to Time Kiosk Log, each `uid` once (the unique index on `client_id`, v1.907.0),
   `fix_source` mapped from Kremio's source (`background` → Background, `catch_up` → Catch-up, ...).
   A point outside the interval's open time is refused `outside_interval` **here**, even though

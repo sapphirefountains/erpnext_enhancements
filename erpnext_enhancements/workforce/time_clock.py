@@ -661,7 +661,9 @@ def last_event_ms(user, lock=False):
 
 	The latest start, end or pause of any of their intervals, and the resumes ``pause_log``
 	records for the most recent one. Kremio Connect refuses an event before it as out of order,
-	so an offline event can never land before something the kiosk or a manager already did.
+	so an offline event can never land before something the kiosk or a manager already did. For a
+	clock-out, a Kremio Connect that knows the ``auto_close_end`` feature leaves that to ``clock``
+	(:func:`check_event_time`, after :func:`_late_clock_out`), and it is unchanged by the feature.
 
 	``lock`` makes every read a locking one, as ``clock`` asks after it has locked the Employee
 	row. Under REPEATABLE READ a plain read sees the snapshot the transaction took at its first
@@ -987,6 +989,12 @@ def _late_clock_out(employee, event, received_ms, online, now):
 	This skips :func:`check_event_time`, on purpose: the auto-close's end, and any event after it,
 	is later than the phone's clock-out by definition, so ``event_out_of_order`` would always refuse
 	it. Nothing else is skipped, and only a clock-out that passes every check above gets here.
+
+	It needs a Kremio Connect that knows the provider feature ``auto_close_end`` (0.12.0,
+	kremio-connect#44 at ``924e14e``). With it, Kremio Connect checks a clock-out's order only
+	against its own log for the person and no longer folds in :func:`last_event_ms`, so every other
+	clock-out still gets ``event_out_of_order`` from :func:`check_event_time` here. An older Kremio
+	Connect ignores the feature and refuses such a clock-out itself, before this runs, as before.
 
 	A repeated delivery of a clock-out already applied changes nothing and gets the same answer.
 	The answer carries no off-site verdict, for that reason; the interval's end anchor has it.

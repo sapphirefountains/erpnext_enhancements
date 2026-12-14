@@ -1357,6 +1357,21 @@ class LateClockOutAfterAutoClose(unittest.TestCase):
 		self.refused(self.event())
 		self.assertUntouched(row)
 
+	def test_outside_the_window_the_provider_answers_event_out_of_order_itself(self):
+		# With the auto_close_end feature, Kremio Connect checks a clock-out only against its own
+		# log, which holds neither the auto-close's end nor a kiosk clock-in. So every clock-out that
+		# is not this case must still get event_out_of_order from here when anything came after it.
+		row = _auto_closed()
+		_interval(OTHER_INTERVAL, status="Open", start="2026-12-11 07:00:00")  # the kiosk, next morning
+		for at in ("2026-12-10 22:30:00", "2026-12-11 06:00:00", "2026-12-10 07:00:00"):
+			with self.subTest(at=at):
+				self.assertEqual(self.refused(self.event(at=at)), "event_out_of_order")
+				self.assertUntouched(row)
+		# A clock-out inside the window of an interval that does not qualify: the same.
+		row["corrected"] = 1
+		self.assertEqual(self.refused(self.event()), "event_out_of_order")
+		self.assertUntouched(row)
+
 	def test_a_later_interval_does_not_stop_it_and_is_left_alone(self):
 		row = _auto_closed()
 		later = _interval(OTHER_INTERVAL, status="Open", start="2026-12-11 07:00:00")
@@ -2228,7 +2243,9 @@ class Adapter(unittest.TestCase):
 			)
 		)
 		self.assertEqual(self.provider.protocol, "1")
-		self.assertEqual(self.provider.features, frozenset({"pause", "switch", "summary", "photos"}))
+		self.assertEqual(
+			self.provider.features, frozenset({"pause", "switch", "summary", "photos", "auto_close_end"})
+		)
 		for method in (
 			"status",
 			"targets",
