@@ -324,6 +324,83 @@ class TestConfirmActionIsAWrapper(BatchHarness):
         self.assertEqual(self.store["AI-PA-1"].status, "Cancelled")
 
 
+class TestClaudeChatSpaceCardsAreTheRequestersAlone(BatchHarness):
+    """A change Claude in Google Chat proposed in a shared space is decided only by the person who
+    asked (v1.915.0, the operations manager's decision). Its link is in a thread everyone in the space
+    reads, and a confirmed action runs with the confirmer's rights, so the System Manager override would
+    let anyone with that role in the space run it. A card from a direct message keeps the usual rule.
+    Every test here runs as a System Manager (the harness), deciding a card someone else asked for."""
+
+    def chat_card(self, name="AI-PA-1", requested_by=SOMEONE_ELSE, request="CCR-1"):
+        action = FakeAction(name, requested_by=requested_by)
+        action.client_id = "claude-chat"
+        action.session_id = request
+        self.add(action)
+        return action
+
+    def requests(self, kinds):
+        import frappe
+
+        def get_value(doctype, name, field):
+            self.assertEqual((doctype, field), ("Claude Chat Request", "space_kind"))
+            if isinstance(kinds, Exception):
+                raise kinds
+            return kinds.get(name)
+
+        frappe.db.get_value = get_value
+
+    def assertRefused(self, decide):
+        with self.assertRaises(FakeThrow) as refused:
+            decide()
+        self.assertIs(refused.exception.exc, PermissionError)
+        self.assertIn(SOMEONE_ELSE, str(refused.exception))
+        self.assertIn("shared Google Chat space", str(refused.exception))
+
+    def test_a_system_manager_cannot_confirm_someone_elses_space_card_and_nothing_runs(self):
+        card = self.chat_card()
+        self.requests({"CCR-1": "Space"})
+        self.assertRefused(lambda: gating_api.confirm_action("AI-PA-1"))
+        self.assertEqual((card.status, self.executed, self.logs), ("Pending", [], []))
+        self.assertNotIn("commit", self.events)
+
+    def test_nor_cancel_it_or_read_its_hidden_values(self):
+        card = self.chat_card()
+        card._password = json.dumps([[["data", "token"], "x"]])
+        card.sealed_arguments = "sealed"
+        self.requests({"CCR-1": "Space"})
+        self.assertRefused(lambda: gating_api.cancel_action("AI-PA-1"))
+        self.assertRefused(lambda: gating_api.reveal_sealed("AI-PA-1"))
+        self.assertEqual((card.status, card.password_reads), ("Pending", 0))
+
+    def test_the_person_who_asked_still_decides_their_own_space_card(self):
+        self.chat_card(requested_by=ME)
+        self.requests({"CCR-1": "Space"})
+        self.assertEqual(gating_api.confirm_action("AI-PA-1")["status"], "Executed")
+        self.assertEqual(len(self.executed), 1)
+
+    def test_a_direct_message_card_keeps_the_system_manager_override(self):
+        self.chat_card()
+        self.requests({"CCR-1": "Direct message"})
+        self.assertEqual(gating_api.confirm_action("AI-PA-1")["status"], "Executed")
+
+    def test_any_doubt_about_where_it_was_asked_counts_as_a_space(self):
+        for label, request, kinds in (
+            ("request gone", "CCR-1", {}),
+            ("no request named", None, {"CCR-1": "Direct message"}),
+            ("request unreadable", "CCR-1", RuntimeError("database gone")),
+        ):
+            with self.subTest(label):
+                self.store.clear()
+                card = self.chat_card(request=request)
+                self.requests(kinds)
+                self.assertRefused(lambda: gating_api.confirm_action("AI-PA-1"))
+                self.assertEqual((card.status, self.executed), ("Pending", []))
+
+    def test_other_assistants_cards_keep_the_override(self):
+        self.add(FakeAction("AI-PA-1", requested_by=SOMEONE_ELSE))
+        self.assertEqual(gating_api.confirm_action("AI-PA-1")["status"], "Executed")
+
+
 class TestConfirmActionsOwnership(BatchHarness):
     def test_another_users_action_is_skipped_even_for_a_system_manager(self):
         self.add(FakeAction("AI-PA-1"), FakeAction("AI-PA-2", requested_by=SOMEONE_ELSE))

@@ -519,5 +519,57 @@ class TestTimeBoxedExemptions(GateHarness):
                 self.assertEqual((calls["executed"], calls["proposed"]), (0, 1))
 
 
+class TestAlwaysCardClients(GateHarness):
+    """v1.915.0: a client in ALWAYS_CARD_CLIENTS (Claude in Google Chat) gets a card for every
+    write. The two exemptions that run a write at once still do for everyone else."""
+
+    def _as_client(self, client, tool_name, arguments, exempt_rows=()):
+        import types
+
+        gate_frappe = _gate.frappe
+        had_local = hasattr(gate_frappe, "local")
+        saved_local = getattr(gate_frappe, "local", None)
+        gate_frappe.local = types.SimpleNamespace(assistant_client_id=client)
+        try:
+            return self._run(tool_name, arguments, exempt_rows=exempt_rows)
+        finally:
+            if had_local:
+                gate_frappe.local = saved_local
+            else:
+                del gate_frappe.local
+
+    def test_claude_in_chat_is_one_of_them(self):
+        self.assertEqual(_gate.ALWAYS_CARD_CLIENTS, frozenset({"claude-chat"}))
+
+    def test_a_task_moved_to_working_is_a_card_for_claude_in_chat(self):
+        args = {"doctype": "Task", "name": "T-1", "data": {"status": "Working"}}
+        _response, calls = self._as_client("claude-chat", "update_document", args)
+        self.assertEqual((calls["executed"], calls["proposed"]), (0, 1))
+        _response, calls = self._as_client("fac-chat", "update_document", args)
+        self.assertEqual((calls["executed"], calls["proposed"]), (1, 0))
+
+    def test_an_exempt_comment_is_a_card_for_claude_in_chat(self):
+        args = {"doctype": "Comment", "data": {"content": "x"}}
+        _response, calls = self._as_client(
+            "claude-chat", "create_document", args, exempt_rows=("Comment",)
+        )
+        self.assertEqual((calls["executed"], calls["proposed"]), (0, 1))
+        self.assertEqual(calls["logged"], [])
+        _response, calls = self._as_client(None, "create_document", args, exempt_rows=("Comment",))
+        self.assertEqual((calls["executed"], calls["proposed"]), (1, 0))
+
+    def test_an_unreadable_client_is_gated_as_before(self):
+        saved = _gate._client_id
+
+        def broken():
+            raise RuntimeError("no local")
+
+        _gate._client_id = broken
+        try:
+            self.assertFalse(_gate._always_card())
+        finally:
+            _gate._client_id = saved
+
+
 if __name__ == "__main__":
     unittest.main()

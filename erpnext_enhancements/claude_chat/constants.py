@@ -103,10 +103,10 @@ PRICES = {
 	"claude-sonnet-5-5": (2.0, 10.0, 0.10, 2.5),
 }
 
-#: The tools Claude may call in this first version: read-only ones, by name. Each is still offered
-#: only when Frappe Assistant Core gives the person access to it, and runs as that person. No tool
-#: that writes is here, so nothing reaches the AI write gate yet; tests/test_claude_chat.py holds this
-#: list apart from every tool the gate counts as a write. Left out on purpose:
+#: The read-only tools Claude may call, by name. Each is still offered only when Frappe Assistant Core
+#: gives the person access to it, runs as that person, and can be switched off in Claude Chat Settings'
+#: tool table. tests/test_claude_chat.py holds this list apart from every tool the AI write gate counts
+#: as a write. Left out on purpose:
 #: * run_database_query: SQL never consults DocPerm.
 #: * Read-only tools that spend money or queue work, which a chat question should not do unasked:
 #:   generate_report (can queue a Prepared Report), supplier_search and item_naming_suggest (Gemini
@@ -156,6 +156,48 @@ READ_TOOLS = (
 	"water_design_status",
 	"workforce_time_status",
 )
+
+#: The tools that change something. One is offered only while it is ticked in Claude Chat Settings' tool
+#: table, AI write gating is on in ERPNext Enhancements Settings, and the gate is attached to Frappe
+#: Assistant Core's tool class in this process (``agent.writes_ready``). Every call then becomes an AI
+#: Pending Action card the asker confirms in the Desk, a Comment or a ToDo included: the gate's
+#: ``ALWAYS_CARD_CLIENTS`` holds this app's ``CLIENT_ID``, so neither the writes it exempts for the MCP
+#: server nor its per-call shortcuts (a Task status move) run at once from Chat. tests/test_claude_chat.py
+#: holds every name here to one the gate counts as a write, so none of them can run without the gate's say.
+WRITE_TOOLS = (
+	"create_document",
+	"create_followup_task",
+	"update_document",
+)
+
+#: How the job marks the cards it creates (``AI Pending Action.client_id``), so the card's outcome can be
+#: posted back in Chat (``changes.on_action_update``). The card's ``session_id`` is the request's name.
+CLIENT_ID = "claude-chat"
+#: The attribute the AI write gate sets on the ``_safe_execute`` it installs. A copy, because nothing in
+#: this module may name the gate's package (the FAC-optional invariant); tests/test_claude_chat.py holds
+#: the two equal.
+GATE_MARKER = "_ee_ai_gate"
+FAC_BASE_TOOL_MODULE = "frappe_assistant_core.core.base_tool"
+#: A card's statuses that end it, and get a note in Chat.
+DONE_STATUSES = ("Executed", "Failed", "Cancelled", "Expired")
+NOTE_JOB_METHOD = "erpnext_enhancements.claude_chat.changes.post_note"
+
+#: Where an answer went (``Claude Chat Request.visibility``).
+IN_DIRECT_MESSAGE = "Direct message"
+IN_THREAD = "Thread"
+PRIVATELY = "Private"
+
+#: Tools whose results describe ERPNext itself (fields, reports) or a calculation, never a record, so
+#: they put nothing in front of a space that its members could not see. ``room.records_from_call``.
+NO_RECORD_TOOLS = frozenset({"get_doctype_info", "report_list", "report_requirements", "water_calc"})
+#: A space with more people than this, or an answer that drew on more records, is answered privately:
+#: the room rule checks every person against every record, and past these the check costs more than it
+#: is worth.
+MAX_ROOM_MEMBERS = 100
+MAX_ROOM_RECORDS = 60
+#: Seconds the room rule may spend deciding who may read an answer; past them the answer goes privately,
+#: so a slow check can never keep the answer from being posted before the job's timeout.
+ROOM_CHECK_SECONDS = 60
 
 #: Accounts that may never be linked to a Chat identity.
 NEVER_LINKED = frozenset({"", "Guest", "Administrator", GATEWAY_USER, RETIRED_GATEWAY_USER})

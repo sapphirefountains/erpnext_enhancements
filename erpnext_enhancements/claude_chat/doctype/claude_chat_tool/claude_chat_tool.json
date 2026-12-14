@@ -1,0 +1,62 @@
+{
+ "actions": [],
+ "creation": "2026-12-14 12:00:00.000000",
+ "description": "One tool Claude can be given in Google Chat, and whether it is on. Every tool is off until its row is ticked.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "tool",
+  "kind",
+  "enabled",
+  "description"
+ ],
+ "fields": [
+  {
+   "columns": 3,
+   "fieldname": "tool",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Tool",
+   "reqd": 1
+  },
+  {
+   "columns": 2,
+   "description": "Set on save. Not offered: the name is not one Claude can be given in Chat, so the row does nothing.",
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Kind",
+   "options": "\nRead\nChange\nNot offered",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "default": "0",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "On"
+  },
+  {
+   "columns": 4,
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "What it does",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-14 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Claude Chat",
+ "name": "Claude Chat Tool",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

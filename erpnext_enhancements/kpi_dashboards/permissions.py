@@ -49,8 +49,13 @@ the REST list only.
 import frappe
 
 
-def _visible_departments():
-	"""Departments this session may see, or ``None`` for "all of them".
+def _visible_departments(user=None):
+	"""Departments ``user`` may see (the session's when None), or ``None`` for "all of them".
+
+	Frappe passes the user it is asking about to both hooks, and that is not always the
+	session's: Claude in Google Chat's room rule (``claude_chat/room.py``) asks whether
+	someone else in a space may read a snapshot, and before v1.915.0 this read the session's
+	roles there, so it answered for the wrong person.
 
 	``None`` rather than the full list, so the caller can skip emitting a
 	condition entirely for a System Manager instead of writing a WHERE clause
@@ -61,7 +66,7 @@ def _visible_departments():
 	# which reaches for doctypes that may not exist yet.
 	from erpnext_enhancements.api.kpi import DEPARTMENT_ROLES
 
-	roles = set(frappe.get_roles())
+	roles = set(frappe.get_roles(user))
 	if "System Manager" in roles:
 		return None
 	return {
@@ -74,7 +79,7 @@ def _visible_departments():
 def get_permission_query_conditions(user=None):
 	"""SQL for list views, reports and ``/api/resource``: the caller's departments, and
 	for a caller who may not see revenue and margin, only snapshots that hold none."""
-	visible = _visible_departments()
+	visible = _visible_departments(user)
 	if visible is not None and not visible:
 		# Holds a read DocPerm through some other role but owns no department.
 		# An empty IN () is a syntax error in MariaDB, so say it explicitly.
@@ -117,7 +122,7 @@ def _no_restricted_values_condition():
 
 def has_permission(doc, ptype=None, user=None):
 	"""The same rule for a single document read."""
-	visible = _visible_departments()
+	visible = _visible_departments(user)
 	if visible is None:
 		return True
 	return getattr(doc, "department", None) in visible

@@ -43,6 +43,11 @@ nobody read, and some of them could have been planted by a prompt injection in
 the other person's session. So the batch endpoints skip other people's actions,
 and the form still lets a System Manager decide them one by one.
 
+**One kind of card has no override at all** (v1.915.0): a change Claude in Google
+Chat proposed in a shared space. Its link sits in a thread everyone there reads,
+so only the person who asked may confirm, cancel or reveal it, on the form too
+(``_requester_only``). A card from a direct message keeps the rule above.
+
 FAC imports happen inside function bodies so this module imports cleanly on
 FAC-less sites (and under the bench-free test stubs); calling confirm there
 fails with a clear message instead of an ImportError traceback.
@@ -125,15 +130,56 @@ def _require_desk_session():
         )
 
 
+#: Claude in Google Chat's ``client_id`` on the cards it proposes (``claude_chat.constants.CLIENT_ID``;
+#: a copy, because this module must not import the chat app). tests/test_claude_chat.py holds the two
+#: equal.
+CLAUDE_CHAT_CLIENT_ID = "claude-chat"
+
+
 def _check_identity(action):
+    """Who may decide (confirm, cancel, or reveal the hidden values of) one action: the person the AI
+    was acting for, or a System Manager, except for a card Claude proposed in a shared Google Chat
+    space, which only that person may decide (``_requester_only``)."""
     user = frappe.session.user
-    if user != action.requested_by and "System Manager" not in frappe.get_roles():
+    if user == action.requested_by:
+        return
+    if _requester_only(action):
+        frappe.throw(
+            _(
+                "Only {0} may decide this change. They asked for it in a shared Google Chat space, "
+                "where anyone in the thread can open this card."
+            ).format(action.requested_by),
+            frappe.PermissionError,
+        )
+    if "System Manager" not in frappe.get_roles():
         frappe.throw(
             _("Only {0} (who the AI was acting for) or a System Manager may decide this action.").format(
                 action.requested_by
             ),
             frappe.PermissionError,
         )
+
+
+def _requester_only(action):
+    """Whether only the requester may decide this card: one Claude in Google Chat proposed in a shared
+    space (v1.915.0, the operations manager's decision).
+
+    The card's link is posted in a thread everyone in the space reads, and a confirmed action runs with
+    the confirmer's rights. So the System Manager override that ``_check_identity`` keeps for an absent
+    requester would let anyone with that role who sits in the space run a stranger's proposal as a
+    System Manager, one click from the thread. A card from a direct message is seen only by the person
+    who asked, and keeps the usual rule. Fails closed: a Claude Chat card whose request is missing,
+    cannot be read, or names anything but a direct message counts as from a space."""
+    if (action.get("client_id") or "") != CLAUDE_CHAT_CLIENT_ID:
+        return False
+    request = action.get("session_id")
+    if not request:
+        return True
+    try:
+        space_kind = frappe.db.get_value("Claude Chat Request", request, "space_kind")
+    except Exception:
+        return True
+    return space_kind != "Direct message"
 
 
 def _transition(action, **values):

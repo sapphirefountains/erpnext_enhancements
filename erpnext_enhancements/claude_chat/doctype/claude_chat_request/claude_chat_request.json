@@ -9,6 +9,7 @@
   "status",
   "asker",
   "space_kind",
+  "visibility",
   "column_break_where",
   "started_at",
   "finished_at",
@@ -18,6 +19,8 @@
   "question_truncated",
   "answer",
   "error",
+  "room_reason",
+  "proposed_changes",
   "usage_section",
   "model",
   "tool_calls",
@@ -215,12 +218,34 @@
    "fieldtype": "Data",
    "label": "Reply Message",
    "read_only": 1
+  },
+  {
+   "description": "Where the answer went. Private: in a space, to the asker alone, because not everyone there could read what it drew on.",
+   "fieldname": "visibility",
+   "fieldtype": "Select",
+   "label": "Answered",
+   "options": "\nDirect message\nThread\nPrivate",
+   "read_only": 1
+  },
+  {
+   "description": "The room rule's reason for answering privately in a space.",
+   "fieldname": "room_reason",
+   "fieldtype": "Small Text",
+   "label": "Why Private",
+   "read_only": 1
+  },
+  {
+   "description": "The AI Pending Action cards this question created, one per line.",
+   "fieldname": "proposed_changes",
+   "fieldtype": "Small Text",
+   "label": "Proposed Changes",
+   "read_only": 1
   }
  ],
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-09 18:00:00.000000",
+ "modified": "2026-12-14 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Claude Chat",
  "name": "Claude Chat Request",

@@ -1,7 +1,7 @@
 # 0020. Claude answers in Google Chat from inside this app, as the person who asked
 
 - **Status:** Accepted
-- **Date:** 2026-12-09 (v1.898.0, PR 1 of 3)
+- **Date:** 2026-12-09 (v1.898.0, PR 1 of 3); PR 2 recorded 2026-12-14 (v1.915.0)
 - **Narrows:** [0011](0011-retire-google-chat-and-coworker-chat.md). 0011 stays in force: the
   Google Chat mirror and the coworker chat product are gone and are not coming back. This record
   adds something 0011 did not consider, a Chat **app** that answers questions, and explains why it
@@ -68,7 +68,8 @@ the email in an event. The page links only when Chat shared the person's email a
 account's own; there is no match by display name, which anyone can set. A person whose events carry
 no email cannot be served at all: the allowed domain is required while the feature is on, and an event
 naming no email is refused before the link is read, so a link a System Manager makes in the Desk does
-not help them. The module README's setup checks on TEST that events carry it. The account must have Frappe Assistant Core's **Enable Assistant Access**
+not help them. The module README's setup checks that events carry it, on production with the app
+visible to one person (PR 1 said TEST, where the check cannot run: see PR 2 below). The account must have Frappe Assistant Core's **Enable Assistant Access**
 switch on, the same per-user switch FAC's own endpoint checks. The account's owner is emailed
 whenever a link is made. Every event and the job check the link again, so a disabled account, a
 Website User, or Assistant Access switched off stops working at once. The background job switches to
@@ -121,6 +122,83 @@ the app normally and the feature reports itself not ready.
   hold each question and answer; only System Managers can read them, and they cannot be shared,
   emailed, exported or printed.
 
+## PR 2 (v1.915.0): spaces, the room rule, changes as cards
+
+Built 2026-12-14 after the operations manager picked it, alongside the setup of PR 1. Decision 5's
+three parts, the manager's rules for it, and how each was made to fail toward safety:
+
+**Everything is off until a System Manager ticks it.** Claude Chat Settings has a tool table and a
+space table. A tool or space with no ticked row is off; the Load buttons add rows unticked; no row can
+add a tool that is on neither of the code's lists. In a space that is not ticked the app posts nothing
+at all, whatever the event: adding the app to a space does not switch it on there. A conversation Chat
+calls a direct message counts as one only when it is the asker and the app alone (Chat's
+`singleUserBotDm`, or the member list when that mark is missing); with anyone else in it, it is a space.
+
+**The room rule fails toward privacy.** In a space, the job collects the records each tool result put
+in front of Claude: the record a `get_document` or `fetch` names and every record in its result, each
+search hit (a hit it cannot name makes the answer private), the whole doctype for a `list_documents`
+(a list also says how many there are; one that suggests records of another doctype is private). An
+app tool whose board or summary reads records the rule cannot list makes the answer private, and so do
+a failed call, whose error may quote anything, and an earlier private answer in the same conversation.
+The members come from the Chat API's own list, read as the app; a Google Group, anyone not linked, a
+disabled account, a list that does not include the asker, a list that cannot be read, or a space that
+Google does not say is PRIVATE makes the answer private. For each person and record the check is
+`frappe.permissions.has_permission` as that person, run signed in as that person because a hook may
+read the session rather than the user it is handed, plus field levels: Frappe Assistant Core from 3.4.0
+hands Claude only the fields the asker may read, so the asker's levels are the bar; with an older FAC
+every level the doctype uses is. A named record must also read for the person as it read for Claude:
+a fresh copy through the controller's `apply_fieldlevel_read_permissions`, signed in as the person,
+must hold everything the asker's copy held, so a controller that hides more than the field levels do
+(KPI Snapshot drops its revenue rows) is covered too. A whole doctype needs unrestricted read, with each list-condition hook
+(the doctype's own and `"*"`, as ERPNext registers) called for that person as Frappe calls it, and no
+Permission Query server script. The check has a 60-second budget and a 60-record cap. A private answer
+is a Chat private message to the asker in the space, and the thread gets a note with no data in it.
+While Claude works, a space sees only a count of steps. An answer never mentions anyone.
+
+**No link button and no account refusal in a space.** A button there could be pressed by someone
+else, and a refusal would tell the room about one person's account. People link in a direct message;
+a refusal raised while answering goes to the asker privately.
+
+**Every change is a card in the asker's name, and changes fail closed.** `create_document`,
+`update_document` and `create_followup_task` are offered only while one is ticked, AI write gating is
+on, and the gate is attached to Frappe Assistant Core's tool class in the job's process (its marker on
+`BaseTool._safe_execute`); the last two are checked again at each call. The job runs as the asker, so
+the card's `requested_by` is them. The gate makes no exception for this client: its
+`ALWAYS_CARD_CLIENTS` names `claude-chat`, and a call from it skips the per-call rule (a Task moved to
+Working runs at once for other assistants) and the settings exemption list (a Comment or ToDo). That
+rule lives in the gate, not here, because only the gate can make it; it can only add cards. The build
+fails if a change tool is not one the gate counts as a write, or if `claude-chat` leaves that set. An
+`on_update` hook on AI Pending Action posts each card's outcome back in Chat, with the summary only
+where the answer was not public. The hook only queues, after the commit, and never raises: a note must
+never stop or slow a decision.
+
+**Only the asker decides a card from a space** (the operations manager's decision, 2026-12-14). The
+Desk lets a System Manager decide anybody's card, for when its requester is away. A card from a space
+is linked in a thread everyone there reads, and a confirmed action runs with the confirmer's rights,
+so that override would let anyone with the role in the space run someone else's proposal with System
+Manager rights. The confirm, cancel and reveal endpoints refuse everyone but the requester for a
+`claude-chat` card unless its request was a direct message, and any doubt counts as a space. The
+rule is enforced on the server; the buttons are not the guard.
+
+**Setup step 5 moved off TEST.** TEST's outbound lockdown blocks the fetch of Google's signing
+certificates and the Anthropic API, so every event there is refused before its email is read. The
+email check now runs on production with the Chat app visible to one person.
+
+**An independent review before it was offered for merge** found the rule calling `frappe.has_permission`
+with `print_logs`, which frappe 16.63.2's top-level function does not take: every check raised, and the
+fail-closed catch made every answer in a populated space private, silently. It also found the search
+shapes, list suggestions, failed calls, wildcard hooks, discoverable spaces and unmarked direct
+messages above. All were fixed in the same PR, with tests on stubs that carry 16.63.2's real signatures.
+A second review, of the fixed branch, found the checks still ran signed in as Administrator. Frappe
+passes each permission hook the user it asks about, but this app's KPI Snapshot hook read the
+session's roles instead, so a Finance snapshot would have passed for anyone in a space. The check now
+signs in as each person, and the KPI hook reads the user it is given. That review also found a
+`search` result of an unexpected shape passing unchecked, and a space that says nothing about its
+access counting as private; both now answer privately. A third pass found KPI Snapshot's revenue rows
+still reaching a thread: its controller, not its permission hook or the field levels, hides them from
+a reader without Accounts Manager, so a Sales member passed every check. The rule now compares the
+record as each person reads it with the record as the asker read it.
+
 ## Residual risks
 
 Accepted in review, written down so they are not rediscovered as surprises:
@@ -130,7 +208,15 @@ Accepted in review, written down so they are not rediscovered as surprises:
   a token in transit, inside its lifetime, could pair it with a body of their own. TLS is what stands
   in the way, and the token's short lifetime bounds the window. Nothing in PR 1 writes, so the most
   such a body could do is ask a question as a linked person and have the answer posted to that
-  person's own direct message.
+  person's own direct message. From PR 2 such a body could also ask in a ticked space, where the room rule
+  still decides who sees the answer, and propose a change, which still waits for that person's own
+  confirmation in the Desk.
+- **The room rule is checked once, when the answer is posted.** Someone who joins the space later can
+  read the thread's history, and a person whose access is narrowed later keeps what they already saw.
+  Chat's own history setting for the space bounds the first.
+- **The rule trusts the Chat API's member list.** A list that leaves someone out without leaving out
+  the asker would pass. The list is read as the app, and a space that hides members from apps answers
+  privately.
 - **The email claim decides who is in the domain.** With an allowed domain set, an event without an
   email is refused rather than trusted, and the page links only an account whose email matches the
   one Chat shared.

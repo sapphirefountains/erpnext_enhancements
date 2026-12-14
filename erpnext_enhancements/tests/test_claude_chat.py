@@ -1,4 +1,4 @@
-"""Claude in Google Chat, first version (claude_chat, v1.898.0), bench-free.
+"""Claude in Google Chat (claude_chat, v1.898.0; spaces and changes v1.915.0), bench-free.
 
 The module's code is EXECUTED against a small ``frappe`` stub installed in ``setUpModule`` and removed in
 ``tearDownModule`` (own CI step, so it cannot cross-talk with another suite's stub). ``anthropic``,
@@ -15,22 +15,31 @@ Run: python -m unittest erpnext_enhancements.tests.test_claude_chat -v
   POST to the exact event path, no ``cmd``, module on, token verified, account present and enabled;
   it restores ``form_dict`` (frappe's ``set_user`` empties it) and marks the request; anything else
   is untouched, and refusals are logged at most once per window.
-* :class:`TestEvents` — both event shapes read the same way; replies go back in the event's shape; a
-  space gets the "direct messages only" note; with a domain set, no email means no; an unlinked
-  person gets the link button, a person with Assistant Access off a plain refusal; one question in
-  flight per person and an hourly cap; a retried delivery is answered once.
+* :class:`TestEvents` — both event shapes read the same way; replies go back in the event's shape; with
+  a domain set, no email means no; an unlinked person gets the link button, a person with Assistant
+  Access off a plain refusal; one question in flight per person and an hourly cap; a retried delivery
+  is answered once. In a space: an @mention is queued like a direct message, and nobody gets a link
+  token or a refusal that names their account, only "message me directly".
+* :class:`TestRoom` — the room rule: which records each tool call drew on (an app tool it cannot list
+  makes the answer private), who is in the space (a group, an unlinked person, a list without the
+  asker: private), and whether each person may read each record (Frappe's permission, the asker's field
+  levels as the bar, unrestricted read for a whole doctype).
+* :class:`TestChanges` — a card's outcome note: only for this app's cards when their status ends,
+  queued after the commit, never raising; the summary only where the answer was not public.
 * :class:`TestFormatting` — Chat markup, splitting under the limit, and checklist labels built from
   doctype and record names only.
 * :class:`TestLinkRules` and :class:`TestLinkCheck` — who may be linked to whom (email only, never by
   display name; Assistant Access required), what every event checks again, and a dead link going back
   to Pending so its person can link again.
 * :class:`TestAgent` — the tool loop (thinking blocks passed back unchanged, prompt caching, tools
-  sorted and limited to the read-only list the person may use), the time budget, the answer recorded
-  before it is posted, error sentences, cost.
+  sorted and limited to the list the person may use, minus the settings table's), the time budget, the
+  answer recorded before it is posted, error sentences, cost. Changes are offered only while Allow
+  changes, AI write gating and the attached gate all hold; cards are traced to the request and linked
+  under the answer; a space's answer goes privately when the room rule says so.
 * :class:`TestSweep` — what the restart sweep does with each kind of stuck request; a request whose job
   RQ still holds is left alone; an interrupt loses to a job that moved the request on; the purge.
 * :class:`TestWiring` — hooks, the read-only tool list against the AI gate's write lists and without
-  the tools that spend money, lazy imports of optional packages, DocType defaults and permissions, the
+  the tools that spend money, every change tool one the gate counts as a write, lazy imports of optional packages, DocType defaults and permissions, the
   patches and the re-runnable gateway, the gateway's address (never ``.invalid``, which frappe 16.63
   refuses outside its own tests) and its move from v1.898.0's, the owner's email.
 """
@@ -63,8 +72,12 @@ MODULES = (
 	"sweep",
 	"chat_api",
 	"gateway",
+	"room",
+	"changes",
 	"doctype.claude_chat_link.claude_chat_link",
 	"doctype.claude_chat_settings.claude_chat_settings",
+	"doctype.claude_chat_tool.claude_chat_tool",
+	"doctype.claude_chat_space.claude_chat_space",
 )
 STUBBED = (
 	"frappe",
@@ -80,6 +93,9 @@ STUBBED = (
 	"frappe_assistant_core",
 	"frappe_assistant_core.core",
 	"frappe_assistant_core.core.tool_registry",
+	"frappe_assistant_core.core.base_tool",
+	# Imported for real by agent.writes_ready, so bound to the stub here; dropped again afterwards.
+	"erpnext_enhancements.feature_flags",
 )
 _SAVED = {}
 NOW = datetime.datetime(2026, 12, 9, 12, 0, 0)
@@ -153,6 +169,7 @@ def _install_stubs():
 	frappe.user_fields = {"assistant_enabled"}  # Custom Fields on User (FAC installed)
 	frappe.get_meta = lambda doctype: types.SimpleNamespace(has_field=lambda f: f in frappe.user_fields)
 	frappe.sendmail = lambda **kw: frappe.sent.append(kw)
+	frappe.single_values = {}  # ERPNext Enhancements Settings, for feature_flags
 
 	def _matches(row, filters):
 		for key, want in filters.items():
@@ -223,6 +240,9 @@ def _install_stubs():
 
 		def set_value(self, *args, **kwargs):
 			self.sets.append(args)
+
+		def get_single_value(self, doctype, field):
+			return frappe.single_values.get(field)
 
 		def sql(self, query, values=(), as_dict=False):
 			# Only events.lock_asker's locking read goes through here.
@@ -360,6 +380,13 @@ def _install_stubs():
 
 	registry_module.get_tool_registry = lambda: Registry()
 	registry_module.Registry = Registry
+	base_tool_module = types.ModuleType("frappe_assistant_core.core.base_tool")
+
+	class BaseTool:
+		def _safe_execute(self, arguments):
+			return {}
+
+	base_tool_module.BaseTool = BaseTool
 
 	for name, module in (
 		("frappe", frappe),
@@ -375,6 +402,7 @@ def _install_stubs():
 		("frappe_assistant_core", fac),
 		("frappe_assistant_core.core", fac_core),
 		("frappe_assistant_core.core.tool_registry", registry_module),
+		("frappe_assistant_core.core.base_tool", base_tool_module),
 	):
 		sys.modules[name] = module
 	return frappe, anthropic, registry_module
@@ -386,6 +414,14 @@ def setUpModule():
 	m = types.SimpleNamespace(
 		**{name.split(".")[-1]: importlib.import_module(f"{PKG}.{name}") for name in MODULES}
 	)
+	baseline_tables()
+
+
+def baseline_tables():
+	"""What most tests assume a System Manager has ticked: every read tool, and the one test space. Every
+	tool and every space is off until ticked, so without these rows Claude would have nothing."""
+	frappe_stub.settings["tools"] = [_Dict(tool=t, enabled=1) for t in m.constants.READ_TOOLS]
+	frappe_stub.settings["spaces"] = [_Dict(space="spaces/AAA", enabled=1)]
 
 
 def tearDownModule():
@@ -712,6 +748,8 @@ def _addon(
 		"thread": {"name": "spaces/AAA/threads/T1"},
 	}
 	inner = {"space": {"name": "spaces/AAA", "spaceType": space_type}}
+	if space_type == "DIRECT_MESSAGE":
+		inner["space"]["singleUserBotDm"] = True  # how Chat marks a direct message with the app
 	if kind == "messagePayload":
 		inner["message"] = message
 	return {
@@ -731,7 +769,7 @@ def _classic(type_="MESSAGE", text="what's on today?", space_type="DM"):
 			"email": "Pat@Example.com",
 			"type": "HUMAN",
 		},
-		"space": {"name": "spaces/AAA", "type": space_type},
+		"space": {"name": "spaces/AAA", "type": space_type, "singleUserBotDm": space_type == "DM"},
 		"message": {
 			"name": "spaces/AAA/messages/M1",
 			"text": text,
@@ -810,9 +848,35 @@ class TestEvents(unittest.TestCase):
 		finally:
 			m.link.check, m.link.issue_token = original
 
-	def test_spaces_get_the_direct_messages_only_note(self):
-		reply = self._handle(_addon(space_type="SPACE"), linked="pat@example.com")
-		self.assertIn("direct messages only", reply["text"])
+	def test_being_added_to_a_space_explains_the_room_rule(self):
+		reply = self._handle(_addon("addedToSpacePayload", space_type="SPACE"), linked="pat@example.com")
+		self.assertIn("privately", reply["text"])
+		self.assertIn("message me directly", reply["text"])
+		self.assertEqual(self.tokens, [])
+
+	def test_in_a_space_nobody_gets_a_link_token_or_a_refusal_that_names_their_account(self):
+		"""A link button in a space could be pressed by someone else, and a refusal would tell the room
+		about one person's account."""
+		for linked, refusal in ((None, None), (None, "Assistant Access is turned off for your ERPNext account.")):
+			with self.subTest(refusal=refusal):
+				reply = self._handle(_addon(space_type="SPACE"), linked=linked, refusal=refusal)
+				self.assertEqual(reply, {"text": m.events.SPACE_NOT_READY})
+		self.assertEqual(self.tokens, [])
+		self.assertEqual(frappe_stub.inserted, [])
+		reply = self._handle(_addon(text="unlink", space_type="SPACE"), linked="pat@example.com")
+		self.assertIn("Message me directly", reply["text"])
+		self.assertEqual(frappe_stub.db.sets, [])
+
+	def test_a_bare_mention_in_a_space_gets_the_help(self):
+		reply = self._handle(_addon(text="", space_type="SPACE"), linked="pat@example.com")
+		self.assertEqual(reply, {"text": m.events.SPACE_HELP})
+
+	def test_a_mention_in_a_space_is_queued_like_a_direct_message(self):
+		self.assertIsNone(self._queue(_addon(space_type="SPACE")))
+		self.assertEqual(len(frappe_stub.inserted), 1)
+		row = frappe_stub.inserted[0]
+		self.assertEqual((row["space_kind"], row["thread_name"]), ("Space", "spaces/AAA/threads/T1"))
+		self.assertEqual(frappe_stub.enqueued[0][0], "erpnext_enhancements.claude_chat.agent.run")
 
 	def test_an_unlinked_person_gets_the_link_button(self):
 		reply = self._handle(_addon(), linked=None)
@@ -1158,6 +1222,16 @@ class TestAgent(unittest.TestCase):
 			question_truncated=0,
 		)
 
+	def test_with_no_tool_ticked_claude_is_not_asked(self):
+		frappe_stub.settings["tools"] = []
+		try:
+			with self.assertRaises(m.agent.NotReady) as raised:
+				m.agent.converse(self.doc, self.reply)
+		finally:
+			baseline_tables()
+		self.assertIn("no ERPNext tools", str(raised.exception))
+		self.assertEqual(anthropic_stub.calls, [])
+
 	def test_the_tool_loop(self):
 		thinking = _block(type="thinking", thinking="", signature="sig")
 		anthropic_stub.script[:] = [
@@ -1270,27 +1344,62 @@ class TestAgent(unittest.TestCase):
 			def __init__(self, doc):
 				pass
 
-			def final(self, text, steps):
-				order.append(("posted", text))
+			def final(self, text, steps, visibility=None):
+				order.append(("posted", text, visibility))
 				return self.ok
 
 		saved = {
 			k: getattr(m.agent, k) for k in ("_claim", "_linked_asker", "converse", "_finish", "LiveReply")
 		}
-		m.agent._claim = lambda request: _Dict(name=request)
+		m.agent._claim = lambda request: _Dict(name=request, space_kind="Direct message")
 		m.agent._linked_asker = lambda doc: "pat@example.com"
-		m.agent.converse = lambda doc, reply: ("PRJ-1 is Open.", None, [])
-		m.agent._finish = lambda doc, status, **kw: order.append(("recorded", status))
+		m.agent.converse = lambda doc, reply, trail: ("PRJ-1 is Open.", None, [])
+		m.agent._finish = lambda doc, status, **kw: order.append(("recorded", status, kw.get("visibility")))
 		m.agent.LiveReply = Reply
 		frappe_stub.db.sets.clear()
 		try:
 			Reply.ok = True
 			m.agent.run("R1")
-			self.assertEqual(order, [("recorded", "Answered"), ("posted", "PRJ-1 is Open.")])
+			self.assertEqual(
+				order,
+				[
+					("recorded", "Answered", "Direct message"),
+					("posted", "PRJ-1 is Open.", "Direct message"),
+				],
+			)
 			self.assertEqual(frappe_stub.db.sets, [])
 			Reply.ok = False  # Chat could not be reached: the record says so
 			m.agent.run("R2")
 			self.assertEqual(frappe_stub.db.sets[-1][:3], ("Claude Chat Request", "R2", "error"))
+		finally:
+			for k, v in saved.items():
+				setattr(m.agent, k, v)
+			frappe_stub.session.user = "pat@example.com"
+
+	def test_a_refusal_about_the_askers_account_goes_privately_in_a_space(self):
+		posted = []
+
+		class Reply:
+			def __init__(self, doc):
+				pass
+
+			def final(self, text, steps, visibility=None):
+				posted.append((text, visibility))
+				return True
+
+		saved = {k: getattr(m.agent, k) for k in ("_claim", "_linked_asker", "_finish", "LiveReply")}
+		m.agent._finish = lambda doc, status, **kw: None
+		m.agent.LiveReply = Reply
+
+		def refuse(doc):
+			raise m.agent.NotReady("Assistant Access is turned off for your ERPNext account.")
+
+		m.agent._linked_asker = refuse
+		try:
+			for kind, where in (("Space", m.constants.PRIVATELY), ("Direct message", m.constants.IN_DIRECT_MESSAGE)):
+				m.agent._claim = lambda request, kind=kind: _Dict(name=request, space_kind=kind, space="spaces/AAA")
+				m.agent.run("R1")
+				self.assertEqual(posted[-1], ("Assistant Access is turned off for your ERPNext account.", where))
 		finally:
 			for k, v in saved.items():
 				setattr(m.agent, k, v)
@@ -1431,6 +1540,1028 @@ class TestSweep(unittest.TestCase):
 		self.assertEqual(filters["creation"], ["<", NOW - datetime.timedelta(days=90)])
 
 
+class TestRoom(unittest.TestCase):
+	"""The room rule (claude_chat/room.py): an answer goes in a space's thread only if everyone there may
+	read what it came from, and anything the rule cannot check answers privately."""
+
+	def records(self, name, arguments=None, result=None):
+		return m.room.records_from_call(name, arguments or {}, result)
+
+	def test_a_named_record_and_the_records_in_its_result_but_not_its_child_rows(self):
+		result = json.dumps(
+			{
+				"doctype": "Project",
+				"name": "PRJ-1",
+				"customer": "Acme",
+				"users": [{"doctype": "Project User", "name": "row1", "parent": "PRJ-1", "user": "a@x.com"}],
+			}
+		)
+		records, unknown = self.records("get_document", {"doctype": "Project", "name": "PRJ-1"}, result)
+		self.assertEqual((records, unknown), ({("Project", "PRJ-1")}, None))
+
+	def test_search_and_fetch_name_records_by_their_ids(self):
+		self.assertEqual(
+			self.records("fetch", {"id": "Customer/Acme Ltd"})[0], {("Customer", "Acme Ltd")}
+		)
+		result = {"results": [{"id": "Project/PRJ-1", "title": "x"}, {"id": "Task/TASK-9", "title": "y"}]}
+		self.assertEqual(self.records("search", {"query": "x"}, result)[0], {("Project", "PRJ-1"), ("Task", "TASK-9")})
+		hits = {"results": [{"doctype": "Item", "name": "PUMP-1"}, {"name": "PUMP-2"}]}
+		self.assertEqual(
+			self.records("search_documents", {"doctype": "Item", "query": "pump"}, hits)[0],
+			{("Item", "PUMP-1"), ("Item", "PUMP-2")},
+		)
+
+	def test_a_list_counts_as_the_whole_doctype(self):
+		rows = [{"name": "PRJ-1"}, {"name": "PRJ-2"}]
+		self.assertEqual(self.records("list_documents", {"doctype": "Project"}, rows), ({("Project", None)}, None))
+		self.assertIsNotNone(self.records("list_documents", {}, rows)[1])
+
+	def test_tools_that_read_no_record_and_tools_it_cannot_list(self):
+		self.assertEqual(self.records("get_doctype_info", {"doctype": "Project"}, {"name": "x"}), (set(), None))
+		self.assertEqual(self.records("water_calc", {}, {"name": "x"}), (set(), None))
+		for name in ("maintenance_day_board", "project_status_overview", "check_ai_pending_action"):
+			with self.subTest(name=name):
+				_records, unknown = self.records(name, {}, {"doctype": "Project", "name": "PRJ-1"})
+				self.assertIn(name, unknown)
+
+	def test_a_change_names_its_target_and_a_card_adds_no_record(self):
+		envelope = json.dumps({"status": "awaiting_user_confirmation", "action_id": "AI-PA-1", "summary": "s"})
+		self.assertEqual(
+			self.records("update_document", {"doctype": "Project", "name": "PRJ-1", "data": {}}, envelope),
+			({("Project", "PRJ-1")}, None),
+		)
+		self.assertEqual(
+			self.records(
+				"create_followup_task", {"reference_doctype": "Project", "reference_name": "PRJ-1"}, envelope
+			),
+			({("Project", "PRJ-1")}, None),
+		)
+		self.assertEqual(self.records("create_document", {"doctype": "Task", "data": {}}, envelope), (set(), None))
+		# A comment or a to-do names the record it is about inside the values it sends.
+		about = {"reference_doctype": "Project", "reference_name": "PRJ-1", "content": "x"}
+		for args in (
+			{"doctype": "Comment", "data": about},
+			{"doctype": "Comment", "data": json.dumps(about)},
+			{"doctype": "ToDo", "records": [{"description": "y"}, about]},
+			{"documents": [{"doctype": "Comment", "data": about}]},
+		):
+			with self.subTest(args=args):
+				self.assertEqual(self.records("create_document", args, envelope), ({("Project", "PRJ-1")}, None))
+
+	def test_a_result_it_cannot_parse_is_private(self):
+		self.assertIn("cannot read", self.records("get_document", {"doctype": "Project", "name": "P"}, "PRJ-1: Open")[1])
+		# A call that failed returned only its error, which may quote anything: private, and its named
+		# record still counts.
+		records, unknown = self.records("get_document", {"doctype": "Project", "name": "P"}, None)
+		self.assertEqual(records, {("Project", "P")})
+		self.assertIn("failed", unknown)
+		failed = {"success": False, "error": "Customer Acme Ltd is not linked to PRJ-9"}
+		self.assertIn("error", self.records("get_document", {"doctype": "Project", "name": "P"}, failed)[1])
+
+	def test_every_search_mode_names_its_hits_or_answers_privately(self):
+		link = {"search_mode": "link_value", "doctype": "Customer", "results": [{"value": "C-1", "description": "Acme, Utah"}]}
+		self.assertEqual(self.records("search_documents", {"doctype": "Customer", "purpose": "link_value"}, link), ({("Customer", "C-1")}, None))
+		link["results"].append({"description": "a row with no value"})
+		self.assertIn("cannot name", self.records("search_documents", {"purpose": "link_value"}, link)[1])
+		rows = {"search_mode": "doctype", "doctype": "Item", "results": [{"name": "PUMP-1", "item_name": "Pump"}]}
+		self.assertEqual(self.records("search_documents", {"doctype": "Item"}, rows), ({("Item", "PUMP-1")}, None))
+		self.assertIn("cannot read", self.records("search_documents", {}, [{"name": "PUMP-1"}])[1])
+		self.assertIn("cannot name", self.records("search", {}, {"results": [{"title": "no id"}]})[1])
+		# A search result in a shape the rule does not know names no records, so it cannot pass unchecked.
+		for shape in ([{"id": "Project/PRJ-1"}], {"hits": [{"id": "Project/PRJ-1"}]}, {"results": "PRJ-1"}):
+			with self.subTest(shape=shape):
+				self.assertIn("cannot read", self.records("search", {"query": "x"}, shape)[1])
+		self.assertEqual(self.records("search", {"query": "x"}, {"results": []}), (set(), None))
+
+	def test_a_list_that_suggests_other_records_is_private(self):
+		unresolved = {"data": [], "unresolved_filters": {"customer": {"target_doctype": "Customer", "suggestions": ["Acme Ltd"]}}}
+		self.assertIn("suggests", self.records("list_documents", {"doctype": "Project"}, unresolved)[1])
+
+	def test_too_many_records_is_private(self):
+		rows = {"results": [{"id": f"Task/T-{i}"} for i in range(m.constants.MAX_ROOM_RECORDS + 1)]}
+		self.assertIn("more than", self.records("search", {}, rows)[1])
+
+	def test_members(self):
+		pat = {"member": {"name": "users/42", "type": "HUMAN"}}
+		sam = {"member": {"name": "users/7", "type": "HUMAN"}}
+		bot = {"member": {"name": "users/app", "type": "BOT"}}
+		classify = m.room.classify_members
+		self.assertEqual(classify([pat, sam, bot, sam], "users/42"), (["users/7"], None))
+		self.assertEqual(classify([pat], "users/42"), ([], None))
+		for memberships, words in (
+			([], "empty"),
+			([pat, {"groupMember": {"name": "groups/all"}}], "Google Group"),
+			([pat, {"member": {"name": "users/9"}}], "cannot read"),
+			([sam], "does not include the person who asked"),
+			([pat] + [{"member": {"name": f"users/{i}", "type": "HUMAN"}} for i in range(200, 300)], "more than"),
+		):
+			with self.subTest(words=words):
+				people, problem = classify(memberships, "users/42")
+				self.assertEqual(people, [])
+				self.assertIn(words, problem)
+
+	def test_decide(self):
+		records = {("Project", "PRJ-1"), ("Task", None)}
+		allowed = {("sam@example.com", "Project", "PRJ-1"), ("sam@example.com", "Task", None)}
+		can_read = lambda user, doctype, name: (user, doctype, name) in allowed  # noqa: E731
+		self.assertEqual(
+			m.room.decide(records, [], None, ["sam@example.com"], can_read), (m.constants.IN_THREAD, "")
+		)
+		where, why = m.room.decide(records, [], None, ["sam@example.com", "lee@example.com"], can_read)
+		self.assertEqual(where, m.constants.PRIVATELY)
+		self.assertIn("Project PRJ-1", why)
+		self.assertEqual(m.room.decide(records, ["x"], None, [], can_read), (m.constants.PRIVATELY, "x"))
+		self.assertEqual(m.room.decide(set(), [], "y", [], can_read), (m.constants.PRIVATELY, "y"))
+		# No records at all (general knowledge, a calculation): fine for the thread.
+		self.assertEqual(m.room.decide(set(), [], None, ["lee@example.com"], can_read)[0], m.constants.IN_THREAD)
+
+	def _space_doc(self):
+		return _Dict(name="R1", asker="pat@example.com", chat_user="users/42", space="spaces/AAA")
+
+	def test_check_answers_privately_when_anything_fails(self):
+		original = m.chat_api.list_members
+		try:
+			m.chat_api.list_members = lambda space: (_ for _ in ()).throw(ConnectionError("down"))
+			where, why = m.room.check(self._space_doc(), {("Project", "PRJ-1")}, [])
+			self.assertEqual(where, m.constants.PRIVATELY)
+			self.assertIn("could not be checked", why)
+		finally:
+			m.chat_api.list_members = original
+
+	def test_everyone_in_the_space_must_be_linked_and_enabled(self):
+		people = [
+			{"member": {"name": "users/42", "type": "HUMAN"}},
+			{"member": {"name": "users/7", "type": "HUMAN"}},
+			{"member": {"name": "users/8", "type": "HUMAN"}},
+		]
+		links = [_Dict(chat_user="users/7", user="sam@example.com"), _Dict(chat_user="users/8", user="lee@example.com")]
+		enabled = [_Dict(name="sam@example.com"), _Dict(name="lee@example.com")]
+		calls = []
+
+		def get_all(doctype, **kw):
+			calls.append(doctype)
+			return {"Claude Chat Link": links, "User": enabled}[doctype]
+
+		space = {"name": "spaces/AAA", "accessSettings": {"accessState": "PRIVATE"}}
+		saved = m.chat_api.list_members, m.chat_api.get_space, frappe_stub.get_all
+		m.chat_api.list_members = lambda space: people
+		m.chat_api.get_space = lambda name: space
+		frappe_stub.get_all = get_all
+		try:
+			self.assertEqual(
+				m.room.space_members(self._space_doc()), (["lee@example.com", "sam@example.com"], None)
+			)
+			space["accessSettings"]["accessState"] = "DISCOVERABLE"
+			self.assertIn("outside the space", m.room.space_members(self._space_doc())[1])
+			space["accessSettings"]["accessState"] = "PRIVATE"
+			del enabled[1]
+			self.assertIn("disabled", m.room.space_members(self._space_doc())[1])
+			del links[1]
+			self.assertIn("1 people", m.room.space_members(self._space_doc())[1])
+		finally:
+			m.chat_api.list_members, m.chat_api.get_space, frappe_stub.get_all = saved
+		# A group chat has no access settings, and only its members read it.
+		self.assertIsNone(m.room.space_problem({"name": "spaces/AAA", "spaceType": "GROUP_CHAT"}))
+		# A space must say PRIVATE: one that says nothing is answered privately.
+		for space in ({"name": "spaces/AAA", "spaceType": "SPACE"}, {"name": "spaces/AAA"}):
+			with self.subTest(space=space):
+				self.assertIn("did not say", m.room.space_problem(space))
+		self.assertIn("could not be read", m.room.space_problem({}))
+
+	def test_each_person_is_checked_signed_in_as_themselves(self):
+		"""A permission hook that reads the session instead of the user it is handed, as the KPI Snapshot
+		hook did, must see the person being checked, never the job's Administrator, who reads everything.
+		And the job is signed back in as Administrator afterwards."""
+		seen = []
+		allowed = {("sam@example.com", "KPI-Sales")}
+		meta = types.SimpleNamespace(name="KPI Snapshot", fields=[], get_permlevel_access=lambda ptype, user=None: [0])
+		permissions = types.ModuleType("frappe.permissions")
+
+		def has_permission(doctype, ptype="read", doc=None, user=None, *, print_logs=True, **kw):
+			session = frappe_stub.session.user
+			seen.append(session)
+			return session == "Administrator" or (session, doc.name) in allowed
+
+		permissions.has_permission = has_permission
+		saved = {k: getattr(frappe_stub, k, None) for k in ("get_meta", "is_table", "get_lazy_doc", "get_doc")}
+		saved_members, saved_user = m.room.space_members, frappe_stub.session.user
+		frappe_stub.get_meta = lambda doctype: meta
+		frappe_stub.is_table = lambda doctype: False
+		frappe_stub.get_lazy_doc = lambda doctype, name: _Dict(doctype=doctype, name=name)
+		frappe_stub.get_doc = lambda doctype, name: _Record(doctype, name, department="Sales")
+		sys.modules["frappe.permissions"] = permissions
+		m.room.space_members = lambda doc: (["sam@example.com", "lee@example.com"], None)
+		frappe_stub.session.user = "Administrator"
+		try:
+			where, why = m.room.check(self._space_doc(), {("KPI Snapshot", "KPI-Finance")}, [])
+			self.assertEqual(where, m.constants.PRIVATELY)
+			self.assertIn("KPI-Finance", why)
+			self.assertEqual(seen, ["sam@example.com"])
+			self.assertEqual(frappe_stub.session.user, "Administrator")
+			seen.clear()
+			where, _why = m.room.check(self._space_doc(), {("KPI Snapshot", "KPI-Sales")}, [])
+			self.assertEqual((where, seen), (m.constants.PRIVATELY, ["sam@example.com", "lee@example.com"]))
+			m.room.space_members = lambda doc: (["sam@example.com"], None)
+			self.assertEqual(m.room.check(self._space_doc(), {("KPI Snapshot", "KPI-Sales")}, []), (m.constants.IN_THREAD, ""))
+			self.assertEqual(frappe_stub.session.user, "Administrator")
+		finally:
+			for k, v in saved.items():
+				if v is None:
+					frappe_stub.__dict__.pop(k, None)
+				else:
+					setattr(frappe_stub, k, v)
+			m.room.space_members = saved_members
+			frappe_stub.session.user = saved_user
+			sys.modules.pop("frappe.permissions", None)
+
+	def test_the_check_has_a_budget_and_a_total(self):
+		records = {("Project", f"P-{i}") for i in range(m.constants.MAX_ROOM_RECORDS + 1)}
+		self.assertIn("more than", m.room.decide(records, [], None, ["sam@example.com"], lambda *a: True)[1])
+		where, why = m.room.decide({("Project", "P-1")}, [], None, ["sam@example.com"], lambda *a: True, out_of_time=lambda: True)
+		self.assertEqual((where, "too long" in why), (m.constants.PRIVATELY, True))
+
+	def test_reading_follows_frappe_with_the_askers_field_levels_as_the_bar(self):
+		levels = {"pat@example.com": [0, 1], "sam@example.com": [0, 1], "lee@example.com": [0]}
+		meta = types.SimpleNamespace(name="Project", get_permlevel_access=lambda ptype, user=None: levels[user])
+		allowed = {("sam@example.com", "PRJ-1"), ("lee@example.com", "PRJ-1")}
+		role_perms = {"sam@example.com": {"read": 1, "if_owner": {}}, "lee@example.com": {"read": 1, "if_owner": {}}}
+		user_perms = {}
+		hooks = {}
+		conditions = {}  # what each hook method returns for a user
+		scripts = {}
+		loaded = []
+		permissions = types.ModuleType("frappe.permissions")
+		permissions.get_role_permissions = lambda meta, user=None: role_perms[user]
+		permissions.get_user_permissions = lambda user: user_perms.get(user, {})
+
+		# frappe.permissions.has_permission as at frappe 16.63.2; frappe.has_permission, which takes no
+		# print_logs, is left to raise if the rule ever calls it.
+		def has_permission(doctype, ptype="read", doc=None, user=None, *, parent_doctype=None, print_logs=True, debug=False, ignore_share_permissions=False):
+			return (user, doc.name) in allowed
+
+		permissions.has_permission = has_permission
+		fac = types.ModuleType("frappe_assistant_core.utils.permissions")
+		fac.readable_doc_dict = lambda doc, role: {}
+		saved = {k: getattr(frappe_stub, k, None) for k in ("get_meta", "is_table", "has_permission", "get_hooks", "get_lazy_doc", "call", "get_attr", "get_doc")}
+		saved_script = m.room.permission_query_script
+		frappe_stub.get_doc = lambda doctype, name: _Record(doctype, name, project_name="Plaza")
+		frappe_stub.get_meta = lambda doctype: meta
+		frappe_stub.is_table = lambda doctype: doctype == "Project User"
+		frappe_stub.has_permission = lambda *a, **k: (_ for _ in ()).throw(TypeError("frappe.has_permission takes no print_logs"))
+		frappe_stub.get_lazy_doc = lambda doctype, name: loaded.append(name) or _Dict(doctype=doctype, name=name)
+		frappe_stub.get_hooks = lambda name: hooks.get(name, {})
+		frappe_stub.get_attr = lambda method: (lambda user, doctype=None: conditions.get((method, user)))
+		frappe_stub.call = lambda fn, *a, **k: fn(*a, **k)
+		m.room.permission_query_script = lambda doctype: scripts.get(doctype)
+		sys.modules["frappe.permissions"] = permissions
+		sys.modules["frappe_assistant_core.utils.permissions"] = fac
+		try:
+			reader = m.room.Reader("pat@example.com")
+			self.assertTrue(reader.can_read("sam@example.com", "Project", "PRJ-1"))
+			self.assertFalse(reader.can_read("sam@example.com", "Project", "PRJ-2"))
+			# Frappe lets lee read the record, but not the level-1 fields the asker saw.
+			self.assertFalse(reader.can_read("lee@example.com", "Project", "PRJ-1"))
+			self.assertFalse(reader.can_read("sam@example.com", "Project User", "row1"))
+			# Each record is loaded once, however many people are checked against it.
+			reader.can_read("lee@example.com", "Project", "PRJ-2")
+			self.assertEqual(loaded, ["PRJ-1", "PRJ-2"])
+			# Without FAC's field filter (before 3.4.0) the bar is every level the doctype uses.
+			sys.modules.pop("frappe_assistant_core.utils.permissions")
+			meta.fields = [_Dict(fieldname="a", permlevel=0, fieldtype="Data"), _Dict(fieldname="b", permlevel=3, fieldtype="Currency")]
+			self.assertFalse(m.room.Reader("pat@example.com").can_read("sam@example.com", "Project", "PRJ-1"))
+			levels["sam@example.com"] = [0, 1, 3]
+			self.assertTrue(m.room.Reader("pat@example.com").can_read("sam@example.com", "Project", "PRJ-1"))
+			levels["sam@example.com"] = [0, 1]
+			sys.modules["frappe_assistant_core.utils.permissions"] = fac
+			# A whole doctype: unrestricted read only. A list hook that returns nothing for the person, as
+			# ERPNext's "*" company restriction does when no company is restricted, narrows nothing.
+			hooks.update(permission_query_conditions={"*": ["erpnext.restrict"]})
+			self.assertTrue(m.room.Reader("pat@example.com").can_read("sam@example.com", "Project", None))
+			for change in (
+				lambda: role_perms["sam@example.com"]["if_owner"].update(read=1),
+				lambda: user_perms.update({"sam@example.com": {"Customer": [{"doc": "Acme"}]}}),
+				lambda: conditions.update({("erpnext.restrict", "sam@example.com"): "`company` = 'A'"}),
+				lambda: hooks.update(permission_query_conditions={"Project": ["x.y"], "*": []})
+				or conditions.update({("x.y", "sam@example.com"): "owner = 'sam'"}),
+				lambda: scripts.update(Project="Only my projects"),
+			):
+				role_perms["sam@example.com"] = {"read": 1, "if_owner": {}}
+				user_perms.clear()
+				hooks.clear()
+				hooks.update(permission_query_conditions={"*": ["erpnext.restrict"]})
+				conditions.clear()
+				scripts.clear()
+				change()
+				with self.subTest(change=change):
+					self.assertFalse(m.room.Reader("pat@example.com").can_read("sam@example.com", "Project", None))
+			permissions.has_permission = lambda *a, **k: (_ for _ in ()).throw(KeyError("gone"))
+			self.assertFalse(m.room.Reader("pat@example.com").can_read("sam@example.com", "Project", "PRJ-1"))
+		finally:
+			for k, v in saved.items():
+				if v is None:
+					frappe_stub.__dict__.pop(k, None)
+				else:
+					setattr(frappe_stub, k, v)
+			m.room.permission_query_script = saved_script
+			sys.modules.pop("frappe_assistant_core.utils.permissions", None)
+			sys.modules.pop("frappe.permissions", None)
+
+	def test_a_record_must_read_for_each_person_as_it_read_for_claude(self):
+		"""KPI Snapshot's controller drops the revenue and margin rows for a reader without Accounts
+		Manager or System Manager, after its department hook and the field levels have let a Sales member
+		through. So an Accounts Manager's answer from a Sales snapshot holding a revenue row goes private
+		in a space with a Sales member in it, and the same snapshot without one is answered in the thread.
+		The rule here is the controller's own, on the real ``kpi_dashboards/money.py``."""
+		money = _load_kpi_money()
+		roles = {"pat@example.com": ["Sales Manager", "Accounts Manager"], "sam@example.com": ["Sales Manager"]}
+		self.assertTrue(money.is_restricted_kpi("revenue_30"))
+		self.assertFalse(money.is_restricted_kpi("pipeline_value"))
+		snapshots = {}
+
+		def snapshot(name, *keys):
+			rows = [_Record("KPI Snapshot Value", f"{name}-{i}", kpi_key=key, value=1000.0 + i) for i, key in enumerate(keys)]
+
+			def rule(doc):  # KPISnapshot.apply_fieldlevel_read_permissions, after Document's own
+				if not money.can_see_revenue():
+					doc.values = money.without_revenue(doc.values)
+
+			snapshots[name] = lambda: _Record("KPI Snapshot", name, rule=rule, department="Sales", values=list(rows))
+
+		snapshot("KPI-Sales-1", "pipeline_value", "revenue_30")
+		snapshot("KPI-Sales-2", "pipeline_value", "won_value_30")
+		meta = types.SimpleNamespace(name="KPI Snapshot", fields=[], get_permlevel_access=lambda ptype, user=None: [0])
+		permissions = types.ModuleType("frappe.permissions")
+		# kpi_dashboards.permissions.has_permission judges the department alone: Sales passes both.
+		permissions.has_permission = lambda doctype, ptype="read", doc=None, user=None, **kw: True
+		fac = types.ModuleType("frappe_assistant_core.utils.permissions")
+		fac.readable_doc_dict = lambda doc, role: {}
+		names = ("get_meta", "is_table", "get_lazy_doc", "get_doc", "get_roles")
+		saved = {k: getattr(frappe_stub, k, None) for k in names}
+		saved_members, saved_user = m.room.space_members, frappe_stub.session.user
+		frappe_stub.get_meta = lambda doctype: meta
+		frappe_stub.is_table = lambda doctype: False
+		frappe_stub.get_lazy_doc = lambda doctype, name: _Dict(doctype=doctype, name=name)
+		frappe_stub.get_doc = lambda doctype, name: snapshots[name]()
+		frappe_stub.get_roles = lambda user=None: roles.get(user or frappe_stub.session.user, ["System Manager"])
+		sys.modules["frappe.permissions"] = permissions
+		sys.modules["frappe_assistant_core.utils.permissions"] = fac
+		m.room.space_members = lambda doc: (["sam@example.com"], None)
+		frappe_stub.session.user = "Administrator"
+		try:
+			where, why = m.room.check(self._space_doc(), {("KPI Snapshot", "KPI-Sales-1")}, [])
+			self.assertEqual(where, m.constants.PRIVATELY)
+			self.assertIn("KPI-Sales-1", why)
+			self.assertEqual(frappe_stub.session.user, "Administrator")
+			self.assertEqual(m.room.check(self._space_doc(), {("KPI Snapshot", "KPI-Sales-2")}, []), (m.constants.IN_THREAD, ""))
+			# A member who may see the revenue row too reads all the asker read: in the thread.
+			roles["sam@example.com"] = ["Sales Manager", "Accounts Manager"]
+			self.assertEqual(m.room.check(self._space_doc(), {("KPI Snapshot", "KPI-Sales-1")}, []), (m.constants.IN_THREAD, ""))
+			# The other way round, a member reading more than the asker leaks nothing: in the thread.
+			roles["sam@example.com"], roles["pat@example.com"] = ["Sales Manager", "Accounts Manager"], ["Sales Manager"]
+			self.assertEqual(m.room.check(self._space_doc(), {("KPI Snapshot", "KPI-Sales-1")}, []), (m.constants.IN_THREAD, ""))
+			# A record that cannot be read back is not readable.
+			roles["pat@example.com"] = ["Sales Manager", "Accounts Manager"]
+			frappe_stub.get_doc = lambda doctype, name: (_ for _ in ()).throw(KeyError(name))
+			self.assertEqual(m.room.check(self._space_doc(), {("KPI Snapshot", "KPI-Sales-2")}, [])[0], m.constants.PRIVATELY)
+			self.assertEqual(frappe_stub.session.user, "Administrator")
+		finally:
+			for k, v in saved.items():
+				if v is None:
+					frappe_stub.__dict__.pop(k, None)
+				else:
+					setattr(frappe_stub, k, v)
+			m.room.space_members = saved_members
+			frappe_stub.session.user = saved_user
+			sys.modules.pop("frappe_assistant_core.utils.permissions", None)
+			sys.modules.pop("frappe.permissions", None)
+
+	def test_a_view_holds_only_what_its_reader_was_given(self):
+		"""Frappe's as_dict reads a field apply_fieldlevel_read_permissions removed as missing and casts
+		it, so a hidden number comes back 0. The view leaves it out instead, or a member who may see more
+		than the asker would seem to read a different value, and every answer would go private whenever a
+		manager is in the space. A masked field is left out too, and so are the two timestamps."""
+
+		def hide(*fields):
+			def rule(doc):
+				for field in fields:
+					doc.__dict__.pop(field, None)
+
+			return rule
+
+		def view(rule=None, masked=()):
+			doc = _Record("Project", "PRJ-1", rule=rule, project_name="Plaza", total=5000.0, note="call first")
+			doc.flags.masked_fieldnames = set(masked)
+			doc.apply_fieldlevel_read_permissions()
+			return m.room.readable(doc)
+
+		whole, hidden, masked = view(), view(hide("total")), view(masked=("note",))
+		self.assertEqual(whole["total"], 5000.0)
+		self.assertNotIn("total", hidden)
+		self.assertNotIn("note", masked)
+		self.assertFalse({"creation", "modified"} & set(whole))
+		self.assertTrue(m.room.covers(whole, hidden))
+		self.assertFalse(m.room.covers(hidden, whole))
+		self.assertFalse(m.room.covers(masked, whole))
+		self.assertTrue(m.room.covers(whole, masked))
+		self.assertTrue(m.room.covers(whole, whole))
+		rows = [{"name": "r1", "kpi_key": "pipeline_value"}, {"name": "r2", "kpi_key": "revenue_30"}]
+		self.assertTrue(m.room.covers({"values": rows}, {"values": rows[:1]}))
+		self.assertFalse(m.room.covers({"values": rows[:1]}, {"values": rows}))
+		self.assertFalse(m.room.covers({"values": [dict(rows[0], kpi_key="x")]}, {"values": rows[:1]}))
+		self.assertFalse(m.room.covers({"values": "r1"}, {"values": rows[:1]}))
+
+
+def _load_kpi_money():
+	"""``kpi_dashboards/money.py`` by its path: it is pure, and the package's own imports are not."""
+	import importlib.util
+
+	path = Path(__file__).resolve().parents[1] / "kpi_dashboards" / "money.py"
+	spec = importlib.util.spec_from_file_location("_claude_chat_test_kpi_money", path)
+	module = importlib.util.module_from_spec(spec)
+	spec.loader.exec_module(module)
+	return module
+
+
+class _Record:
+	"""A Document as far as the room rule reads one: its fields held as attributes, and ``as_dict``
+	reading a field that is no longer held as frappe does, cast to 0. ``rule`` stands for what the
+	controller's apply_fieldlevel_read_permissions takes away for the signed-in reader."""
+
+	def __init__(self, doctype, name, rule=None, **fields):
+		self.__dict__.update(fields, doctype=doctype, name=name, creation="2026-12-14 08:00:00", modified="2026-12-14 08:00:00")
+		self._fieldnames = ["doctype", "name", "creation", "modified", *fields]
+		self._rule = rule
+		self.flags = _Dict()
+
+	def apply_fieldlevel_read_permissions(self):
+		if self._rule:
+			self._rule(self)
+
+	def as_dict(self, convert_dates_to_str=False):
+		out = {}
+		for field in self._fieldnames:
+			value = self.__dict__.get(field, 0)
+			if isinstance(value, list):
+				value = [row.as_dict(convert_dates_to_str) for row in value]
+			out[field] = value
+		return out
+
+
+class _Card(_Dict):
+	def has_value_changed(self, field):
+		return self.get("_changed", True)
+
+
+class TestSpaceSwitch(unittest.TestCase):
+	"""A space is on only while its row in Claude Chat Settings is ticked. In a space that is off, nothing
+	is posted: not the intro when someone adds the app, not a refusal, not an answer, not a note."""
+
+	def setUp(self):
+		frappe_stub.records = {}
+		frappe_stub.links = {"L1": {"chat_user": "users/42", "status": "Linked", "user": "pat@example.com"}}
+		frappe_stub.inserted.clear()
+		frappe_stub.enqueued.clear()
+		self.posted = []
+
+	def tearDown(self):
+		baseline_tables()
+		frappe_stub.records = {}
+		frappe_stub.links = {}
+		for name in ("sql", "commit", "exists"):
+			frappe_stub.db.__dict__.pop(name, None)
+
+	def _handle(self, payload, linked="pat@example.com"):
+		original = m.link.check, m.link.issue_token, m.chat_api.create_message, m.chat_api.client_message_id
+		m.link.check = lambda chat_user: (linked, None)
+		m.link.issue_token = lambda event: "T" * 43
+		m.chat_api.create_message = lambda *a, **k: self.posted.append(a) or {"name": "spaces/AAA/messages/W1"}
+		m.chat_api.client_message_id = lambda name: "client-" + name.lower()
+		try:
+			return m.events.handle(m.events.normalize(payload))
+		finally:
+			m.link.check, m.link.issue_token, m.chat_api.create_message, m.chat_api.client_message_id = original
+
+	def test_a_space_that_is_off_gets_nothing_at_all(self):
+		for rows in ([], [_Dict(space="spaces/AAA", enabled=0)], [_Dict(space="spaces/BBB", enabled=1)]):
+			frappe_stub.settings["spaces"] = rows
+			for payload in (
+				_addon("addedToSpacePayload", space_type="SPACE"),
+				_addon(space_type="SPACE"),
+				_addon(text="", space_type="SPACE"),
+				_addon(text="unlink", space_type="SPACE"),
+				_addon(space_type="SPACE", email="x@other.com"),
+			):
+				for linked in ("pat@example.com", None):
+					with self.subTest(rows=rows, payload=payload, linked=linked):
+						self.assertIsNone(self._handle(payload, linked=linked))
+		self.assertEqual((frappe_stub.inserted, frappe_stub.enqueued, self.posted), ([], [], []))
+
+	def test_a_ticked_space_is_answered_and_direct_messages_need_no_row(self):
+		self.assertIsNone(self._handle(_addon(space_type="SPACE")))
+		self.assertEqual(len(frappe_stub.inserted), 1)
+		frappe_stub.settings["spaces"] = []
+		self.assertEqual(self._handle(_addon(text="help")), {"text": m.events.HELP})
+
+	def test_a_direct_message_with_someone_else_in_it_is_a_space(self):
+		unmarked = _addon(text="help")
+		del unmarked["chat"]["messagePayload"]["space"]["singleUserBotDm"]
+		frappe_stub.settings["spaces"] = []
+		alone = [{"member": {"name": "users/42", "type": "HUMAN"}}, {"member": {"name": "users/app", "type": "BOT"}}]
+		saved = m.chat_api.list_members
+		try:
+			m.chat_api.list_members = lambda space: alone
+			self.assertEqual(self._handle(unmarked), {"text": m.events.HELP})
+			m.chat_api.list_members = lambda space: [*alone, {"member": {"name": "users/7", "type": "HUMAN"}}]
+			self.assertIsNone(self._handle(unmarked))
+			m.chat_api.list_members = lambda space: (_ for _ in ()).throw(RuntimeError("no list"))
+			self.assertIsNone(self._handle(unmarked))
+		finally:
+			m.chat_api.list_members = saved
+		self.assertEqual(self.posted, [])
+
+	def test_a_pasted_address_is_turned_into_the_space(self):
+		for text in (
+			"spaces/AAA",
+			" spaces/AAA/ ",
+			"https://chat.google.com/room/AAA?cls=7",
+			"https://chat.google.com/room/AAA/T1?cls=10",
+			"https://mail.google.com/chat/u/0/#chat/space/AAA",
+		):
+			with self.subTest(text=text):
+				self.assertEqual(m.settings.space_name(text), "spaces/AAA")
+		self.assertEqual(m.settings.space_name("AAA"), "AAA")  # matches no event, so the space stays off
+		frappe_stub.settings["spaces"] = [_Dict(space="https://chat.google.com/room/AAA?cls=7", enabled=1)]
+		self.assertEqual(m.settings.get().spaces, {"spaces/AAA"})
+		self.assertTrue(m.settings.space_on("Direct message", "spaces/ZZZ"))
+		self.assertFalse(m.settings.space_on("Space", "spaces/ZZZ"))
+		doc = m.claude_chat_settings.ClaudeChatSettings()
+		doc.__dict__.update(
+			google_project_number="", endpoint_url="", allowed_domain="", effort="medium", max_tool_rounds=8,
+			enabled=0, tools=[], spaces=[_Dict(space=" https://chat.google.com/room/AAA?cls=7 ")],
+		)
+		doc.validate()
+		self.assertEqual(doc.spaces[0].space, "spaces/AAA")
+
+	def test_the_job_posts_nothing_in_a_space_switched_off_since(self):
+		finished, made = [], []
+		saved = {k: getattr(m.agent, k) for k in ("_claim", "_finish", "LiveReply")}
+		m.agent._claim = lambda request: _Dict(name=request, space_kind="Space", space="spaces/AAA")
+		m.agent._finish = lambda doc, status, **kw: finished.append((status, kw.get("error")))
+		# Only the "Working on it" message the event posted changes, to say this went unanswered.
+		m.agent.LiveReply = lambda doc: types.SimpleNamespace(withdraw=lambda: made.append(doc.name))
+		frappe_stub.settings["spaces"] = [_Dict(space="spaces/AAA", enabled=0)]
+		try:
+			m.agent.run("R1")
+		finally:
+			for k, v in saved.items():
+				setattr(m.agent, k, v)
+		self.assertEqual(made, ["R1"])
+		self.assertEqual(finished, [("Failed", "Claude was switched off in this space before it answered.")])
+
+	def test_an_answer_is_not_posted_once_its_space_is_switched_off(self):
+		finished, withdrawn, posted = [], [], []
+
+		class Reply:
+			def __init__(self, doc):
+				pass
+
+			def withdraw(self):
+				withdrawn.append(True)
+
+			def final(self, *a):
+				posted.append(a)
+				return True
+
+		def converse(doc, reply, trail):
+			frappe_stub.settings["spaces"] = [_Dict(space="spaces/AAA", enabled=0)]  # switched off meanwhile
+			return "PRJ-1 is Open.", None, []
+
+		names = ("_claim", "_finish", "LiveReply", "converse", "where_to_answer", "_linked_asker", "_mark_cards", "_unmark_cards")
+		saved = {k: getattr(m.agent, k) for k in names}
+		m.agent._claim = lambda request: _Dict(name=request, space_kind="Space", space="spaces/AAA")
+		m.agent._finish = lambda doc, status, **kw: finished.append((status, kw.get("answer"), kw.get("error")))
+		m.agent.LiveReply = Reply
+		m.agent.converse = converse
+		m.agent.where_to_answer = lambda doc, trail: (m.constants.IN_THREAD, "")
+		m.agent._linked_asker = lambda doc: "pat@example.com"
+		m.agent._mark_cards = lambda doc: None
+		m.agent._unmark_cards = lambda: None
+		try:
+			m.agent.run("R1")
+		finally:
+			for k, v in saved.items():
+				setattr(m.agent, k, v)
+		self.assertEqual((posted, withdrawn), ([], [True]))
+		(status, answer, error), = finished
+		self.assertEqual(status, "Failed")
+		self.assertIn("PRJ-1", answer)  # kept on the record
+		self.assertIn("while it worked", error)
+
+	def test_load_spaces_lists_spaces_and_group_chats_not_direct_messages(self):
+		original = m.chat_api.all_spaces
+		m.chat_api.all_spaces = lambda: [
+			{"name": "spaces/AAA", "displayName": "Ops", "spaceType": "SPACE"},
+			{"name": "spaces/DM1", "spaceType": "DIRECT_MESSAGE"},
+			{"name": "spaces/GC1", "spaceType": "GROUP_CHAT"},
+		]
+		asked = []
+		frappe_stub.only_for = lambda roles, *a, **k: asked.append(roles)
+		try:
+			rows = m.settings.space_catalog()
+		finally:
+			m.chat_api.all_spaces = original
+			del frappe_stub.only_for
+		self.assertEqual(asked, ["System Manager"])
+		self.assertEqual(
+			rows, [{"space": "spaces/AAA", "space_label": "Ops"}, {"space": "spaces/GC1", "space_label": ""}]
+		)
+
+
+class TestChanges(unittest.TestCase):
+	"""A change Claude proposed in Chat: the note when its card is decided (claude_chat/changes.py)."""
+
+	def setUp(self):
+		frappe_stub.enqueued.clear()
+
+	def card(self, **kw):
+		return _Card(
+			dict(
+				name="AI-PA-1",
+				client_id="claude-chat",
+				status="Executed",
+				session_id="R1",
+				summary="Update Project PRJ-1: status → Completed",
+				requested_by="pat@example.com",
+				error="",
+			),
+			**kw,
+		)
+
+	def test_only_this_apps_cards_and_only_when_they_end(self):
+		m.changes.on_action_update(self.card())
+		method, kw = frappe_stub.enqueued[0]
+		self.assertEqual(method, m.constants.NOTE_JOB_METHOD)
+		self.assertEqual((kw["action"], kw["request"], kw["queue"]), ("AI-PA-1", "R1", "short"))
+		self.assertTrue(kw["enqueue_after_commit"])
+		self.assertEqual(kw["job_id"], "claude_chat_note::AI-PA-1::Executed")
+		frappe_stub.enqueued.clear()
+		for card in (
+			self.card(client_id="claude-desktop"),
+			self.card(client_id=None),
+			self.card(status="Pending"),
+			self.card(status="Confirmed"),
+			self.card(_changed=False),
+			self.card(session_id=""),
+		):
+			m.changes.on_action_update(card)
+		self.assertEqual(frappe_stub.enqueued, [])
+
+	def test_the_hook_never_raises(self):
+		class Broken(_Card):
+			def has_value_changed(self, field):
+				raise RuntimeError("boom")
+
+		m.changes.on_action_update(Broken(self.card()))  # logged, not raised
+
+	def test_where_and_what(self):
+		place = m.changes.note_place
+		self.assertEqual(place(_Dict(space_kind="Direct message")), m.constants.IN_DIRECT_MESSAGE)
+		self.assertEqual(place(_Dict(space_kind="Space", visibility="Thread")), m.constants.IN_THREAD)
+		# Still running when the card was decided: no visibility yet, so privately.
+		for visibility in ("Private", None, ""):
+			self.assertEqual(place(_Dict(space_kind="Space", visibility=visibility)), m.constants.PRIVATELY)
+		for status in m.constants.DONE_STATUSES:
+			with self.subTest(status=status):
+				public = m.changes.note_text(self.card(status=status, error="Boom <users/all>"), public=True)
+				self.assertTrue(public)
+				self.assertNotIn("PRJ-1", public)
+				self.assertNotIn("Boom", public)
+				private = m.changes.note_text(self.card(status=status, error="Boom <users/all>"))
+				self.assertIn("PRJ-1", private)
+				self.assertNotIn("<users/all>", private)
+		self.assertIn("Boom", m.changes.note_text(self.card(status="Failed", error="Boom")))
+
+	def _post(self, card, request):
+		posted = []
+		values = {"AI Pending Action": card, "Claude Chat Request": request}
+		frappe_stub.db.get_value = lambda doctype, name, fields=None, as_dict=False, **k: values.get(doctype)
+		original = m.chat_api.create_message
+		m.chat_api.create_message = lambda space, body, **kw: posted.append((space, body["text"], kw))
+		try:
+			m.changes.post_note("AI-PA-1", "R1")
+		finally:
+			m.chat_api.create_message = original
+			frappe_stub.db.__dict__.pop("get_value", None)
+		return posted
+
+	def test_post_note_goes_where_the_answer_went_and_only_for_its_own_request(self):
+		request = _Dict(
+			asker="pat@example.com",
+			space="spaces/AAA",
+			space_kind="Space",
+			thread_name="spaces/AAA/threads/T1",
+			chat_user="users/42",
+			visibility="Private",
+		)
+		(space, text, kw), = self._post(self.card(), request)
+		self.assertEqual((space, kw["private_viewer"], kw["thread_name"]), ("spaces/AAA", "users/42", "spaces/AAA/threads/T1"))
+		self.assertIn("PRJ-1", text)
+		(space, text, kw), = self._post(self.card(), _Dict(request, visibility="Thread"))
+		self.assertIsNone(kw["private_viewer"])
+		self.assertNotIn("PRJ-1", text)
+		for card in (self.card(session_id="R2"), self.card(requested_by="sam@example.com"), self.card(status="Pending")):
+			self.assertEqual(self._post(card, request), [])
+
+	def test_a_private_note_with_no_one_to_show_it_to_is_not_posted(self):
+		request = _Dict(
+			asker="pat@example.com",
+			space="spaces/AAA",
+			space_kind="Space",
+			thread_name="spaces/AAA/threads/T1",
+			chat_user="",
+			visibility="Private",
+		)
+		self.assertEqual(self._post(self.card(), request), [])
+
+	def test_no_note_in_a_space_switched_off_since(self):
+		request = _Dict(
+			asker="pat@example.com",
+			space="spaces/AAA",
+			space_kind="Space",
+			thread_name="spaces/AAA/threads/T1",
+			chat_user="users/42",
+			visibility="Thread",
+		)
+		frappe_stub.settings["spaces"] = [_Dict(space="spaces/AAA", enabled=0)]
+		try:
+			self.assertEqual(self._post(self.card(), request), [])
+			self.assertEqual(len(self._post(self.card(), _Dict(request, space_kind="Direct message"))), 1)
+			# Claude Chat switched off altogether: no note anywhere, a direct message included.
+			frappe_stub.settings["enabled"] = 0
+			self.assertEqual(self._post(self.card(), _Dict(request, space_kind="Direct message")), [])
+		finally:
+			frappe_stub.settings["enabled"] = 1
+			baseline_tables()
+
+
+class TestWrites(unittest.TestCase):
+	"""Changes are offered only while all three hold, and each becomes a card traced to the request."""
+
+	def setUp(self):
+		frappe_stub.session.user = "pat@example.com"
+		anthropic_stub.calls.clear()
+		registry_stub.Registry.executed.clear()
+		self.base = sys.modules["frappe_assistant_core.core.base_tool"].BaseTool
+		self.original_execute = self.base._safe_execute
+
+	def tearDown(self):
+		baseline_tables()
+		frappe_stub.single_values.clear()
+		self.base._safe_execute = self.original_execute
+
+	def _tick(self, *tools):
+		frappe_stub.settings["tools"] = [*frappe_stub.settings["tools"], *(_Dict(tool=t, enabled=1) for t in tools)]
+
+	def _all_on(self):
+		self._tick("create_document")
+		frappe_stub.single_values["ai_write_gating_enabled"] = 1
+
+		def gated(self, arguments):
+			return {}
+
+		setattr(gated, m.constants.GATE_MARKER, True)
+		self.base._safe_execute = gated
+
+	def _names(self):
+		return [t["name"] for t in m.agent.available_tools("pat@example.com")[0]]
+
+	def test_fail_closed(self):
+		self.assertEqual(self._names(), ["get_document", "search_documents"])
+		self.assertIn("no change tool is ticked", m.agent.writes_ready(m.settings.get())[1])
+		self._tick("create_document")
+		self.assertNotIn("create_document", self._names())  # gating off: a write would run at once
+		self.assertIn("write gating is off", m.agent.writes_ready(m.settings.get())[1])
+		frappe_stub.single_values["ai_write_gating_enabled"] = 1
+		self.assertNotIn("create_document", self._names())  # the gate is not attached here
+		self.assertIn("not attached", m.agent.writes_ready(m.settings.get())[1])
+		self._all_on()
+		self.assertEqual(self._names(), ["create_document", "get_document", "search_documents"])
+		self.assertNotIn("run_database_query", self._names())
+		self.assertTrue(m.agent.writes_ready(m.settings.get())[0])
+
+	def test_every_tool_is_off_until_its_row_is_ticked(self):
+		self._all_on()
+		frappe_stub.settings["tools"] = [
+			_Dict(tool="create_document", enabled=0),
+			_Dict(tool="search_documents", enabled=1),
+			_Dict(tool="run_database_query", enabled=1),
+		]
+		# get_document has no row, create_document is unticked, and no row can add a tool Chat never offers
+		self.assertEqual(self._names(), ["search_documents"])
+		self.assertEqual(m.settings.enabled_tools(frappe_stub.settings["tools"]), {"search_documents", "run_database_query"})
+		frappe_stub.settings["tools"] = []
+		self.assertEqual(self._names(), [])
+		self.assertFalse(m.agent.writes_ready(m.settings.get())[0])
+		tool = json.loads(_read("claude_chat/doctype/claude_chat_tool/claude_chat_tool.json"))
+		self.assertEqual({f["fieldname"]: f for f in tool["fields"]}["enabled"]["default"], "0")
+		self.assertEqual(
+			[m.settings.tool_kind(n) for n in ("get_document", "update_document", "run_database_query")],
+			["Read", "Change", "Not offered"],
+		)
+
+	def test_the_settings_page_labels_rows_and_never_refuses_one(self):
+		doc = m.claude_chat_settings.ClaudeChatSettings()
+		doc.__dict__.update(
+			google_project_number="", endpoint_url="", allowed_domain="", effort="medium", max_tool_rounds=8,
+			enabled=0, tools=[_Dict(tool=" create_document "), _Dict(tool="a_tool_that_left")],
+		)
+		doc.validate()
+		self.assertEqual([(r.tool, r.kind) for r in doc.tools], [("create_document", "Change"), ("a_tool_that_left", "Not offered")])
+
+	def test_the_prompt_says_what_changes_mean(self):
+		doc = _Dict(asker="pat@example.com", space_kind="Space", question_truncated=0)
+		read_only = m.agent.system_blocks(doc, "https://erp.example.com")[0]["text"]
+		changes = m.agent.system_blocks(doc, "https://erp.example.com", writes=True)[0]["text"]
+		self.assertIn("You can only read", read_only)
+		self.assertIn("confirms in ERPNext", changes)
+		self.assertNotIn("CHANGES", read_only + changes)
+
+	def test_a_change_is_not_proposed_once_changes_are_switched_off(self):
+		class Registry:
+			calls = []
+
+			def execute_tool(self, name, arguments):
+				self.calls.append(name)
+				return "{}"
+
+		self._all_on()
+		frappe_stub.single_values["ai_write_gating_enabled"] = 0  # switched off while Claude worked
+		text, failed = m.agent.run_tool(Registry(), "create_document", {"doctype": "Task"}, {"create_document"})
+		self.assertTrue(failed)
+		self.assertIn("switched off", text)
+		self.assertEqual(Registry.calls, [])
+
+	def test_cards_are_traced_to_the_request_and_collected(self):
+		self._all_on()
+		doc = _Dict(name="R1")
+		m.agent._mark_cards(doc)
+		self.assertEqual(
+			(frappe_stub.local.assistant_client_id, frappe_stub.local.assistant_session_id), ("claude-chat", "R1")
+		)
+		m.agent._unmark_cards()
+		self.assertIsNone(frappe_stub.local.assistant_client_id)
+		envelope = json.dumps(
+			{
+				"status": "awaiting_user_confirmation",
+				"action_id": "AI-PA-1",
+				"summary": "Create Task <users/all>",
+				"approval_url": "https://erp.example.com/desk/ai-pending-action/AI-PA-1",
+				"expires_in": "about 3 hours",
+			}
+		)
+
+		class Registry:
+			def execute_tool(self, name, arguments):
+				return envelope
+
+		trail = m.agent.Trail()
+		_text, failed = m.agent.run_tool(Registry(), "create_document", {"doctype": "Task"}, {"create_document"}, trail)
+		m.agent.run_tool(Registry(), "create_document", {"doctype": "Task"}, {"create_document"}, trail)
+		self.assertFalse(failed)
+		self.assertEqual([c["action_id"] for c in trail.cards], ["AI-PA-1"])  # a retried proposal, once
+		lines = m.formatting.card_lines(trail.cards, "Here it is.")
+		self.assertIn("<https://erp.example.com/desk/ai-pending-action/AI-PA-1|Create Task ‹users/all›>", lines)
+		self.assertIn("about 3 hours", lines)
+		self.assertEqual(m.formatting.card_lines(trail.cards, "Confirm it: https://erp.example.com/desk/ai-pending-action/AI-PA-1"), "")
+
+	def test_a_failed_or_unknown_call_still_counts(self):
+		class Registry:
+			def execute_tool(self, name, arguments):
+				raise PermissionError("no")
+
+		trail = m.agent.Trail()
+		m.agent.run_tool(Registry(), "get_document", {"doctype": "Project", "name": "PRJ-1"}, {"get_document"}, trail)
+		self.assertEqual(trail.records, {("Project", "PRJ-1")})
+		self.assertIn("failed", trail.unknown[0])  # its error text may quote anything
+		m.agent.run_tool(registry_stub.Registry(), "maintenance_day_board", {}, {"maintenance_day_board"}, trail)
+		self.assertEqual(len(trail.unknown), 2)
+
+	def test_a_private_earlier_answer_makes_a_space_answer_private(self):
+		rows = [_Dict(question="q1", answer="a1", visibility="Private"), _Dict(question="q2", answer="a2", visibility="Thread")]
+		saved = frappe_stub.get_all
+		frappe_stub.get_all = lambda *a, **k: rows
+		try:
+			trail = m.agent.Trail()
+			history = m.agent.history(_Dict(name="R3", asker="pat@example.com", space="spaces/AAA", space_kind="Space"), trail)
+			self.assertEqual(len(history), 4)
+			self.assertEqual(len(trail.unknown), 1)
+			trail = m.agent.Trail()
+			m.agent.history(_Dict(name="R3", asker="pat@example.com", space="spaces/AAA", space_kind="Direct message"), trail)
+			self.assertEqual(trail.unknown, [])
+		finally:
+			frappe_stub.get_all = saved
+
+	def test_where_to_answer(self):
+		trail = m.agent.Trail()
+		self.assertEqual(
+			m.agent.where_to_answer(_Dict(space_kind="Direct message"), trail), (m.constants.IN_DIRECT_MESSAGE, "")
+		)
+		trail.cannot_tell("maintenance_day_board reads records the room rule cannot list")
+		self.assertEqual(m.agent.where_to_answer(_Dict(space_kind="Space"), trail)[0], m.constants.PRIVATELY)
+
+
+class TestLiveReplyInASpace(unittest.TestCase):
+	def setUp(self):
+		self.calls = []
+		self.saved = m.chat_api.create_message, m.chat_api.update_message
+		m.chat_api.create_message = lambda space, body, **kw: self.calls.append(("create", body["text"], kw)) or {"name": "spaces/AAA/messages/P1"}
+		m.chat_api.update_message = lambda name, body, **kw: self.calls.append(("update", name, body["text"]))
+		self.doc = _Dict(
+			name="R1", space="spaces/AAA", space_kind="Space", thread_name="spaces/AAA/threads/T1",
+			reply_message="spaces/AAA/messages/W1", chat_user="users/42",
+		)
+
+	def tearDown(self):
+		m.chat_api.create_message, m.chat_api.update_message = self.saved
+
+	def test_progress_in_a_space_names_no_record(self):
+		reply = m.agent.LiveReply(self.doc)
+		reply.progress([["done", "Opened Project PRJ-1"], ["running", "Listed Task"]])
+		(_kind, _name, text), = self.calls
+		self.assertNotIn("PRJ-1", text)
+		self.assertIn("2 steps so far", text)
+
+	def test_a_private_answer_goes_to_the_asker_alone(self):
+		reply = m.agent.LiveReply(self.doc)
+		self.assertTrue(reply.final("PRJ-1 is *Open*.", [["done", "Opened Project PRJ-1"]], m.constants.PRIVATELY))
+		created, updated = self.calls
+		self.assertEqual(created[0], "create")
+		self.assertIn("PRJ-1 is *Open*.", created[1])
+		self.assertEqual((created[2]["private_viewer"], created[2]["thread_name"]), ("users/42", "spaces/AAA/threads/T1"))
+		self.assertEqual(updated, ("update", "spaces/AAA/messages/W1", m.agent.LiveReply.PRIVATE_NOTE))
+		self.assertNotIn("PRJ-1", updated[2])
+
+	def test_a_private_answer_that_cannot_be_sent_is_never_posted_publicly(self):
+		def refuse(space, body, **kw):
+			raise RuntimeError("403")
+
+		m.chat_api.create_message = refuse
+		reply = m.agent.LiveReply(self.doc)
+		self.assertFalse(reply.final("PRJ-1 is *Open*.", [], m.constants.PRIVATELY))
+		self.assertEqual(self.calls, [("update", "spaces/AAA/messages/W1", m.agent.LiveReply.PRIVATE_FAILED)])
+
+	def test_a_space_switched_off_gets_a_plain_note_in_place_of_the_working_message(self):
+		m.agent.LiveReply(self.doc).withdraw()
+		self.assertEqual(self.calls, [("update", "spaces/AAA/messages/W1", m.agent.LiveReply.SWITCHED_OFF)])
+		self.calls.clear()
+		m.agent.LiveReply(_Dict(self.doc, reply_message="")).withdraw()
+		self.assertEqual(self.calls, [])  # nothing was posted, so nothing is posted now
+
+	def test_a_thread_answer_replaces_the_working_message(self):
+		reply = m.agent.LiveReply(self.doc)
+		self.assertTrue(reply.final("PRJ-1 is *Open*.", [], m.constants.IN_THREAD))
+		self.assertEqual(self.calls, [("update", "spaces/AAA/messages/W1", "PRJ-1 is *Open*.")])
+
+
+class TestChatApiPrivately(unittest.TestCase):
+	def test_a_private_message_names_its_viewer_and_falls_back_from_a_thread_once(self):
+		calls = []
+		original = m.chat_api._call
+
+		def call(method, path, params=None, body=None, retried=False):
+			calls.append((dict(params or {}), dict(body or {})))
+			if len(calls) == 1:
+				raise m.chat_api.ChatAPIError(400, "INVALID_ARGUMENT")
+			return {"name": "spaces/AAA/messages/P1"}
+
+		m.chat_api._call = call
+		try:
+			m.chat_api.create_message("spaces/AAA", {"text": "hi"}, thread_name="spaces/AAA/threads/T1", private_viewer="users/42")
+		finally:
+			m.chat_api._call = original
+		first, second = calls
+		self.assertEqual(first[1]["privateMessageViewer"], {"name": "users/42"})
+		self.assertIn("thread", first[1])
+		self.assertNotIn("thread", second[1])
+		self.assertEqual(second[1]["privateMessageViewer"], {"name": "users/42"})
+
+	def test_members_are_read_page_by_page_with_groups_shown(self):
+		pages = [{"memberships": [{"a": 1}], "nextPageToken": "p2"}, {"memberships": [{"b": 2}]}]
+		seen = []
+		original = m.chat_api._call
+		m.chat_api._call = lambda method, path, params=None, body=None: seen.append(params) or pages[len(seen) - 1]
+		try:
+			self.assertEqual(m.chat_api.list_members("spaces/AAA"), [{"a": 1}, {"b": 2}])
+		finally:
+			m.chat_api._call = original
+		self.assertEqual(seen[0]["showGroups"], "true")
+		self.assertEqual(seen[1]["pageToken"], "p2")
+
+	def test_answers_mention_nobody(self):
+		self.assertEqual(m.formatting.to_chat_text("Hi <users/all> and <users/123|Sam>"), "Hi @someone and @someone")
+		self.assertEqual(m.formatting.checklist([], public=True), "_Working on it…_")
+
+
 def _read(path):
 	return (APP / path).read_text(encoding="utf-8")
 
@@ -1483,6 +2614,60 @@ class TestWiring(unittest.TestCase):
 			"every app tool here is one the gate calls read-only",
 		)
 		self.assertEqual(len(set(m.constants.READ_TOOLS)), len(m.constants.READ_TOOLS))
+
+	def test_every_change_tool_is_one_the_gate_counts_as_a_write(self):
+		"""Each change becomes a card only because the gate calls its tool a write. A name here the gate
+		read as read-only would run at once, with no card."""
+		gate = _read("assistant_tools/_gate.py")
+		writes = _string_set(gate, "EXPLICIT_MUTATING") | _string_set(gate, "APP_MUTATING")
+		self.assertEqual(set(m.constants.WRITE_TOOLS) - writes, set())
+		self.assertEqual(set(m.constants.WRITE_TOOLS) & set(m.constants.READ_TOOLS), set())
+		for name in ("delete_document", "cancel_document", "submit_document", "run_python_code", "send_email"):
+			self.assertNotIn(name, m.constants.WRITE_TOOLS)
+		marker = ast.literal_eval(gate.split("GATE_MARKER = ", 1)[1].splitlines()[0])
+		self.assertEqual(m.constants.GATE_MARKER, marker)
+		# The gate names this job's cards by these two attributes (_client_id, _session_id).
+		self.assertIn('getattr(local, "assistant_client_id", None)', gate)
+		self.assertIn('getattr(local, "assistant_session_id", None)', gate)
+		# Every change is a card: the gate makes no exception for this client (its own suite tests how).
+		self.assertIn(m.constants.CLIENT_ID, _string_set(gate, "ALWAYS_CARD_CLIENTS"))
+		# Only the asker may decide a card from a shared space: the confirm endpoints know this client by
+		# their own copy of its id, and read where it was asked from the request's space_kind.
+		api = _read("assistant_tools/gating_api.py")
+		copy = ast.literal_eval(api.split("CLAUDE_CHAT_CLIENT_ID = ", 1)[1].splitlines()[0])
+		self.assertEqual(copy, m.constants.CLIENT_ID)
+		self.assertIn('frappe.db.get_value("Claude Chat Request", request, "space_kind")', api)
+		request = json.loads(_read("claude_chat/doctype/claude_chat_request/claude_chat_request.json"))
+		(space_kind,) = [f for f in request["fields"] if f["fieldname"] == "space_kind"]
+		self.assertIn("Direct message", space_kind["options"].split("\n"))
+
+	def test_changes_are_off_until_ticked_and_the_note_hook_is_wired(self):
+		doc = json.loads(_read("claude_chat/doctype/claude_chat_settings/claude_chat_settings.json"))
+		fields = {f["fieldname"]: f for f in doc["fields"]}
+		self.assertNotIn("allow_changes", fields)  # the tool table is the one switch
+		self.assertEqual((fields["tools"]["fieldtype"], fields["tools"]["options"]), ("Table", "Claude Chat Tool"))
+		self.assertEqual((fields["spaces"]["fieldtype"], fields["spaces"]["options"]), ("Table", "Claude Chat Space"))
+		self.assertEqual(set(doc["field_order"]), set(fields))
+		for child in ("Claude Chat Tool", "Claude Chat Space"):
+			slug = child.lower().replace(" ", "_")
+			table = json.loads(_read(f"claude_chat/doctype/{slug}/{slug}.json"))
+			self.assertEqual((table["istable"], table["module"], table["name"]), (1, "Claude Chat", child))
+			self.assertEqual({f["fieldname"]: f for f in table["fields"]}["enabled"]["default"], "0", child)
+		script = _read("claude_chat/doctype/claude_chat_settings/claude_chat_settings.js")
+		self.assertNotIn("enabled: 1", script)  # neither Load button switches anything on
+		self.assertEqual(script.count("enabled: 0"), 2)
+		request = json.loads(_read("claude_chat/doctype/claude_chat_request/claude_chat_request.json"))
+		fields = {f["fieldname"]: f for f in request["fields"]}
+		self.assertEqual(
+			fields["visibility"]["options"].split("\n")[1:],
+			[m.constants.IN_DIRECT_MESSAGE, m.constants.IN_THREAD, m.constants.PRIVATELY],
+		)
+		self.assertEqual(set(request["field_order"]), set(fields))
+		hooks = _read("hooks.py")
+		self.assertIn(
+			'"AI Pending Action": {\n\t\t"on_update": "erpnext_enhancements.claude_chat.changes.on_action_update",',
+			hooks,
+		)
 
 	def test_read_tools_that_spend_money_or_queue_work_are_left_out(self):
 		for name in (

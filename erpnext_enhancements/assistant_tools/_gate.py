@@ -1522,6 +1522,25 @@ def insert_action_log(
 # identifies nothing a human could look up afterwards.
 FAC_CHAT_CLIENT_ID = "fac-chat"
 
+#: Clients for which every write is a card (v1.915.0). Claude in Google Chat
+#: (``claude_chat``, which sets ``frappe.local.assistant_client_id`` to this value for the
+#: length of its job) promises the person who asked that each change comes back as a card
+#: they confirm in ERPNext. So for it neither exemption applies: not a per-call decider's
+#: "runs at once" (step 3b, a Task moved to Working) and not the settings allowlist (step 4,
+#: a Comment). This can only turn an immediate write into a card, never the reverse.
+#: ``claude_chat`` cannot import this package (tests/test_optional_packages_are_imported_lazily),
+#: so its own test reads this set from the source instead.
+ALWAYS_CARD_CLIENTS = frozenset({"claude-chat"})
+
+
+def _always_card():
+    """Whether this call's client wants every write as a card. Never raises: a client id that
+    cannot be read is not one of them, and the call is gated as it was before v1.915.0."""
+    try:
+        return _client_id() in ALWAYS_CARD_CLIENTS
+    except Exception:
+        return False
+
 
 def _session_id():
     local = getattr(frappe, "local", None)
@@ -2020,7 +2039,9 @@ def _gated_execute(tool, original, arguments):
     # execution path below can only be reached by a decider that returned cleanly.
     name = getattr(tool, "name", "")
     decider = PER_CALL_GATED.get(name)
-    if decider is not None:
+    #    A client in ALWAYS_CARD_CLIENTS skips this step and step 4: each of its writes is a card.
+    always_card = _always_card()
+    if decider is not None and not always_card:
         try:
             needs_confirmation = bool(decider(arguments))
         except Exception:
@@ -2052,7 +2073,8 @@ def _gated_execute(tool, original, arguments):
         #    window on a submittable doctype, must not carry either past a human.
         name = getattr(tool, "name", "")
         if (
-            name in EXEMPTABLE_TOOLS
+            not always_card
+            and name in EXEMPTABLE_TOOLS
             and (arguments or {}).get("doctype") in _exempt_doctypes()
             and not _changes_docstatus(arguments)
         ):

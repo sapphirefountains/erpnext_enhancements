@@ -195,6 +195,12 @@ run every proposal in it with System Manager rights, and any of those proposals 
 planted by a prompt injection in that person's session. Another person's action is skipped
 without its tool or summary being read out, and a System Manager can still decide it from its form.
 
+**One kind of card has no System Manager override** (v1.915.0): a change Claude in Google Chat
+proposed in a shared space. Its link is in a thread everyone in the space reads, so only the person
+who asked may confirm it, cancel it or reveal its hidden values, on its form too
+(`gating_api._requester_only`). Any doubt about where it was asked counts as a space. A card from a
+direct message keeps the usual rule.
+
 Every batch asks a second time and says how many actions will run and how many of them are
 high-risk. The batch path adds no MCP tool and nothing to FAC's configuration. It is the same
 desk-only door with a wider frame, and the door now checks that it is the desk.

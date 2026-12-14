@@ -7,6 +7,117 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.915.0] - 2026-12-14
+
+### Added
+
+- **Claude in Google Chat, PR 2: spaces, the room rule, and every change as a card** (ADR 0020,
+  decision 5). PR 1 (v1.898.0) answered direct messages and only read. Everything here is off on every
+  site until a System Manager ticks **Enabled** in Claude Chat Settings, and after that Claude has only
+  the tools and spaces ticked there.
+  - **After this deploys, Claude has no tools anywhere, direct messages included,** until a System
+    Manager opens Claude Chat Settings, presses **Setup ▸ Load tools**, ticks the tools Claude may use
+    and saves. Until then every question gets "I have no ERPNext tools I can use for you yet". PR 1
+    was never switched on, so nobody loses anything today, but the setup steps change.
+  - **Tools and spaces are off until ticked.** Claude Chat Settings gains a tool table (child DocType
+    **Claude Chat Tool**) and a space table (**Claude Chat Space**). **Load tools** and **Load
+    spaces**, grouped under **Setup**, list what there is, each new row unticked; a tool or space with
+    no ticked row is off, so a tool added to the code later is offered only once someone ticks it. No
+    row can add a tool that is on neither of the code's lists. With no tool ticked, Claude is not called and the person is told so.
+    The controller labels a tool it does not recognize as **Not offered**, and turns a pasted space
+    address into its `spaces/…` name, instead of refusing the row, so neither can make the Single
+    unsaveable.
+  - **A space that is not ticked gets nothing at all**: not the intro when someone adds the app, not
+    a refusal, not an answer, not a change note. Adding the app to a space does not switch it on
+    there. A space unticked while Claude works gets no answer, and its "Working on it" message says
+    the question went unanswered. A conversation Chat calls a direct
+    message counts as one only when it is the asker and the app alone (`singleUserBotDm`, or the
+    member list when that mark is missing); otherwise it is a space.
+  - **@Claude in a ticked space.** A mention is queued like a direct message, with the working
+    message in the mention's thread. Nobody gets a link button or a refusal about their account in a
+    space: a button there could be pressed by someone else, and a refusal would tell the room about
+    one person's account. Those go to the person privately, or ask them to message the app directly.
+  - **The room rule** (`claude_chat/room.py`). An answer goes in the thread only if everyone in the
+    space may read every record it came from; otherwise it is sent to the asker alone, as a Chat
+    private message in the space, and the thread gets a note with no data in it. It fails toward
+    privacy: an app tool whose result it cannot list, a search result or hit it cannot read or name, a
+    list that suggests records of another doctype, a failed call (its error may quote anything), an
+    earlier private answer in the conversation, a Google Group in the space, anyone not linked or
+    disabled, a member list without the asker, a space Google does not say is PRIVATE (one people
+    outside it can find, or one that says nothing), more than 60 records, a check past its 60-second
+    budget, or any failure, all answer privately. A comment or follow-up Claude proposes counts the
+    record it is about. Each check is `frappe.permissions.has_permission` as each member, run
+    **signed in as that member** (`frappe.set_user`), plus the field levels. Signing in matters
+    because a permission hook may read the session instead of the user Frappe passes it, and the job
+    is otherwise signed in as Administrator, who reads everything: the KPI Snapshot hook (below) would
+    have let a Finance snapshot into a thread for anyone. The levels are the asker's, since
+    Frappe Assistant Core 3.4.0 hands Claude only the fields the asker may read, or every level the
+    doctype uses with an older FAC. **A named record must also read for each member as it read for
+    Claude:** a fresh copy goes through its controller's `apply_fieldlevel_read_permissions` signed in
+    as the member, another signed in as the asker (FAC's `readable_doc_dict` reads it that way), and
+    the member's copy must hold everything the asker's held, child rows matched by name, with a field
+    removed or masked for a reader counted as unread and the two timestamps left out. Any failure
+    means not readable. Opening a record is not all of what a reader sees: KPI Snapshot's controller
+    drops the revenue and margin rows for anyone without Accounts Manager or System Manager after its
+    department hook has let them in, so an Accounts Manager's answer quoting a Sales snapshot's
+    revenue row would have gone into a thread a Sales member reads. The comparison is "holds", not
+    "equals": a member may read more than the asker, which the field levels already allow and which
+    leaks nothing, and equality would send an answer private whenever a manager is in the space. It
+    covers any later controller that hides more in the same way, and Frappe's own masked fields. A
+    list needs unrestricted read, with each `permission_query_conditions` hook (the doctype's own and
+    `"*"`) called for that person as Frappe calls it. Answers never
+    mention anyone, and in a space the live checklist shows only a count of steps. **The call is
+    `frappe.permissions.has_permission`, not `frappe.has_permission`:** at frappe 16.63.2 only the first
+    takes `print_logs`, and the second raises `TypeError`, which the rule's fail-closed catch would
+    turn into a private answer every time, silently. A draft of this release did exactly that, and its
+    test stub accepted the argument; the stubs now carry 16.63.2's real signatures, so the wrong call
+    fails the build.
+  - **Every change is an AI Pending Action card, in the name of the person who asked.**
+    `create_document`, `update_document` and `create_followup_task` are offered only while one is
+    ticked, AI write gating is on, and the gate is attached to Frappe Assistant Core's tool class in
+    the job's process; the last two are checked again at each call. The gate gains
+    `ALWAYS_CARD_CLIENTS`: for `claude-chat` it skips both of its exemptions, the per-call rule that
+    runs a Task moved to Working at once and the settings list that runs a Comment or ToDo at once.
+    That can only turn an immediate write into a card. Each card links under the answer.
+  - **Only the person who asked decides a card from a space** (the operations manager's decision).
+    A card's link is posted in a thread everyone in the space reads, and a confirmed action runs with
+    the confirmer's rights. The Desk's usual rule also lets any System Manager decide anybody's card,
+    for when its requester is away, so anyone with that role in the space could have run a stranger's
+    proposal as a System Manager. `gating_api._check_identity` now refuses everyone but the requester
+    for a `claude-chat` card unless its request was a direct message (`_requester_only`), on confirm,
+    cancel and reveal alike. A card whose request is missing or cannot be read counts as from a space.
+    A card from a direct message, and every other assistant's card, keeps the usual rule. The server
+    is the guard: the form still shows a System Manager the buttons, and the click is refused.
+  - **A note when a card is decided** (an `AI Pending Action` `on_update` hook). Executed, Failed,
+    Canceled or Expired is posted where the answer went: the summary in a direct message or a
+    private answer, only the outcome in a space's thread. The hook only queues, after the commit, and
+    never raises; it skips Redis's duplicate check, which would run inside the request that decides
+    the card.
+  - **Claude Chat Request** records where each answer went (Direct message, Thread or Private), why
+    a space's answer went privately, and the cards it proposed. **Test connection** reports the tools
+    on, whether changes are on (and which condition is missing), and the spaces.
+  - **Two checks to make live, which nothing bench-free can show** (setup steps 9 and 10 in the
+    module README):
+    - On production, a PRIVATE space read with app auth (`spaces.get`) must return
+      `accessSettings.accessState`. If Google leaves it out for app auth, every answer in a space goes
+      privately: safe, but it makes spaces useless.
+    - On TEST, with AI write gating on, `create_document` from Frappe Assistant Core must come back as
+      an AI Pending Action card and create no record. Then the same from Chat on production, before
+      any other change tool is ticked.
+
+### Fixed
+
+- **KPI Snapshot's permission hooks judge the user Frappe asks about, not the session's.**
+  `kpi_dashboards/permissions.py` worked out the visible departments from `frappe.get_roles()` with
+  no user, in both `has_permission` and `get_permission_query_conditions`, though Frappe passes each
+  the user in question. In the Desk the two are the same person. Code that asks about someone else
+  got the session's answer instead, so under a System Manager's session every department read as
+  visible to anyone. Both now pass `user` through; the revenue rule already did.
+- **Claude Chat setup step 5 no longer sends the email check to TEST, where it cannot run.** TEST's
+  outbound lockdown blocks the fetch of Google's signing certificates, so every event there is
+  refused before its email is read, and the Anthropic API is blocked too. The check now runs on
+  production with the Chat app visible to one person. The module README and ADR 0020 say why.
+
 ## [1.914.2] - 2026-12-14
 
 ### Fixed
