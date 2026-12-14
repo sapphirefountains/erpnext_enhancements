@@ -671,12 +671,12 @@ Everything lands in the tables the kiosk already uses:
     sent back. An interval auto-closed before v1.913.0 has no `auto_close_end` and never
     qualifies;
   - the phone's time is strictly between the start and the guessed end;
-  - its hours are not on a submitted Timesheet (v1.913.1). A manager's edit there is refused until
+  - its hours are not on a submitted Timesheet (v1.914.1). A manager's edit there is refused until
     the Timesheet is canceled or amended, and so is this clock-out, with `event_out_of_order`.
 
   The interval is read again with a lock and judged on that read. The submitted-day check is that
   judgment's last read, after the repeated-delivery check, so a repeated delivery still gets its
-  answer once the day is submitted. Until v1.913.1 the day lock ran only in the replacement, as
+  answer once the day is submitted. Until v1.914.1 the day lock ran only in the replacement, as
   `timesheet_lock.assert_not_locked`, whose `frappe.ValidationError` Kremio Connect answers as a
   generic `validation_error` rather than a clock refusal with a reason; the replacement keeps it
   for a Timesheet submitted between the two reads. Otherwise `time_edits.record_edit` runs first,

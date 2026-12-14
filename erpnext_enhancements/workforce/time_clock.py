@@ -1062,7 +1062,7 @@ def _auto_close_verdict(doc, employee, at):
 	* no late clock-out has replaced its end before. One does once; the same time again is a
 	  repeated delivery (``"replay"``), and any other time is left alone;
 	* its hours are not on a submitted Timesheet (``timesheet_lock.submitted_timesheet_for``,
-	  v1.913.1). A manager's edit there is refused until the Timesheet is canceled or amended, and
+	  v1.914.1). A manager's edit there is refused until the Timesheet is canceled or amended, and
 	  so is the phone's clock-out, with the ``event_out_of_order`` it got before v1.913.0 and that
 	  Kremio Connect's contract asks of a provider for any clock-out before ``last_event_ms`` it
 	  does not take (TIMECLOCK.md, section 9). Left to :func:`_replace_auto_close_end`'s
