@@ -64,6 +64,12 @@ OFFLINE_REVIEW_AFTER_MINUTES = 10
 #: open span, so a point it let through is never refused here for the same reason.
 FUTURE_SKEW_MS = 5 * 60 * 1000
 
+#: An online event keeps the phone's time only within this of the site's clock: Kremio Connect's
+#: ``ONLINE_TOLERANCE_MS``. So an online event that lands before the person's latest event, when
+#: that event is not after the site's clock, is a live tap racing another client's event, and
+#: :func:`check_event_time` records it at that event's time rather than refusing it (v1.914.2).
+ONLINE_TOLERANCE_MS = 2 * 60 * 1000
+
 #: Before 2000-01-01 is a phone with no clock, not a time anyone worked.
 EARLIEST_MS = 946_684_800_000
 
@@ -725,6 +731,16 @@ def check_event_time(at_ms, received_ms, online, review_required, latest_ms, now
 	is held for approval, not refused. Refusing it left the person on the clock until the hourly
 	auto-close guessed an end; held, the time the phone recorded reaches a manager. It is still
 	refused as ``event_out_of_order`` when it falls before the person's latest event.
+
+	An online event before the person's latest one is moved, not refused, as Kremio Connect moves it
+	(:func:`_live_tap`, v1.914.2): it is recorded at the latest event's time. Kremio Connect makes
+	that move itself against ``last_event_ms``, except for a clock-out to a provider with the
+	``auto_close_end`` feature, which this one declares: there it checks only its own log and leaves
+	the rest to this check. Without the move here, a live clock-out tapped within two minutes of a
+	kiosk event, on a phone whose clock runs slow, was refused and the person told to add the time
+	as missed time (the kremio-connect#44 review's R2-L2). It applies to every kind, so this check
+	and Kremio Connect's agree for an event committed between Kremio Connect's read and the locking
+	read here.
 	"""
 	at_ms, too_old, hold = _lateness(at_ms, received_ms, online, review_required, now)
 	if too_old and kind != "out":
@@ -736,12 +752,30 @@ def check_event_time(at_ms, received_ms, online, review_required, latest_ms, now
 			max_age_minutes=OFFLINE_MAX_AGE_MINUTES,
 		)
 	if latest_ms is not None and at_ms < latest_ms:
+		if _live_tap(at_ms, received_ms, online, latest_ms):
+			return latest_ms, hold
 		raise Refusal(
 			"event_out_of_order",
 			_("This clock event happened before your latest one. Add the time as missed time."),
 			last_event_at=site_iso(ms_to_site_naive(latest_ms)),
 		)
 	return at_ms, hold
+
+
+def _live_tap(at_ms, received_ms, online, latest_ms):
+	"""Whether an event before the person's latest one (``at_ms < latest_ms``) is a live tap, to be
+	recorded at ``latest_ms`` rather than refused.
+
+	Kremio Connect's rule (``timeclock/actions.event_time``, kremio-connect#44): an online event, and
+	the latest event not after the site's clock (``received_ms``). An online ``at_ms`` is at most
+	``ONLINE_TOLERANCE_MS`` before ``received_ms``, so the move is never more than that and never past
+	now. This module doesn't rely on Kremio Connect for the bound, so it checks it as well: a time
+	further back than that is not a live tap, whatever the event says. A latest event after the site's
+	clock (a phone that ran fast, say) is still refused, as Kremio Connect refuses it, and an offline
+	event is never moved.
+	"""
+	received_ms = epoch_ms(received_ms, "received time")
+	return bool(online) and latest_ms <= received_ms and received_ms - at_ms <= ONLINE_TOLERANCE_MS
 
 
 def _lateness(at_ms, received_ms, online, review_required, now):
@@ -993,8 +1027,10 @@ def _late_clock_out(employee, event, received_ms, online, now):
 	It needs a Kremio Connect that knows the provider feature ``auto_close_end`` (0.12.0,
 	kremio-connect#44 at ``924e14e``). With it, Kremio Connect checks a clock-out's order only
 	against its own log for the person and no longer folds in :func:`last_event_ms`, so every other
-	clock-out still gets ``event_out_of_order`` from :func:`check_event_time` here. An older Kremio
-	Connect ignores the feature and refuses such a clock-out itself, before this runs, as before.
+	clock-out before it still gets ``event_out_of_order`` from :func:`check_event_time` here, except
+	an online one within two minutes, which is moved to the latest event's time as Kremio Connect
+	moves it (:func:`_live_tap`, v1.914.2). An older Kremio Connect ignores the feature and refuses
+	such a clock-out itself, before this runs, as before.
 
 	A repeated delivery of a clock-out already applied changes nothing and gets the same answer.
 	The answer carries no off-site verdict, for that reason; the interval's end anchor has it.

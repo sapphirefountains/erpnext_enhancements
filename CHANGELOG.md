@@ -98,6 +98,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refused before its email is read, and the Anthropic API is blocked too. The check now runs on
   production with the Chat app visible to one person. The module README and ADR 0020 say why.
 
+## [1.914.2] - 2026-12-14
+
+### Fixed
+
+- **A live Kremio clock-out tapped just after a kiosk event is recorded, not refused** (the
+  kremio-connect#44 review's R2-L2). Kremio Connect keeps an online event's phone time only when
+  it is within two minutes of the site's clock. So an online event can land up to two minutes
+  before an event the site timed itself, such as a kiosk resume a moment earlier, when the phone's
+  clock runs slow. Kremio Connect's own fix for that case (its L6, kremio-connect#44 at `e6d1e03`)
+  records such an event at the latest event's time instead of refusing it as `event_out_of_order`
+  and telling the person to "add the time as missed time" for a tap they just made. But for a
+  clock-out to a provider with the `auto_close_end` feature, which Sapphire declares (v1.913.0),
+  Kremio Connect checks order against its own log only, so it neither refuses nor moves the
+  clock-out against the kiosk's events. Sapphire's `check_event_time` then refused it.
+  - `workforce/time_clock.check_event_time` now makes the same move (`_live_tap`). An online event
+    that lands before the person's latest event, when that event is not after the site's clock,
+    is recorded at the latest event's time. It applies to every kind, so this check and Kremio
+    Connect's agree when a kiosk event lands between Kremio Connect's read and the locking read
+    here. For a clock-out it is the only place the move happens.
+  - **It is bounded here too**, not only by Kremio Connect: the event's time must be within
+    `ONLINE_TOLERANCE_MS` (two minutes, Kremio Connect's value) of the site's clock. So the move is
+    never more than two minutes and never past now. An offline event is never moved, a latest
+    event after the site's clock is still refused, and a flagged event keeps its hold.
+  - A clock-out moved onto a clock-in's time leaves a zero-length interval. `JobInterval.validate`
+    accepts that; it refuses only an end before the start.
+  - Tests: four new in `test_kremio_time_clock` (148). They cover the move for every kind; the
+    bounds at exactly two minutes and one ms past; a latest event at and after the site's clock;
+    an offline event left refused; a flagged event's hold; and the review's case end to end, a
+    kiosk resume at 11:59:40 then a phone clock-out at 11:59:20, refused offline and recorded at
+    11:59:40 online. Ten mutations, all caught.
+
 ## [1.914.1] - 2026-12-14
 
 ### Fixed
