@@ -433,8 +433,12 @@ thread.
        - **App visibility:** **Private**. It cannot be changed once saved.
        - **Installation settings:** **Individual + admin install**.
        - **App integrations:** **Chat app**.
-       - **OAuth scopes:** `https://www.googleapis.com/auth/chat.app.spaces`, and nothing else. Never
-         `chat.bot`: Google says not to list it here.
+       - **OAuth scopes:** `https://www.googleapis.com/auth/chat.app.spaces`. Never `chat.bot`: Google
+         says not to list it here. **The form arrives pre-filled** with the scopes on the project's
+         OAuth consent screen. On 2026-12-14 that was eleven, among them read access to Calendar,
+         Drive, Gmail, Tasks, Contacts and the directory. Delete them before saving, because the admin
+         approves whatever is listed. The approved app kept `userinfo.email` and `userinfo.profile`
+         next to `chat.app.spaces`, and it works with them.
        - **Developer information:** a name, website URL and email. Then **Save draft**.
     3. **Store Listing** (same SDK): the app name (50 characters at most, matching the Chat app's name),
        short and detailed descriptions, a category, icons of 32×32 and 128×128, a 220×140 card banner,
@@ -447,13 +451,30 @@ thread.
 
     1. **Menu ▸ Apps ▸ Google Workspace Marketplace apps ▸ Apps list.**
     2. **Install app**, find the app among the organization's private apps, and click it.
-    3. **Admin install ▸ Continue** (not **Individual install**, which is for the admin's own account).
-    4. Review the data access requirements, which list `chat.app.spaces`, and the developer terms and
-       policies.
-    5. **Everyone at your organization ▸ Finish.** Google does not allow it for one organizational unit
-       only.
-    6. Allow up to 24 hours, though Google says it usually takes less. Trusting the app under
-       **Security ▸ API controls ▸ App access control** does not grant this scope.
+    3. Review the listing's **Permissions** tab first: under "Admin install will also allow" it must
+       list only the `chat.app.spaces` wording (create conversations and spaces, see or update their
+       metadata).
+    4. **Admin install ▸ Continue** (not **Individual install**, which is for the admin's own account).
+       On 2026-12-14 the dialog stayed on screen after **Continue**, yet the install had gone through:
+       reload the listing, and it shows **Uninstall** and "can be removed from your organization's
+       users in the Google Admin Console". It installed for everyone. The app's **App Distribution**
+       read **ON for everyone**, and its **Data Access** read **Granted** for the listed scopes. The
+       dialog says an install can also be limited to organizational units or groups. Whether a
+       narrower install still grants this scope has not been tested.
+    5. **Expect a direct message to everyone.** An admin install adds the app to each person's
+       direct messages, which Google says can take up to 24 hours to appear. This app answers that
+       "added" event (`events.py`): a **Link my ERPNext account** card for someone who has not
+       linked, the refusal for someone whose Assistant Access is off, and the help text for someone
+       who has linked. Tell staff before installing.
+    6. Google says to allow up to 24 hours. On 2026-12-14 the check below passed within minutes.
+       Trusting the app under **Security ▸ API controls ▸ App access control** does not grant this
+       scope.
+
+    **The approval is for the whole Cloud project.** While the SDK is enabled, Google warns that the
+    Marketplace "may grant permissions to all OAuth clients in your project". So the service-account
+    keys of other integrations in the same project can also mint `chat.app.spaces` tokens. Prod's
+    Chat app shares its project with other integrations, by the operations manager's choice
+    (2026-12-14). Put the Chat app in a project of its own where that matters.
 
     **Then, in Claude Chat Settings, press Test connection.** Its **Space privacy check** line reads one
     space with the scope and posts nothing. "Works: Google says spaces/… is private" means it is done.
