@@ -197,6 +197,15 @@ gate's `ALWAYS_CARD_CLIENTS` names `claude-chat`, and a call from it skips both 
 (`assistant_tools/_gate.py`, tested in `tests/test_ai_gate_per_call.py`). That rule can only turn an
 immediate write into a card.
 
+**Only the person who asked decides a card from a space** (the operations manager's decision). The
+card's link is posted in a thread everyone in the space reads, and a confirmed action runs with the
+confirmer's rights. The Desk normally lets a System Manager decide anybody's card, for when its
+requester is away, so anyone with that role in the space could run a stranger's proposal as a System
+Manager. For a `claude-chat` card the confirm, cancel and reveal endpoints therefore refuse everyone
+but the requester unless the card's request was a direct message (`gating_api._requester_only`,
+tested in `tests/test_ai_gate_batch.py`). Any doubt counts as a space. A card from a direct message
+keeps the usual rule. The Desk still shows the buttons to a System Manager; the server refuses them.
+
 Changes are offered only while all three of these hold, checked on every question (fail closed):
 
 1. At least one change tool is ticked in Claude Chat Settings' tool table.

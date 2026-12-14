@@ -67,6 +67,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `ALWAYS_CARD_CLIENTS`: for `claude-chat` it skips both of its exemptions, the per-call rule that
     runs a Task moved to Working at once and the settings list that runs a Comment or ToDo at once.
     That can only turn an immediate write into a card. Each card links under the answer.
+  - **Only the person who asked decides a card from a space** (the operations manager's decision).
+    A card's link is posted in a thread everyone in the space reads, and a confirmed action runs with
+    the confirmer's rights. The Desk's usual rule also lets any System Manager decide anybody's card,
+    for when its requester is away, so anyone with that role in the space could have run a stranger's
+    proposal as a System Manager. `gating_api._check_identity` now refuses everyone but the requester
+    for a `claude-chat` card unless its request was a direct message (`_requester_only`), on confirm,
+    cancel and reveal alike. A card whose request is missing or cannot be read counts as from a space.
+    A card from a direct message, and every other assistant's card, keeps the usual rule. The server
+    is the guard: the form still shows a System Manager the buttons, and the click is refused.
   - **A note when a card is decided** (an `AI Pending Action` `on_update` hook). Executed, Failed,
     Canceled or Expired is posted where the answer went: the summary in a direct message or a
     private answer, only the outcome in a space's thread. The hook only queues, after the commit, and

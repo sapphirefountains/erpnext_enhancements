@@ -169,6 +169,14 @@ fails if a change tool is not one the gate counts as a write, or if `claude-chat
 where the answer was not public. The hook only queues, after the commit, and never raises: a note must
 never stop or slow a decision.
 
+**Only the asker decides a card from a space** (the operations manager's decision, 2026-12-14). The
+Desk lets a System Manager decide anybody's card, for when its requester is away. A card from a space
+is linked in a thread everyone there reads, and a confirmed action runs with the confirmer's rights,
+so that override would let anyone with the role in the space run someone else's proposal with System
+Manager rights. The confirm, cancel and reveal endpoints refuse everyone but the requester for a
+`claude-chat` card unless its request was a direct message, and any doubt counts as a space. The
+rule is enforced on the server; the buttons are not the guard.
+
 **Setup step 5 moved off TEST.** TEST's outbound lockdown blocks the fetch of Google's signing
 certificates and the Anthropic API, so every event there is refused before its email is read. The
 email check now runs on production with the Chat app visible to one person.

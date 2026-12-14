@@ -40,7 +40,8 @@ Instead of a result, the tool returns:
    change a link yourself; if there is no `approval_url`, name the action
    (*AI Governance → AI Pending Action*, `action_id`) instead. They also
    received a desk notification. Only they (or a System Manager) can click
-   **Confirm & Execute**. You cannot confirm it yourself, and no tool can.
+   **Confirm & Execute**; for a change asked for in a shared Google Chat space,
+   only they can. You cannot confirm it yourself, and no tool can.
 4. **Fetch the real outcome afterwards** with `check_ai_pending_action`
    (`action_id` from the envelope). Statuses:
    - `Pending` — still waiting; remind the user with its `approval_url`, and

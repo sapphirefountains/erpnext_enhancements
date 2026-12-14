@@ -2489,6 +2489,15 @@ class TestWiring(unittest.TestCase):
 		self.assertIn('getattr(local, "assistant_session_id", None)', gate)
 		# Every change is a card: the gate makes no exception for this client (its own suite tests how).
 		self.assertIn(m.constants.CLIENT_ID, _string_set(gate, "ALWAYS_CARD_CLIENTS"))
+		# Only the asker may decide a card from a shared space: the confirm endpoints know this client by
+		# their own copy of its id, and read where it was asked from the request's space_kind.
+		api = _read("assistant_tools/gating_api.py")
+		copy = ast.literal_eval(api.split("CLAUDE_CHAT_CLIENT_ID = ", 1)[1].splitlines()[0])
+		self.assertEqual(copy, m.constants.CLIENT_ID)
+		self.assertIn('frappe.db.get_value("Claude Chat Request", request, "space_kind")', api)
+		request = json.loads(_read("claude_chat/doctype/claude_chat_request/claude_chat_request.json"))
+		(space_kind,) = [f for f in request["fields"] if f["fieldname"] == "space_kind"]
+		self.assertIn("Direct message", space_kind["options"].split("\n"))
 
 	def test_changes_are_off_until_ticked_and_the_note_hook_is_wired(self):
 		doc = json.loads(_read("claude_chat/doctype/claude_chat_settings/claude_chat_settings.json"))
