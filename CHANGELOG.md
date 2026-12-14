@@ -7,6 +7,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.913.0] - 2026-12-14
+
+### Added
+
+- **A late clock-out from the Kremio app replaces the auto-close's guessed end, held for
+  approval** (the operations manager's decision, 2026-12-14). The hourly auto-close
+  (`workforce/sweeper.py`) ends an interval nobody clocked out of, 14 hours after it started on
+  Sapphire, at a guessed end: the pause, else the last location point, else start + 14 h. A phone
+  that was offline can clock out before that end and reach the site after it. Until now that
+  clock-out was refused, `not_in` or `event_out_of_order`, and the time the phone recorded was
+  lost; the person had to file a Missed Clock-Out correction for a time the phone already had.
+  Now `workforce/time_clock._late_clock_out` sets the end to the phone's time, held through the
+  time-edit approval exactly as a late clock-out on an open interval is: Waiting, out of payroll,
+  its Timesheet line off, the approver told. Kremio gets `held_for_review: true`.
+  - **It acts only when every one of these holds,** and anything else keeps the answer it always
+    had. The clock-out is held: more than 10 minutes late while offline, older than 12 hours, or
+    flagged `review_required` by Kremio Connect. An on-time clock-out never moves an end a manager
+    may already have read. It belongs to exactly one of the person's intervals: the event's
+    `interval_id` when it carries one, else the interval whose span holds its time. A second
+    candidate makes it ambiguous, and nothing changes. That interval was ended by the auto-close
+    and nobody has changed its end since. The phone's time is strictly after the start and
+    strictly before the guessed end: one at the start would leave nothing, and one at or after the
+    guessed end would not move it earlier. Only a clock-out takes this path, never a clock-in,
+    break or switch, and the kiosk never does: its clock-out is always now.
+  - **The marker is two new Job Interval fields, with no default and no backfill.** The sweeper
+    now writes the guessed end into `auto_close_end` as well as `end_time`, and `late_clock_out`
+    keeps the phone's time once it replaced the end. "Ended by the auto-close" means Completed,
+    `auto_closed`, `end_time` still equal to `auto_close_end`, not `corrected`, and no edit waiting
+    or sent back. A person's correction or a manager's edit of the end breaks it. Job Interval is a
+    normal doctype, so a default would be written into every existing row by the `ALTER` that adds
+    the column. With none, every interval auto-closed before this release has no `auto_close_end`
+    and never qualifies. That is deliberately conservative: guessing which old ends are still the
+    auto-close's would mean a patch writing prod data, and none is needed.
+  - **Approving keeps the phone's end; sending it back puts the guessed end back** (new
+    `time_edits.is_auto_close_replacement` and `_keep_auto_close_end`). This is the one send back
+    that restores something. Every other send back leaves the interval out of payroll until it is
+    edited again, but this interval counted with the guessed end before the phone's clock-out
+    arrived. Leaving it out over a rejected phone time would cost the person pay for a sync delay.
+    So the end returns to `auto_close_end`, the phone's end anchor is cleared, health is scored
+    again, and the interval is **Approved** and counts as it did. The review note starts "The app's
+    clock-out was not approved", and the employee is emailed that the guessed end stays
+    (`notify_auto_close_end_kept`). It applies only while the edit is exactly that one: Waiting,
+    the end still the phone's time, the end before the edit the guessed end, and the start
+    unchanged. Anything edited while it waited makes it an ordinary edit, sent back as any other.
+  - **The approver reads why.** The note gives the phone's clock-out time, how late it reached the
+    site, the guessed end it replaces, and that approving sets the end to the phone's time while
+    sending it back keeps the guessed end. `record_edit` runs before the change, so the approvals
+    page shows "End <guessed> to <phone>".
+  - **A day already on a submitted Timesheet is refused exactly as a manager's edit is.**
+    `timesheet_lock.assert_not_locked` raises before anything changes, and Kremio Connect returns
+    it to the phone as `validation_error`. A day on a Draft Timesheet is not locked: the resync
+    takes the line off and writes none while the interval waits.
+  - **A repeated delivery changes nothing and gets the same answer,** before or after a manager
+    decides, because `late_clock_out` stays as the record. A different late clock-out for the same
+    interval is left alone. The answer carries no off-site verdict for that reason; the interval's
+    end anchor has it, with the kiosk's own verdict (`_valid_coords`, `_distance_to_site`,
+    `_is_offsite`).
+  - **Read with a lock.** The candidates come from a plain read, then the one interval is read
+    again `FOR UPDATE` and judged on that read, so an edit a manager committed a moment ago is
+    seen. The person's Employee row is already locked, as for every clock event.
+  - **It skips `check_event_time`, and nothing else.** The guessed end, and any event after it, is
+    later than the phone's clock-out by definition, so the out-of-order rule would refuse every one
+    of these. Only a clock-out that passed every check above skips it.
+  - **The provider declares a new feature, `auto_close_end`, and it does something only with a
+    Kremio Connect that knows it** (0.12.0, kremio-connect#44 at `924e14e`, unreleased). Kremio
+    Connect checks order before it calls the provider (`TIMECLOCK.md` §9), against the later of its
+    own latest event and the provider's `last_event_ms`, and that includes the guessed end. With
+    the feature, for a clock-out it checks only its own log for the person, which holds neither the
+    guessed end nor a kiosk clock-in, and leaves the rest to the provider. So every clock-out that
+    is not this case still gets `event_out_of_order` from `check_event_time` here, and a test holds
+    that. Every other kind, and a provider without the feature, is unchanged. An older Kremio
+    Connect ignores the feature and still refuses such a clock-out itself, as before.
+    `last_event_ms` is unchanged. Kremio Connect is not installed on Sapphire in any case, so
+    nothing changes at runtime until it is.
+  - New tests: 27 in `test_kremio_time_clock` (142), 8 in `test_time_edit_approval` (104) and 2 in
+    `test_workforce_sweeper` (16). They cover the window's four edges, `event_out_of_order` from the
+    provider outside the window, the declared feature, intervals a person, a manager
+    or a correction closed or changed, a reopened interval, an edit waiting or sent back, the
+    other kinds, a later interval, the day lock, the interval id (a list included, which a filter
+    would read as an operator), ambiguity, another person's interval, the minutes before migrate,
+    repeated delivery, and approve and send back. 52 mutations of the new rules were run and 51
+    fail the suites. The one that survives removes a guard in `is_auto_close_replacement` that
+    the end comparison already covers; it stays because `frappe.utils.get_datetime(None)` returns
+    now, not None.
+  - **Deploy:** `bench migrate` adds the two nullable Datetime columns. No patch, and nothing
+    writes existing rows.
+
 ## [1.912.0] - 2026-12-14
 
 ### Added
