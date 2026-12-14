@@ -55,7 +55,12 @@ has to hold everything the asker's copy held.
 **And the space itself:** a space is answered in its thread only when Google says it is PRIVATE
 (``accessSettings.accessState``). One that people outside it can find and preview (DISCOVERABLE), or
 that says nothing, is answered privately, because the member list may not be everyone who can read the
-thread. A group chat has no access settings and only its members read it. The whole check has a time budget; past it, the answer is private.
+thread. A group chat has no access settings and only its members read it. Google gives a named space's
+``accessSettings`` only to the ``chat.app.spaces`` scope, which a Google Workspace admin must approve,
+and never to the ``chat.bot`` the app posts with, so a named space is read a second time with that scope
+(:func:`space_access`). When that read fails (the scope not approved, no key stored, any error), the
+answer is private and **Why Private** says why (:func:`privacy_read_problem`). The whole check has a time
+budget; past it, the answer is private.
 
 What it does not cover, written down in the module README: someone who joins the space later reads the
 thread's history, and the rule is checked when the answer is posted, not when it is read.
@@ -305,7 +310,9 @@ def space_members(doc):
 
 	from erpnext_enhancements.claude_chat import chat_api
 
-	problem = space_problem(chat_api.get_space(doc.space))
+	space, problem = space_access(doc.space)
+	if problem is None:
+		problem = space_problem(space)
 	if problem:
 		return [], problem
 	chat_users, problem = classify_members(chat_api.list_members(doc.space), doc.chat_user)
@@ -332,12 +339,70 @@ def space_members(doc):
 	return users, None
 
 
+def space_access(space_name):
+	"""The space as the rule judges it, and why it cannot be judged: ``(space, problem)``.
+
+	``spaces.get`` with ``chat.bot`` first, which says what kind of space it is. A group chat or a direct
+	message needs nothing more. Anything else, a space whose kind Google does not say included, is read
+	again with ``chat.app.spaces`` (:func:`chat_api.get_space_access`), the only read Google fills
+	``accessSettings`` in for, and that read decides. It is never mixed with the first: a failure gives
+	the problem from :func:`privacy_read_problem`, and the answer goes privately."""
+	from erpnext_enhancements.claude_chat import chat_api
+
+	space = chat_api.get_space(space_name)
+	if not needs_access_read(space):
+		return space, None
+	try:
+		return chat_api.get_space_access(space_name), None
+	except Exception as e:
+		return None, privacy_read_problem(e)
+
+
+def needs_access_read(space):
+	"""Whether a space read with ``chat.bot`` must be read again with ``chat.app.spaces`` to learn whether
+	it is private: anything but a group chat or a direct message. A read that failed outright needs no
+	second read; :func:`space_problem` refuses it. Pure."""
+	if not isinstance(space, dict) or not space.get("name"):
+		return False
+	return space.get("spaceType") not in ("GROUP_CHAT", "DIRECT_MESSAGE")
+
+
+def privacy_read_problem(error):
+	"""Why the ``chat.app.spaces`` read of a named space failed, as the request's **Why Private** says it.
+	Pure. The reason is stored on the request, never posted in the thread."""
+	status = getattr(error, "status", None)
+	detail = str(getattr(error, "detail", "") or "")
+	unsaid = "so Google did not say whether the space is private"
+	if status == c.NO_SERVICE_KEY:
+		return (
+			"no service account key is stored in Claude Chat Settings, and only the admin-approved "
+			f"chat.app.spaces scope, read with one, tells whether a space is private; {unsaid}"
+		)
+	if status == c.SPACES_TOKEN_REFUSED:
+		return (
+			"Google issued no chat.app.spaces token for the stored service account key (has a Google "
+			f"Workspace admin approved the scope for this app?), {unsaid}"
+		)
+	if status == 403 and "administrator must grant" in detail.lower():
+		return f"a Google Workspace admin has not approved the chat.app.spaces scope for this app, {unsaid}"
+	if status == 403:
+		return (
+			"Google refused the chat.app.spaces read (403; has a Google Workspace admin approved the scope "
+			f"for this app?), {unsaid}"
+		)
+	if status == "settings":
+		return f"the service account key in Claude Chat Settings could not be used, {unsaid}"
+	what = status if status is not None else type(error).__name__
+	return f"the chat.app.spaces read of the space failed ({what}), {unsaid}"
+
+
 def space_problem(space):
 	"""Why a space's member list may not be everyone who can read its thread, or None. Pure.
 
-	Google fills in ``accessSettings`` only for a ``spaceType`` of SPACE; a group chat (and a direct
-	message) has none, and only its members read it. Anything else must say PRIVATE: a space that says
-	nothing is treated like one people outside it can find."""
+	Google fills in ``accessSettings`` only for a ``spaceType`` of SPACE, and only when the space is read
+	with ``chat.app.spaces`` (:func:`space_access`); a group chat (and a direct message) has none, and
+	only its members read it. Anything else must say PRIVATE: a space that says nothing is treated like
+	one people outside it can find."""
 	if not isinstance(space, dict) or not space.get("name"):
 		return "the space could not be read"
 	if space.get("spaceType") in ("GROUP_CHAT", "DIRECT_MESSAGE"):

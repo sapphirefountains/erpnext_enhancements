@@ -165,6 +165,18 @@ account. It is private too unless Google says the space is PRIVATE (`spaces.get`
 `accessSettings.accessState`): one that people outside it can find and read, or one that says nothing,
 may have readers who are not on the member list. A group chat has no access settings, and only its
 members read it.
+
+**Google tells only an admin-approved scope whether a space is private.** `spaces.get` fills in
+`accessSettings` "only … when using the `chat.app.spaces` scope", never for the `chat.bot` scope the app
+posts with. So a named space is read twice: once with `chat.bot`, which says what kind of space it is,
+and, unless it is a group chat or a direct message, again with `chat.app.spaces`
+(`chat_api.get_space_access`), which decides. That second token comes from the stored service account
+key (the VM's metadata server issues no Chat scopes), is cached apart from the `chat.bot` one, and is used
+for nothing else. Google answers a call made with it only once a Google Workspace admin has approved the
+scope for this app ([setup step 11](#setup)). Until then, or with no key stored, or on any error, the
+answer goes privately and **Why Private** says which ([Troubleshooting](#troubleshooting-answers-in-a-space-go-privately)).
+Before v1.919.0 the app read spaces with `chat.bot` alone, so every answer in a named space went
+privately with "Google did not say the space is private".
 **So in practice, everyone in a space links once before answers appear in its threads.**
 
 **May they read it.** For each person and record: Frappe's own
@@ -279,7 +291,7 @@ module load.
 | [`agent.py`](agent.py) | The background job: the Claude loop, tools, the live reply, usage and cost, whether changes are offered |
 | [`room.py`](room.py) | The room rule: what an answer came from, who is in the space, and whether each of them may read it |
 | [`changes.py`](changes.py) | The note in Chat when a card Claude proposed is decided (an `AI Pending Action` `on_update` hook) |
-| [`chat_api.py`](chat_api.py) | Posting, editing and private messages as the Chat app (`chat.bot` scope), and a space's members |
+| [`chat_api.py`](chat_api.py) | Posting, editing and private messages as the Chat app (`chat.bot` scope), a space's members, and whether a named space is private (`chat.app.spaces`, admin-approved) |
 | [`formatting.py`](formatting.py) | Markdown to Chat markup, splitting, the checklist and footer |
 | [`link.py`](link.py) | The account link: tokens, the rules, the confirm endpoint |
 | [`settings.py`](settings.py) | Reading Claude Chat Settings, **Test connection**, storing a service account key |
@@ -301,7 +313,9 @@ module load.
 ## Setup
 
 Every step below is done by a person; nothing in the deploy does them. **Enabled** stays unticked
-until **Test connection** passes every check.
+until **Test connection** passes every check but **Space privacy check**, which waits on a Google
+Workspace admin's approval (step 11) and only decides whether answers in a named space can go in its
+thread.
 
 1. **Install the Claude library on the bench, once.** An app deploy runs `bench migrate` and
    `bench build` but not `bench setup requirements`, so a new package in `pyproject.toml` reaches
@@ -339,9 +353,10 @@ until **Test connection** passes every check.
 
 4. **Claude Chat Settings** (Desk, System Manager): the project number, the audience you chose,
    the endpoint URL (when the audience is the URL), the allowed domain, the API key, and the model
-   (`claude-opus-5-5` by default), effort and round limit. If the Chat app is configured in a
-   different Google Cloud project from the VM, create a service account key there and store it with
-   **Set Service Account Key**; otherwise leave it empty.
+   (`claude-opus-5-5` by default), effort and round limit. Store a service account key of the Chat
+   app's Google Cloud project with **Set Service Account Key**: the space privacy check (step 11) cannot
+   run without one, and posting falls back to it if the VM's own account cannot post. A service account
+   with no IAM roles is enough; Chat accepts any service account of the project as the app.
 
 5. **Confirm that events carry the person's email, on production, with the app visible to you
    alone.** Every event that names no email is refused (the allowed domain is required while
@@ -357,8 +372,8 @@ until **Test connection** passes every check.
 6. **Tools, then Test connection.** Press **Setup ▸ Load tools**, tick the read tools Claude may use
    in Chat (every row arrives unticked), and save; leave the change tools unticked for now (step 10). Then
    press **Test connection**. It checks the gateway account, the library, the API key, posting to
-   Chat, the tools on for you, the spaces, and the event settings. Fix anything it flags, then tick
-   **Enabled** and save. If it says the gateway account is missing (its patch failed once, and
+   Chat, the tools on for you, the spaces, whether the space privacy check can run (step 11), and the
+   event settings. Fix anything it flags but the space privacy check, then tick **Enabled** and save. If it says the gateway account is missing (its patch failed once, and
    `bench migrate` never retries a patch recorded in `tabPatch Log`), create it with the first line,
    and retire the v1.898.0 account at the old `.invalid` address with the second:
 
@@ -383,10 +398,9 @@ until **Test connection** passes every check.
    request's **Why Private** says what stopped an answer going in the thread. Untick the row to stop
    Claude posting there; a question it was already working on gets no answer in the space, and its
    "Working on it" message says so.
-   **Check the first answer in a PRIVATE space.** It must go in the thread once everyone there has
-   linked. If its **Why Private** says "Google did not say the space is private", Google leaves
-   `accessSettings.accessState` out of a space read with app auth, every space answer will go
-   privately, and the rule needs another way to tell; tell whoever maintains this module.
+   **Answers in a named space go privately until step 11 is done**, because only the admin-approved
+   `chat.app.spaces` scope tells the rule the space is private. A group chat (a conversation of a few
+   people with no name) needs no approval.
 
 10. **Changes (optional).** First, the check nothing bench-free can make: on TEST, with **AI write
     gating** on, call `create_document` through Frappe Assistant Core (the MCP connector will do). It
@@ -399,6 +413,71 @@ until **Test connection** passes every check.
     Claude in Chat to create a record: it must answer with a card, and the record must not exist until
     the card is confirmed.
 
+11. **Approve the space privacy check (`chat.app.spaces`), so answers can go in a named space's
+    thread.** This is Google's "app authentication with administrator approval". It is generally
+    available, not part of the Developer Preview Program (checked 2026-12-14). It has two halves: the
+    operations manager publishes the app privately to the organization in Google Cloud, then a Google
+    Workspace admin approves it in the Admin console. Nothing here can be done from ERPNext, and the
+    deploy does none of it. The steps follow Google's pages
+    [authenticate as a Chat app](https://developers.google.com/workspace/chat/authenticate-authorize-chat-app)
+    and [set up app authorization for Chat](https://knowledge.workspace.google.com/admin/chat/set-up-app-authorization-for-chat).
+
+    **In Google Cloud console**, in the project of the Chat app and the VM, as a project owner:
+
+    1. **Menu ▸ IAM & Admin ▸ Service Accounts**, click the service account whose key is stored in
+       Claude Chat Settings (**Set Service Account Key** showed its `client_email`), then **Advanced
+       settings ▸ Create Google Workspace Marketplace-compatible OAuth client ▸ Continue**. It must be
+       that service account: the approval is for its OAuth client, and the token is made from its key.
+    2. Enable the **Google Workspace Marketplace SDK**, then open **Menu ▸ APIs & Services ▸ Enabled APIs
+       & services ▸ Google Workspace Marketplace SDK ▸ App Configuration**:
+       - **App visibility:** **Private**. It cannot be changed once saved.
+       - **Installation settings:** **Individual + admin install**.
+       - **App integrations:** **Chat app**.
+       - **OAuth scopes:** `https://www.googleapis.com/auth/chat.app.spaces`, and nothing else. Never
+         `chat.bot`: Google says not to list it here.
+       - **Developer information:** a name, website URL and email. Then **Save draft**.
+    3. **Store Listing** (same SDK): the app name (50 characters at most, matching the Chat app's name),
+       short and detailed descriptions, a category, icons of 32×32 and 128×128, a 220×140 card banner,
+       at least one screenshot, and links to terms of service, a privacy policy and support. Then
+       **Publish**. A private listing is published at once, without review by Google.
+    4. **Google Chat API ▸ Configuration**: the **App status** must be **Live**.
+
+    **In the Google Admin console**, as an admin with the **Google Workspace Marketplace administrator**
+    privilege:
+
+    1. **Menu ▸ Apps ▸ Google Workspace Marketplace apps ▸ Apps list.**
+    2. **Install app**, find the app among the organization's private apps, and click it.
+    3. **Admin install ▸ Continue** (not **Individual install**, which is for the admin's own account).
+    4. Review the data access requirements, which list `chat.app.spaces`, and the developer terms and
+       policies.
+    5. **Everyone at your organization ▸ Finish.** Google does not allow it for one organizational unit
+       only.
+    6. Allow up to 24 hours, though Google says it usually takes less. Trusting the app under
+       **Security ▸ API controls ▸ App access control** does not grant this scope.
+
+    **Then, in Claude Chat Settings, press Test connection.** Its **Space privacy check** line reads one
+    space with the scope and posts nothing. "Works: Google says spaces/… is private" means it is done.
+    Mention the app in that space: once everyone there has linked and may read what the answer drew on,
+    the answer goes in the thread. To undo it, uninstall the app, or change who it is installed for,
+    under **Apps ▸ Google Workspace Marketplace apps ▸ Apps list**. The line then fails again, and
+    answers in named spaces go privately.
+
+## Troubleshooting: answers in a space go privately
+
+The request's **Why Private** says what stopped the answer going in the thread. For the space itself:
+
+| Why Private says | What it means | What to do |
+|---|---|---|
+| "a Google Workspace admin has not approved the chat.app.spaces scope" | Google refused the privacy read with its own wording for a missing approval | Setup step 11, the Admin console half; allow up to 24 hours |
+| "Google refused the chat.app.spaces read (403 …)" or "Google issued no chat.app.spaces token" | A refusal Google did not word as a missing approval: usually step 11 not done, or done for another service account | Check step 11 was done for the service account whose key is stored; press **Test connection** |
+| "no service account key is stored" | The privacy read needs the key; there is no keyless way | **Set Service Account Key** (setup step 4) |
+| "the service account key … could not be used" | The stored key is not valid JSON, or not a service account key | Store the key file again |
+| "people outside the space can find it and read it" | The space is DISCOVERABLE in Chat | Make it restricted in the space's settings in Chat, or accept private answers there |
+| "Google did not say the space is private" | Google answered the approved read but gave no access state | Tell whoever maintains this module |
+
+**Test connection** gives the same reasons on its **Space privacy check** line, without a question
+having to go privately first. Group chats and direct messages never use the scope.
+
 ## Known limits
 
 - **The room rule is checked when the answer is posted.** Someone who joins the space later can read
@@ -406,6 +485,15 @@ until **Test connection** passes every check.
   setting for the space decides how far back they can see.
 - **A space that hides its member list from apps** gets private answers only: the rule cannot see
   everyone, so it never posts in the thread.
+- **A named space answers in its thread only with a Google Workspace admin's approval** of the
+  `chat.app.spaces` scope ([setup step 11](#setup)). Google gives a space's access state to no other
+  scope the app can hold. Without the approval, or without a stored key, every answer in a named space
+  goes privately. Group chats need no approval.
+- **`chat.app.spaces` is wider than the one read it is used for.** `spaces.get` accepts no read-only
+  variant, and with the scope the app may also create spaces and change the settings of spaces it is in.
+  This app only reads with it (`chat_api.get_space_access`), but whoever holds the stored key holds that
+  power too. Keep the key in Claude Chat Settings only, and uninstall the app in the Admin console to
+  withdraw the approval.
 - **Most app tools make an answer private in a space**, because their boards and summaries read
   records the rule cannot list. Claude is told to answer from the record tools first there
   ([above](#answers-in-a-space-the-room-rule)), so a question about one record, or a list, can be
