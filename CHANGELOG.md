@@ -52,8 +52,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     is otherwise signed in as Administrator, who reads everything: the KPI Snapshot hook (below) would
     have let a Finance snapshot into a thread for anyone. The levels are the asker's, since
     Frappe Assistant Core 3.4.0 hands Claude only the fields the asker may read, or every level the
-    doctype uses with an older FAC. A list needs unrestricted read, with each `permission_query_conditions`
-    hook (the doctype's own and `"*"`) called for that person as Frappe calls it. Answers never
+    doctype uses with an older FAC. **A named record must also read for each member as it read for
+    Claude:** a fresh copy goes through its controller's `apply_fieldlevel_read_permissions` signed in
+    as the member, another signed in as the asker (FAC's `readable_doc_dict` reads it that way), and
+    the member's copy must hold everything the asker's held, child rows matched by name, with a field
+    removed or masked for a reader counted as unread and the two timestamps left out. Any failure
+    means not readable. Opening a record is not all of what a reader sees: KPI Snapshot's controller
+    drops the revenue and margin rows for anyone without Accounts Manager or System Manager after its
+    department hook has let them in, so an Accounts Manager's answer quoting a Sales snapshot's
+    revenue row would have gone into a thread a Sales member reads. The comparison is "holds", not
+    "equals": a member may read more than the asker, which the field levels already allow and which
+    leaks nothing, and equality would send an answer private whenever a manager is in the space. It
+    covers any later controller that hides more in the same way, and Frappe's own masked fields. A
+    list needs unrestricted read, with each `permission_query_conditions` hook (the doctype's own and
+    `"*"`) called for that person as Frappe calls it. Answers never
     mention anyone, and in a space the live checklist shows only a count of steps. **The call is
     `frappe.permissions.has_permission`, not `frappe.has_permission`:** at frappe 16.63.2 only the first
     takes `print_logs`, and the second raises `TypeError`, which the rule's fail-closed catch would
@@ -84,6 +96,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Claude Chat Request** records where each answer went (Direct message, Thread or Private), why
     a space's answer went privately, and the cards it proposed. **Test connection** reports the tools
     on, whether changes are on (and which condition is missing), and the spaces.
+  - **Two checks to make live, which nothing bench-free can show** (setup steps 9 and 10 in the
+    module README):
+    - On production, a PRIVATE space read with app auth (`spaces.get`) must return
+      `accessSettings.accessState`. If Google leaves it out for app auth, every answer in a space goes
+      privately: safe, but it makes spaces useless.
+    - On TEST, with AI write gating on, `create_document` from Frappe Assistant Core must come back as
+      an AI Pending Action card and create no record. Then the same from Chat on production, before
+      any other change tool is ticked.
 
 ### Fixed
 

@@ -164,7 +164,20 @@ until v1.915.0 the KPI Snapshot hook read `frappe.get_roles()` with no user, so 
 would have passed for everyone in a space. Frappe Assistant Core from 3.4.0 hands Claude only
 the fields the asker may read (`readable_doc_dict`), so every level the asker reads must be one the
 person reads too; with an older FAC, which hands over every field, the person must read every level the
-doctype and its child tables use. The rule checks which FAC it is running with. A whole doctype needs
+doctype and its child tables use. The rule checks which FAC it is running with.
+
+**And it must read the same for them.** Opening a record is not all of what a reader sees. Frappe's
+`apply_fieldlevel_read_permissions` masks fields per person, and a controller can override it to hide
+more: KPI Snapshot's drops the revenue and margin rows for anyone without Accounts Manager or System
+Manager, after its department hook has let a Sales member in. So for each named record the rule reads a
+fresh copy through that method signed in as the person, and another signed in as the asker (what
+Claude was shown; the whole record with an older FAC), and the person's copy must hold everything the
+asker's held: every field with the same value, every child row by name. A field removed or masked for
+a reader counts as unread, and `creation` and `modified` are left out. A person who may read *more*
+than the asker passes, since that leaks nothing; requiring the two to be equal would send an answer
+private whenever a manager is in the space. Any failure means not readable.
+
+A whole doctype needs
 unrestricted read: through a role not limited to the owner, no User Permissions on the person at all,
 no list condition for them from any `permission_query_conditions` hook (the doctype's own or `"*"`,
 each called for that person as Frappe calls it), and no Permission Query server script on the doctype.
@@ -358,6 +371,10 @@ until **Test connection** passes every check.
    request's **Why Private** says what stopped an answer going in the thread. Untick the row to stop
    Claude posting there; a question it was already working on gets no answer in the space, and its
    "Working on it" message says so.
+   **Check the first answer in a PRIVATE space.** It must go in the thread once everyone there has
+   linked. If its **Why Private** says "Google did not say the space is private", Google leaves
+   `accessSettings.accessState` out of a space read with app auth, every space answer will go
+   privately, and the rule needs another way to tell; tell whoever maintains this module.
 
 10. **Changes (optional).** First, the check nothing bench-free can make: on TEST, with **AI write
     gating** on, call `create_document` through Frappe Assistant Core (the MCP connector will do). It
@@ -366,7 +383,9 @@ until **Test connection** passes every check.
     anywhere. Then, on production: turn on **AI write gating** in ERPNext Enhancements Settings if it
     is not on, tick the change tools to give in Claude Chat Settings' tool table, save, and press
     **Test connection**: its **Changes** line must say "On". Then ask for a small change and confirm
-    the card in the Desk. A note about it appears in Chat.
+    the card in the Desk. A note about it appears in Chat. Before ticking any other change tool, ask
+    Claude in Chat to create a record: it must answer with a card, and the record must not exist until
+    the card is confirmed.
 
 ## Known limits
 

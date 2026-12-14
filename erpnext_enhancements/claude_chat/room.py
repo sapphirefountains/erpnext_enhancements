@@ -43,7 +43,10 @@ read every level the asker reads; with an older FAC, which returns every field, 
 every level the doctype (and its child tables) uses. For a whole doctype: read through a role that is not
 limited to the owner, no User Permissions on the person at all, and no list condition for them from any
 ``permission_query_conditions`` hook (the doctype's own or ``"*"``, as ERPNext registers) or Permission
-Query server script, each evaluated for that person as Frappe would.
+Query server script, each evaluated for that person as Frappe would. A record must also read for the
+person as it read for Claude: a fresh copy through its controller's ``apply_fieldlevel_read_permissions``
+(field levels, masked fields, and a controller's own rule, such as KPI Snapshot hiding its revenue rows)
+has to hold everything the asker's copy held.
 
 **And the space itself:** a space is answered in its thread only when Google says it is PRIVATE
 (``accessSettings.accessState``). One that people outside it can find and preview (DISCOVERABLE), or
@@ -345,13 +348,21 @@ class Reader:
 	Each check runs signed in as the person it is about (``frappe.set_user``). Frappe passes that person
 	to every permission hook as ``user``, but a hook can still read the session instead: the KPI
 	Snapshot hook read ``frappe.get_roles()`` with no user until v1.915.0, and the job is signed in as
-	Administrator here, so a Finance snapshot would have passed for anyone. :meth:`close` signs back in as whoever
-	was signed in before the first check; :func:`check` always calls it."""
+	Administrator here, so a Finance snapshot would have passed for anyone. :meth:`close` signs back in
+	as whoever was signed in before the first check; :func:`check` always calls it.
+
+	A record also has to read the same for the person as it read for Claude (:meth:`_view`,
+	:func:`covers`). Permission to open a record is not the whole of what a reader sees: Frappe's
+	``apply_fieldlevel_read_permissions`` masks fields per person, and a controller can override it to
+	hide more. KPI Snapshot's drops its revenue and margin rows for anyone without Accounts Manager or
+	System Manager, so its has_permission and its field levels pass a Sales member who would never see
+	the revenue rows an Accounts Manager's answer quoted."""
 
 	def __init__(self, asker):
 		self.asker = asker
 		self.cache = {}
 		self.docs = {}
+		self.shown = {}
 		self.fields_filtered = fac_filters_fields()
 		self.signed_in_before = None
 
@@ -405,8 +416,97 @@ class Reader:
 			if key not in self.docs:
 				self.docs[key] = frappe.get_lazy_doc(doctype, name)
 			# frappe.permissions', not frappe's: only this one takes print_logs (frappe 16.63.2)
-			return bool(has_permission(doctype, "read", doc=self.docs[key], user=user, print_logs=False))
+			if not has_permission(doctype, "read", doc=self.docs[key], user=user, print_logs=False):
+				return False
+			seen = self._view(doctype, name)  # signed in as the person, by can_read
+			return covers(seen, self._shown(doctype, name))
 		return unrestricted_read(meta, user)
+
+	def _view(self, doctype, name):
+		"""The record as the signed-in person reads it: a fresh copy through its controller's
+		``apply_fieldlevel_read_permissions``, as ``frappe.client.get`` and Frappe Assistant Core's
+		``readable_doc_dict`` both pass it. That drops the fields above the person's levels, masks the
+		fields masked for them, and runs any rule of the controller's own."""
+		import frappe
+
+		doc = frappe.get_doc(doctype, name)
+		doc.apply_fieldlevel_read_permissions()
+		return readable(doc)
+
+	def _shown(self, doctype, name):
+		"""The record as Claude was shown it, once per request: the asker's view with Frappe Assistant
+		Core from 3.4.0, which reads it through ``readable_doc_dict``; the whole record before that."""
+		key = (doctype, name)
+		if key not in self.shown:
+			if self.fields_filtered:
+				self._sign_in_as(self.asker)
+				self.shown[key] = self._view(doctype, name)
+			else:
+				import frappe
+
+				self.shown[key] = readable(frappe.get_doc(doctype, name))
+		return self.shown[key]
+
+
+#: Stamped by every save, so two reads of one record a moment apart can differ in them alone.
+TIMESTAMPS = frozenset({"creation", "modified"})
+
+
+def readable(doc):
+	"""``doc`` as a dict of what its reader can see, after ``apply_fieldlevel_read_permissions``.
+
+	A field that call removed is left out, never filled in: ``as_dict`` reads a removed field as missing
+	and casts it, so a number the reader may not see comes back as 0, and a reader who may see it would
+	seem to be shown a different value. A masked field is left out as well, since it shows its reader
+	nothing. Child rows are read the same way. The two timestamps are left out (:data:`TIMESTAMPS`)."""
+	held = vars(doc)
+	masked = (getattr(doc, "flags", None) or {}).get("masked_fieldnames") or ()
+	view = {}
+	for key, value in doc.as_dict(convert_dates_to_str=True).items():
+		if key in TIMESTAMPS or key in masked:
+			continue
+		if key not in held and not _is_virtual(doc, key):
+			continue
+		if isinstance(value, list) and isinstance(held.get(key), list):
+			value = [
+				readable(row) if hasattr(row, "as_dict") else item
+				for row, item in zip(held[key], value, strict=True)
+			]
+		view[key] = value
+	return view
+
+
+def _is_virtual(doc, fieldname):
+	"""Whether ``fieldname`` is a virtual field of ``doc``, which is computed and never held. ``as_dict``
+	already leaves one out for a reader who may not see it."""
+	try:
+		return bool(getattr(doc.meta.get_field(fieldname), "is_virtual", False))
+	except Exception:
+		return False
+
+
+def covers(seen, shown):
+	"""Whether ``seen`` (a record as a person reads it) holds everything in ``shown`` (as Claude was
+	shown it); both come from :func:`readable`. Pure. A dict holds every key with a covered value; a
+	child table holds every row, matched by name; anything else is equal. Not equality: a person may
+	read more than the asker, which the field-level bar already allows and which leaks nothing, and
+	equality would send an answer private whenever a manager is in the space."""
+	if isinstance(shown, dict):
+		return isinstance(seen, dict) and all(
+			key in seen and covers(seen[key], value) for key, value in shown.items()
+		)
+	if isinstance(shown, list):
+		if not isinstance(seen, list):
+			return False
+		rows = {row.get("name"): row for row in seen if isinstance(row, dict) and row.get("name")}
+		for row in shown:
+			if isinstance(row, dict) and row.get("name"):
+				if row["name"] not in rows or not covers(rows[row["name"]], row):
+					return False
+			elif row not in seen:
+				return False
+		return True
+	return seen == shown
 
 
 def fac_filters_fields():

@@ -146,7 +146,10 @@ Google does not say is PRIVATE makes the answer private. For each person and rec
 `frappe.permissions.has_permission` as that person, run signed in as that person because a hook may
 read the session rather than the user it is handed, plus field levels: Frappe Assistant Core from 3.4.0
 hands Claude only the fields the asker may read, so the asker's levels are the bar; with an older FAC
-every level the doctype uses is. A whole doctype needs unrestricted read, with each list-condition hook
+every level the doctype uses is. A named record must also read for the person as it read for Claude:
+a fresh copy through the controller's `apply_fieldlevel_read_permissions`, signed in as the person,
+must hold everything the asker's copy held, so a controller that hides more than the field levels do
+(KPI Snapshot drops its revenue rows) is covered too. A whole doctype needs unrestricted read, with each list-condition hook
 (the doctype's own and `"*"`, as ERPNext registers) called for that person as Frappe calls it, and no
 Permission Query server script. The check has a 60-second budget and a 60-record cap. A private answer
 is a Chat private message to the asker in the space, and the thread gets a note with no data in it.
@@ -191,7 +194,10 @@ passes each permission hook the user it asks about, but this app's KPI Snapshot 
 session's roles instead, so a Finance snapshot would have passed for anyone in a space. The check now
 signs in as each person, and the KPI hook reads the user it is given. That review also found a
 `search` result of an unexpected shape passing unchecked, and a space that says nothing about its
-access counting as private; both now answer privately.
+access counting as private; both now answer privately. A third pass found KPI Snapshot's revenue rows
+still reaching a thread: its controller, not its permission hook or the field levels, hides them from
+a reader without Accounts Manager, so a Sales member passed every check. The rule now compares the
+record as each person reads it with the record as the asker read it.
 
 ## Residual risks
 

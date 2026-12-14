@@ -1743,11 +1743,12 @@ class TestRoom(unittest.TestCase):
 			return session == "Administrator" or (session, doc.name) in allowed
 
 		permissions.has_permission = has_permission
-		saved = {k: getattr(frappe_stub, k, None) for k in ("get_meta", "is_table", "get_lazy_doc")}
+		saved = {k: getattr(frappe_stub, k, None) for k in ("get_meta", "is_table", "get_lazy_doc", "get_doc")}
 		saved_members, saved_user = m.room.space_members, frappe_stub.session.user
 		frappe_stub.get_meta = lambda doctype: meta
 		frappe_stub.is_table = lambda doctype: False
 		frappe_stub.get_lazy_doc = lambda doctype, name: _Dict(doctype=doctype, name=name)
+		frappe_stub.get_doc = lambda doctype, name: _Record(doctype, name, department="Sales")
 		sys.modules["frappe.permissions"] = permissions
 		m.room.space_members = lambda doc: (["sam@example.com", "lee@example.com"], None)
 		frappe_stub.session.user = "Administrator"
@@ -1801,8 +1802,9 @@ class TestRoom(unittest.TestCase):
 		permissions.has_permission = has_permission
 		fac = types.ModuleType("frappe_assistant_core.utils.permissions")
 		fac.readable_doc_dict = lambda doc, role: {}
-		saved = {k: getattr(frappe_stub, k, None) for k in ("get_meta", "is_table", "has_permission", "get_hooks", "get_lazy_doc", "call", "get_attr")}
+		saved = {k: getattr(frappe_stub, k, None) for k in ("get_meta", "is_table", "has_permission", "get_hooks", "get_lazy_doc", "call", "get_attr", "get_doc")}
 		saved_script = m.room.permission_query_script
+		frappe_stub.get_doc = lambda doctype, name: _Record(doctype, name, project_name="Plaza")
 		frappe_stub.get_meta = lambda doctype: meta
 		frappe_stub.is_table = lambda doctype: doctype == "Project User"
 		frappe_stub.has_permission = lambda *a, **k: (_ for _ in ()).throw(TypeError("frappe.has_permission takes no print_logs"))
@@ -1863,6 +1865,146 @@ class TestRoom(unittest.TestCase):
 			m.room.permission_query_script = saved_script
 			sys.modules.pop("frappe_assistant_core.utils.permissions", None)
 			sys.modules.pop("frappe.permissions", None)
+
+	def test_a_record_must_read_for_each_person_as_it_read_for_claude(self):
+		"""KPI Snapshot's controller drops the revenue and margin rows for a reader without Accounts
+		Manager or System Manager, after its department hook and the field levels have let a Sales member
+		through. So an Accounts Manager's answer from a Sales snapshot holding a revenue row goes private
+		in a space with a Sales member in it, and the same snapshot without one is answered in the thread.
+		The rule here is the controller's own, on the real ``kpi_dashboards/money.py``."""
+		money = _load_kpi_money()
+		roles = {"pat@example.com": ["Sales Manager", "Accounts Manager"], "sam@example.com": ["Sales Manager"]}
+		self.assertTrue(money.is_restricted_kpi("revenue_30"))
+		self.assertFalse(money.is_restricted_kpi("pipeline_value"))
+		snapshots = {}
+
+		def snapshot(name, *keys):
+			rows = [_Record("KPI Snapshot Value", f"{name}-{i}", kpi_key=key, value=1000.0 + i) for i, key in enumerate(keys)]
+
+			def rule(doc):  # KPISnapshot.apply_fieldlevel_read_permissions, after Document's own
+				if not money.can_see_revenue():
+					doc.values = money.without_revenue(doc.values)
+
+			snapshots[name] = lambda: _Record("KPI Snapshot", name, rule=rule, department="Sales", values=list(rows))
+
+		snapshot("KPI-Sales-1", "pipeline_value", "revenue_30")
+		snapshot("KPI-Sales-2", "pipeline_value", "won_value_30")
+		meta = types.SimpleNamespace(name="KPI Snapshot", fields=[], get_permlevel_access=lambda ptype, user=None: [0])
+		permissions = types.ModuleType("frappe.permissions")
+		# kpi_dashboards.permissions.has_permission judges the department alone: Sales passes both.
+		permissions.has_permission = lambda doctype, ptype="read", doc=None, user=None, **kw: True
+		fac = types.ModuleType("frappe_assistant_core.utils.permissions")
+		fac.readable_doc_dict = lambda doc, role: {}
+		names = ("get_meta", "is_table", "get_lazy_doc", "get_doc", "get_roles")
+		saved = {k: getattr(frappe_stub, k, None) for k in names}
+		saved_members, saved_user = m.room.space_members, frappe_stub.session.user
+		frappe_stub.get_meta = lambda doctype: meta
+		frappe_stub.is_table = lambda doctype: False
+		frappe_stub.get_lazy_doc = lambda doctype, name: _Dict(doctype=doctype, name=name)
+		frappe_stub.get_doc = lambda doctype, name: snapshots[name]()
+		frappe_stub.get_roles = lambda user=None: roles.get(user or frappe_stub.session.user, ["System Manager"])
+		sys.modules["frappe.permissions"] = permissions
+		sys.modules["frappe_assistant_core.utils.permissions"] = fac
+		m.room.space_members = lambda doc: (["sam@example.com"], None)
+		frappe_stub.session.user = "Administrator"
+		try:
+			where, why = m.room.check(self._space_doc(), {("KPI Snapshot", "KPI-Sales-1")}, [])
+			self.assertEqual(where, m.constants.PRIVATELY)
+			self.assertIn("KPI-Sales-1", why)
+			self.assertEqual(frappe_stub.session.user, "Administrator")
+			self.assertEqual(m.room.check(self._space_doc(), {("KPI Snapshot", "KPI-Sales-2")}, []), (m.constants.IN_THREAD, ""))
+			# A member who may see the revenue row too reads all the asker read: in the thread.
+			roles["sam@example.com"] = ["Sales Manager", "Accounts Manager"]
+			self.assertEqual(m.room.check(self._space_doc(), {("KPI Snapshot", "KPI-Sales-1")}, []), (m.constants.IN_THREAD, ""))
+			# The other way round, a member reading more than the asker leaks nothing: in the thread.
+			roles["sam@example.com"], roles["pat@example.com"] = ["Sales Manager", "Accounts Manager"], ["Sales Manager"]
+			self.assertEqual(m.room.check(self._space_doc(), {("KPI Snapshot", "KPI-Sales-1")}, []), (m.constants.IN_THREAD, ""))
+			# A record that cannot be read back is not readable.
+			roles["pat@example.com"] = ["Sales Manager", "Accounts Manager"]
+			frappe_stub.get_doc = lambda doctype, name: (_ for _ in ()).throw(KeyError(name))
+			self.assertEqual(m.room.check(self._space_doc(), {("KPI Snapshot", "KPI-Sales-2")}, [])[0], m.constants.PRIVATELY)
+			self.assertEqual(frappe_stub.session.user, "Administrator")
+		finally:
+			for k, v in saved.items():
+				if v is None:
+					frappe_stub.__dict__.pop(k, None)
+				else:
+					setattr(frappe_stub, k, v)
+			m.room.space_members = saved_members
+			frappe_stub.session.user = saved_user
+			sys.modules.pop("frappe_assistant_core.utils.permissions", None)
+			sys.modules.pop("frappe.permissions", None)
+
+	def test_a_view_holds_only_what_its_reader_was_given(self):
+		"""Frappe's as_dict reads a field apply_fieldlevel_read_permissions removed as missing and casts
+		it, so a hidden number comes back 0. The view leaves it out instead, or a member who may see more
+		than the asker would seem to read a different value, and every answer would go private whenever a
+		manager is in the space. A masked field is left out too, and so are the two timestamps."""
+
+		def hide(*fields):
+			def rule(doc):
+				for field in fields:
+					doc.__dict__.pop(field, None)
+
+			return rule
+
+		def view(rule=None, masked=()):
+			doc = _Record("Project", "PRJ-1", rule=rule, project_name="Plaza", total=5000.0, note="call first")
+			doc.flags.masked_fieldnames = set(masked)
+			doc.apply_fieldlevel_read_permissions()
+			return m.room.readable(doc)
+
+		whole, hidden, masked = view(), view(hide("total")), view(masked=("note",))
+		self.assertEqual(whole["total"], 5000.0)
+		self.assertNotIn("total", hidden)
+		self.assertNotIn("note", masked)
+		self.assertFalse({"creation", "modified"} & set(whole))
+		self.assertTrue(m.room.covers(whole, hidden))
+		self.assertFalse(m.room.covers(hidden, whole))
+		self.assertFalse(m.room.covers(masked, whole))
+		self.assertTrue(m.room.covers(whole, masked))
+		self.assertTrue(m.room.covers(whole, whole))
+		rows = [{"name": "r1", "kpi_key": "pipeline_value"}, {"name": "r2", "kpi_key": "revenue_30"}]
+		self.assertTrue(m.room.covers({"values": rows}, {"values": rows[:1]}))
+		self.assertFalse(m.room.covers({"values": rows[:1]}, {"values": rows}))
+		self.assertFalse(m.room.covers({"values": [dict(rows[0], kpi_key="x")]}, {"values": rows[:1]}))
+		self.assertFalse(m.room.covers({"values": "r1"}, {"values": rows[:1]}))
+
+
+def _load_kpi_money():
+	"""``kpi_dashboards/money.py`` by its path: it is pure, and the package's own imports are not."""
+	import importlib.util
+
+	path = Path(__file__).resolve().parents[1] / "kpi_dashboards" / "money.py"
+	spec = importlib.util.spec_from_file_location("_claude_chat_test_kpi_money", path)
+	module = importlib.util.module_from_spec(spec)
+	spec.loader.exec_module(module)
+	return module
+
+
+class _Record:
+	"""A Document as far as the room rule reads one: its fields held as attributes, and ``as_dict``
+	reading a field that is no longer held as frappe does, cast to 0. ``rule`` stands for what the
+	controller's apply_fieldlevel_read_permissions takes away for the signed-in reader."""
+
+	def __init__(self, doctype, name, rule=None, **fields):
+		self.__dict__.update(fields, doctype=doctype, name=name, creation="2026-12-14 08:00:00", modified="2026-12-14 08:00:00")
+		self._fieldnames = ["doctype", "name", "creation", "modified", *fields]
+		self._rule = rule
+		self.flags = _Dict()
+
+	def apply_fieldlevel_read_permissions(self):
+		if self._rule:
+			self._rule(self)
+
+	def as_dict(self, convert_dates_to_str=False):
+		out = {}
+		for field in self._fieldnames:
+			value = self.__dict__.get(field, 0)
+			if isinstance(value, list):
+				value = [row.as_dict(convert_dates_to_str) for row in value]
+			out[field] = value
+		return out
 
 
 class _Card(_Dict):
