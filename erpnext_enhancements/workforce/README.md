@@ -642,7 +642,7 @@ Everything lands in the tables the kiosk already uses:
   (decision M). Only the trail between events needs both.
 - **Late offline events** (decision D): one made offline more than 12 hours before it reached the
   site is refused (`event_too_old`), except a clock-out, which is held (below); one before the person's latest event from any client is
-  refused (`event_out_of_order`), and one that arrived more than 10 minutes late is recorded but
+  refused (`event_out_of_order`), except an online one that is a live tap (below), and one that arrived more than 10 minutes late is recorded but
   **held**: `_log_time`'s `hold_reason` calls `time_edits.record_edit` first, so the interval is
   `Waiting`, stays out of payroll and off the Timesheet until an approver decides, as a hand edit
   does. Kremio Connect applies the same rules first; `check_event_time` applies them again here.
@@ -698,6 +698,19 @@ Everything lands in the tables the kiosk already uses:
   leaves `last_event_ms` to the provider, so every clock-out that is not this case still gets
   `event_out_of_order` from `check_event_time` here. An older Kremio Connect ignores the feature
   and refuses such a clock-out itself, as before. `last_event_ms` is unchanged.
+- **A live tap is moved, not refused** (v1.914.2). An online event that lands before the person's
+  latest event, when that event is not after the site's clock, is recorded at the latest event's
+  time (`check_event_time`, `_live_tap`). Kremio Connect keeps an online event's phone time only
+  within two minutes of the site's clock, so this is a tap racing another client's event, such as a
+  kiosk tap a moment before on a phone whose clock runs slow, and "add the time as missed time"
+  would be the wrong answer. The move is never more than two minutes (`ONLINE_TOLERANCE_MS`,
+  checked here too) and never past now. An offline event is never moved, and a latest event after
+  the site's clock is still refused. Kremio Connect makes the same move (kremio-connect#44), but for
+  a clock-out with the `auto_close_end` feature it checks only its own log, so for that case this
+  is the only place the move happens (the kremio-connect#44 review's R2-L2). It applies to every
+  kind, so the two agree when a kiosk event lands between Kremio Connect's read and the locking
+  read here. A clock-out moved onto a clock-in's time leaves a zero-length interval, which
+  `JobInterval.validate` accepts (it refuses only an end before the start).
 - **Location points** go to Time Kiosk Log, each `uid` once (the unique index on `client_id`, v1.907.0),
   `fix_source` mapped from Kremio's source (`background` → Background, `catch_up` → Catch-up, ...).
   A point outside the interval's open time is refused `outside_interval` **here**, even though
