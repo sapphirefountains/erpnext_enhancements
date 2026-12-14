@@ -294,7 +294,7 @@ function vz_required_chip(table, row) {
 // serial_no. Not "" because an empty feature reads as "no tab" in the route and in go().
 const VZ_SITE = "whole-site";
 
-// Apply to all fountains (v1.916.0): the dialog's body and the message after it, from what
+// Apply to all fountains (v1.916.0): the dialog, its body and the message after it, from what
 // api/maintenance_visit.preview_apply_to_all and apply_to_all answer. The rules (what is copied,
 // what counts as entered, which line is the same line) are the server's alone, in
 // sapphire_maintenance/apply_to_all.py; these only show its answer, every name escaped.
@@ -317,14 +317,19 @@ function vz_apply_all_body(summary) {
 	html += `<div class="vz-apply-head">${__("Copy to")}</div>`;
 	(summary.targets || []).forEach((target) => {
 		const needed = target.still_needed || [];
+		const unmatched = target.unmatched || [];
+		let counts = __("{0} to fill, {1} already answered and left as they are", [count(target.fill), count(target.kept)]);
+		if (unmatched.length) counts += `, ${__("{0} with no matching answer", [unmatched.length])}`;
+		const odd = unmatched.length
+			? `<div class="vz-apply-need">${__("Not filled, this fountain's line has no such answer: {0}", [
+					esc(unmatched.join(", ")),
+			  ])}</div>`
+			: "";
 		const need = needed.length
 			? `<div class="vz-apply-need">${__("Still required here, by hand: {0}", [esc(needed.join(", "))])}</div>`
 			: "";
 		html += `<label class="vz-apply-target"><input type="checkbox" data-serial="${esc(target.serial)}" checked>
-			<span><b>${esc(target.label)}</b><br><small>${__("{0} to fill, {1} already answered and left as they are", [
-				count(target.fill),
-				count(target.kept),
-			])}</small>${need}</span></label>`;
+			<span><b>${esc(target.label)}</b><br><small>${counts}</small>${odd}${need}</span></label>`;
 	});
 	const skipped = summary.not_copied || [];
 	if (skipped.length) {
@@ -339,16 +344,161 @@ function vz_apply_all_body(summary) {
 function vz_apply_all_result(result) {
 	const esc = (text) => frappe.utils.escape_html(String(text == null ? "" : text));
 	const count = (value) => Number(value) || 0;
-	const lines = [
-		`<b>${__("{0} items filled, {1} left as they were.", [count(result.filled), count(result.kept)])}</b>`,
-	];
+	let head = __("{0} items filled, {1} left as they were.", [count(result.filled), count(result.kept)]);
+	if (count(result.unmatched)) head += ` ${__("{0} not filled: no matching answer.", [count(result.unmatched)])}`;
+	const lines = [`<b>${head}</b>`];
 	(result.targets || []).forEach((target) => {
 		let line = `${esc(target.label)}: ${__("{0} filled, {1} left as they were", [count(target.fill), count(target.kept)])}`;
+		const unmatched = target.unmatched || [];
+		if (unmatched.length) line += `. ${__("Not filled, no matching answer: {0}", [esc(unmatched.join(", "))])}`;
 		const needed = target.still_needed || [];
 		if (needed.length) line += `. ${__("Still required by hand: {0}", [esc(needed.join(", "))])}`;
 		lines.push(line);
 	});
 	return lines.join("<br>");
+}
+
+// A photo of `record` not yet on the server: in the outbox (`waiting`, keys from vz_photo_prefix)
+// until record_photo puts it on its row. Until then the row reads as blank on the server.
+function vz_photos_waiting(waiting, record) {
+	const mine = `photo|${record}|`;
+	return [...(waiting || [])].some((key) => String(key).startsWith(mine));
+}
+
+// Why Apply to all fountains cannot start yet, as frappe.msgprint takes it, or null. `failed` is
+// what the save sent just before came back with (sent silent, so this is the only message),
+// `unsent` answers still only on this phone, `photos` a photo still on its way. Only lines
+// nothing was entered on are filled, so each would have the copy fill a line by mistake.
+function vz_apply_all_hold(failed, unsent, photos) {
+	if (failed && !vz_try_later(failed)) {
+		// The server turned it down: out of date (someone saved the visit since: its message
+		// says to reload), or not permitted. Its own words, then why this waits.
+		const said = vz_server_message(failed);
+		return {
+			title: __("Not saved"),
+			indicator: "red",
+			message:
+				(said ? `${frappe.utils.escape_html(said)}<br><br>` : "") +
+				__("Apply to all fountains copies only what is saved on the server, so it waits until this is sorted out."),
+		};
+	}
+	if (failed || unsent) {
+		return {
+			title: __("Not sent yet"),
+			indicator: "orange",
+			message: __("Apply to all fountains needs your answers on the server first. Try again once it says Saved."),
+		};
+	}
+	if (photos) {
+		return {
+			title: __("Photos still sending"),
+			indicator: "orange",
+			message: __(
+				"A photo from this visit has not reached the server yet, and until it does its line looks blank there and could be filled. Try again once the photos are sent."
+			),
+		};
+	}
+	return null;
+}
+
+// The dialog, outside the page so node can run it (tests/test_visit_apply_to_all.py). `first` is
+// preview_apply_to_all's answer, `modified()` the version the page holds when Apply is pressed,
+// `applied(answer)` takes apply_to_all's. Apply sends only the source whose answer is on screen,
+// and only once: not while another source's preview is on its way (its answer would land under
+// the name picked after it), and not a second time, from a double press or Ctrl+Enter, which
+// frappe sends to the button even when it is disabled (keyboard.js triggers its click).
+function vz_apply_all_dialog(record, first, modified, applied) {
+	let summary = first || {};
+	let ticket = 0;
+	let previewing = false;
+	let applying = false;
+	const dialog = new frappe.ui.Dialog({
+		title: __("Apply to all fountains"),
+		fields: [
+			{
+				fieldname: "source",
+				fieldtype: "Select",
+				label: __("Copy the work done on"),
+				reqd: 1,
+				// Escaped: frappe writes a Select option's label in with .html().
+				options: (summary.features || []).map((feature) => ({
+					label: frappe.utils.escape_html(String(feature.label == null ? "" : feature.label)),
+					value: feature.serial,
+				})),
+				default: summary.source,
+			},
+			{ fieldname: "plan", fieldtype: "HTML" },
+		],
+		primary_action_label: __("Apply"),
+		primary_action: () => {
+			if (applying || previewing || summary.source !== dialog.get_value("source")) return;
+			if (!Number(summary.copyable)) {
+				frappe.msgprint(__("Nothing on {0} to copy yet.", [frappe.utils.escape_html(summary.source_label || "")]));
+				return;
+			}
+			const targets = dialog.fields_dict.plan.$wrapper
+				.find("input[data-serial]:checked")
+				.map((_index, input) => $(input).attr("data-serial"))
+				.get();
+			if (!targets.length) {
+				frappe.msgprint(__("Tick at least one water feature to fill."));
+				return;
+			}
+			applying = true;
+			dialog.disable_primary_action();
+			dialog.set_message(__("Applying…"));
+			frappe
+				.call({
+					method: "erpnext_enhancements.api.maintenance_visit.apply_to_all",
+					args: { record, source: summary.source, targets: JSON.stringify(targets), modified: modified() },
+				})
+				.then((r) => {
+					dialog.hide();
+					applied(r.message || {});
+				})
+				.catch(() => {
+					// frappe has said why (out of date, no signal).
+					applying = false;
+					dialog.clear_message();
+					if (!previewing) dialog.enable_primary_action();
+				});
+		},
+	});
+	const paint = () => dialog.fields_dict.plan.$wrapper.html(vz_apply_all_body(summary));
+	// Another source: ask again, and paint only the newest answer. The ticket moves on every
+	// change, back to the source on screen too, so an answer still on its way is dropped.
+	dialog.fields_dict.source.$input.on("change", () => {
+		const source = dialog.get_value("source");
+		const mine = ++ticket;
+		if (!source || source === summary.source) {
+			previewing = false;
+			if (!applying) dialog.enable_primary_action();
+			return;
+		}
+		previewing = true;
+		dialog.disable_primary_action();
+		frappe
+			.call({
+				method: "erpnext_enhancements.api.maintenance_visit.preview_apply_to_all",
+				args: { record, source },
+			})
+			.then((r) => {
+				if (mine !== ticket) return;
+				previewing = false;
+				summary = r.message || {};
+				paint();
+				if (!applying) dialog.enable_primary_action();
+			})
+			.catch(() => {
+				if (mine !== ticket) return;
+				previewing = false;
+				dialog.set_value("source", summary.source);
+				if (!applying) dialog.enable_primary_action();
+			});
+	});
+	paint();
+	dialog.show();
+	return dialog;
 }
 
 function vz_plain_html(value) {
@@ -921,6 +1071,9 @@ class VisitWizard {
 
 	reset() {
 		this.doc = null;
+		// v1.916.0: may this user change the visit (get_visit_bootstrap's may_edit)? Only the
+		// buttons a reader could not use read it; the server checks every write anyway.
+		this.may_edit = false;
 		this.dashboard = {};
 		this.section_meta = {};
 		this.template_meta = {};
@@ -1525,6 +1678,7 @@ class VisitWizard {
 					});
 				}
 				this.doc = data.record;
+				this.may_edit = data.may_edit !== false;
 				this.dashboard = data.dashboard || {};
 				this.section_meta = data.sections || {};
 				this.template_meta = data.template_meta || {};
@@ -4102,7 +4256,7 @@ class VisitWizard {
 
 	render_apply_to_all() {
 		const features = this.copy_features();
-		if (this.doc.docstatus !== 0 || features.length < 2 || !features.includes(this.feature)) return;
+		if (!this.may_edit || this.doc.docstatus !== 0 || features.length < 2 || !features.includes(this.feature)) return;
 		const $card = $(`
 			<div class="vz-card vz-apply-all">
 				<div class="vz-card-sub">${__(
@@ -4116,27 +4270,32 @@ class VisitWizard {
 	}
 
 	// What is on screen goes to the server first: the copy is made from the server's version of
-	// the visit, and the optimistic lock needs the `modified` this page holds to be current.
+	// the visit, and the optimistic lock needs the `modified` this page holds to be current. A
+	// photo still on its way counts too: until record_photo puts it on its row, the server sees
+	// that line as blank and would fill it (vz_apply_all_hold says which of these is in the way).
 	open_apply_to_all() {
 		if (this._applying || !this.doc) return;
 		const doc = this.doc;
 		const source = this.feature;
+		let failed = null;
 		this._applying = true;
 		this.commit_input();
-		// A save already on the wire lands first (it never rejects: track_save), then the rest goes.
+		// A save already on the wire lands first (it never rejects: track_save), then the rest
+		// goes, silent: if it is turned down, the one message below says why, not frappe's first.
 		Promise.resolve(this._saving[doc.name])
-			.then(() => (doc === this.doc ? this.flush_save() : null))
-			.catch(() => {})
+			.then(() => (doc === this.doc ? this.flush_save({ silent: true }) : null))
+			.catch((error) => {
+				failed = error || {};
+			})
 			.then(() => {
 				if (doc !== this.doc) return null;
-				if (this.has_dirty() || this._inflight[doc.name]) {
-					frappe.msgprint({
-						title: __("Not sent yet"),
-						indicator: "orange",
-						message: __(
-							"Apply to all fountains needs your answers on the server first. Try again once it says Saved."
-						),
-					});
+				const hold = vz_apply_all_hold(
+					failed,
+					this.has_dirty() || !!this._inflight[doc.name],
+					!!this._photo_runs[doc.name] || vz_photos_waiting(this._photo_waiting, doc.name)
+				);
+				if (hold) {
+					frappe.msgprint(hold);
 					return null;
 				}
 				return frappe.call({
@@ -4156,87 +4315,12 @@ class VisitWizard {
 
 	apply_to_all_dialog(first) {
 		const doc = this.doc;
-		let summary = first;
-		let ticket = 0;
-		const dialog = new frappe.ui.Dialog({
-			title: __("Apply to all fountains"),
-			fields: [
-				{
-					fieldname: "source",
-					fieldtype: "Select",
-					label: __("Copy the work done on"),
-					reqd: 1,
-					// Escaped: frappe writes a Select option's label in with .html().
-					options: (first.features || []).map((feature) => ({
-						label: frappe.utils.escape_html(String(feature.label == null ? "" : feature.label)),
-						value: feature.serial,
-					})),
-					default: first.source,
-				},
-				{ fieldname: "plan", fieldtype: "HTML" },
-			],
-			primary_action_label: __("Apply"),
-			primary_action: () => {
-				if (!Number(summary.copyable)) {
-					frappe.msgprint(__("Nothing on {0} to copy yet.", [frappe.utils.escape_html(summary.source_label || "")]));
-					return;
-				}
-				const targets = dialog.fields_dict.plan.$wrapper
-					.find("input[data-serial]:checked")
-					.map((_index, input) => $(input).attr("data-serial"))
-					.get();
-				if (!targets.length) {
-					frappe.msgprint(__("Tick at least one water feature to fill."));
-					return;
-				}
-				dialog.disable_primary_action();
-				dialog.set_message(__("Applying…"));
-				frappe
-					.call({
-						method: "erpnext_enhancements.api.maintenance_visit.apply_to_all",
-						args: {
-							record: doc.name,
-							source: summary.source,
-							targets: JSON.stringify(targets),
-							modified: doc.modified,
-						},
-					})
-					.then((r) => {
-						dialog.hide();
-						this.applied(doc, r.message || {});
-					})
-					.catch(() => {
-						dialog.clear_message();
-						dialog.enable_primary_action();
-					});
-			},
-		});
-		const paint = () => dialog.fields_dict.plan.$wrapper.html(vz_apply_all_body(summary));
-		// Another source: ask again, and paint only the newest answer.
-		dialog.fields_dict.source.$input.on("change", () => {
-			const source = dialog.get_value("source");
-			if (!source || source === summary.source) return;
-			const mine = ++ticket;
-			dialog.disable_primary_action();
-			frappe
-				.call({
-					method: "erpnext_enhancements.api.maintenance_visit.preview_apply_to_all",
-					args: { record: doc.name, source },
-				})
-				.then((r) => {
-					if (mine !== ticket) return;
-					summary = r.message || {};
-					paint();
-					dialog.enable_primary_action();
-				})
-				.catch(() => {
-					if (mine !== ticket) return;
-					dialog.set_value("source", summary.source);
-					dialog.enable_primary_action();
-				});
-		});
-		paint();
-		dialog.show();
+		return vz_apply_all_dialog(
+			doc.name,
+			first,
+			() => doc.modified,
+			(result) => this.applied(doc, result)
+		);
 	}
 
 	// The server filled the rows and saved the visit: put its values on this page's copy, take its

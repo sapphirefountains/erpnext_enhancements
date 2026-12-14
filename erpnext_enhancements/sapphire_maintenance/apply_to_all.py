@@ -21,12 +21,18 @@ and imports nothing from frappe, so the rules run without a bench.
 
 **Never copied:** readings and every other number (chemicals and their amounts), notes and
 details, photos, follow-ups, signatures, and the visit's own fields. Those stay blank on each
-fountain, so the dialog lists the *required* lines that will still be blank after the copy,
-which would stop the visit going for review (the record's ``_validate_mandatory_rows``).
+fountain, so the dialog lists the *required* lines that will still be blank after the copy.
+The visit can still be sent for review with them blank; it cannot be approved until they are
+filled (the record's ``_validate_mandatory_rows``, which runs in ``before_submit``).
 
 **Never overwritten.** A line on another fountain is filled only when nothing was entered on it:
 no answer, no note, no photo (:func:`entered`). Anything there is left as it was and counted, so
 the technician is told "N items filled, M left as they were".
+
+**A blank line that cannot take the answer is said, not skipped.** When the other fountain's line
+does not offer the source's answer (the source says "Good", the line offers only Pass, Fail,
+Replace and Other), it stays blank and is counted and named as not filled, so the dialog, the
+result and the note all add up.
 
 **Which line is "the same line".** Same table, same section, same wording (``task`` or
 ``question``), and the same position among lines that share all three. Each feature of a Per
@@ -37,6 +43,7 @@ fountain: they are never copied from or to.
 """
 
 import html
+import re
 
 from erpnext_enhancements.sapphire_maintenance.task_rules import DONE, task_answered, task_state
 
@@ -54,6 +61,7 @@ PASS_ANSWERS = ("Pass", "Good", "OK", "Nothing outstanding")
 DEFAULT_CHOICES = ("Pass", "Fail", "Replace", "Other")
 #: The trail starts with this, and the Visit Review history finds it by it (review_history.py).
 TRAIL_PREFIX = "Applied to all fountains:"
+_TAG = re.compile(r"<[^>]*>")
 
 _LABEL_FIELD = {
 	"cleaning_tasks": "task",
@@ -71,6 +79,16 @@ def _number(value):
 		return float(value or 0)
 	except (TypeError, ValueError):
 		return 0.0
+
+
+def is_trail(content):
+	"""Whether a Comment's content reads as the trail, as the Visit Review history reads it.
+
+	The same test as ``review_history.timeline``: tags removed, entities decoded, then the prefix
+	(``review_history.plain``). ``apply_to_all_note.guard_comment`` uses this one, so it guards
+	exactly the notes the history shows.
+	"""
+	return html.unescape(_TAG.sub("", str(content or ""))).strip().startswith(TRAIL_PREFIX)
 
 
 def label(table, row):
@@ -152,7 +170,7 @@ def fitted(table, row, changes):
 
 
 def unanswered_required(doc, serial, skip=()):
-	"""The required lines of one feature that would still stop the visit going for review.
+	"""The required lines of one feature still blank: the visit cannot be approved until they are filled.
 
 	The record's own rule (``_validate_mandatory_rows``): an inspection line needs an answer or
 	a note, a reading a value, a task done, N/A or a note. ``skip`` holds ``id()`` of rows about
@@ -188,6 +206,7 @@ def plan(doc, source, targets=None):
 				"serial": serial,
 				"fill": [(table, row, changes)],
 				"kept": [(table, row)],        # the same line, already entered there
+				"unmatched": [(table, row, changes)],  # blank, but offers no such answer
 				"still_needed": [labels],      # required lines still blank after the copy
 			}],
 		}
@@ -212,7 +231,7 @@ def plan(doc, source, targets=None):
 	out = []
 	for serial in chosen:
 		seen = {}
-		fill, kept = [], []
+		fill, kept, unmatched = [], [], []
 		for table in COPIED_TABLES:
 			for row in doc.get(table) or []:
 				if _text(row.get("serial_no")) != serial:
@@ -227,15 +246,18 @@ def plan(doc, source, targets=None):
 				if entered(table, row):
 					kept.append((table, row))
 					continue
-				changes = fitted(table, row, changes)
-				if changes:
-					fill.append((table, row, changes))
+				fitting = fitted(table, row, changes)
+				if fitting:
+					fill.append((table, row, fitting))
+				else:
+					unmatched.append((table, row, changes))
 		filling = {id(row) for _table, row, _changes in fill}
 		out.append(
 			{
 				"serial": serial,
 				"fill": fill,
 				"kept": kept,
+				"unmatched": unmatched,
 				"still_needed": unanswered_required(doc, serial, skip=filling),
 			}
 		)
@@ -264,6 +286,11 @@ def feature_labels(serials, names):
 	}
 
 
+def unmatched_line(table, row, changes):
+	"""A line left blank because it offers no such answer, as the dialog and the note name it."""
+	return f"{label(table, row)} (no {changes['selection']})"
+
+
 def describe(result, labels):
 	"""The plan as the dialog shows it: counts and words, no rows."""
 	targets = [
@@ -272,6 +299,7 @@ def describe(result, labels):
 			"label": labels.get(target["serial"]) or target["serial"],
 			"fill": len(target["fill"]),
 			"kept": len(target["kept"]),
+			"unmatched": [unmatched_line(*line) for line in target.get("unmatched") or []],
 			"still_needed": target["still_needed"],
 		}
 		for target in result["targets"]
@@ -284,6 +312,7 @@ def describe(result, labels):
 		"targets": targets,
 		"filled": sum(target["fill"] for target in targets),
 		"kept": sum(target["kept"] for target in targets),
+		"unmatched": sum(len(target["unmatched"]) for target in targets),
 	}
 
 
@@ -317,10 +346,10 @@ def trail(result, labels):
 	]
 	counts = []
 	for target in targets:
-		counts.append(
-			f"{name(target['serial'])}: "
-			+ html.escape(f"{len(target['fill'])} filled, {len(target['kept'])} left as they were")
-		)
+		words = f"{len(target['fill'])} filled, {len(target['kept'])} left as they were"
+		if target.get("unmatched"):
+			words += f", {len(target['unmatched'])} not filled (no matching answer)"
+		counts.append(f"{name(target['serial'])}: " + html.escape(words))
 	parts.append("; ".join(counts) + ".")
 	lists = [[_line(table, row, changes) for table, row, changes in target["fill"]] for target in targets]
 	filled = [lines for lines in lists if lines]
@@ -333,6 +362,16 @@ def trail(result, labels):
 					f"{html.escape('Filled on ')}{name(target['serial'])}: "
 					+ html.escape("; ".join(lines) + ".")
 				)
+	for target in targets:
+		if target.get("unmatched"):
+			parts.append(
+				f"{html.escape('Not filled on ')}{name(target['serial'])}"
+				+ html.escape(
+					", its line has no such answer: "
+					+ "; ".join(unmatched_line(*line) for line in target["unmatched"])
+					+ "."
+				)
+			)
 	parts.append(
 		html.escape("Not copied: readings, chemicals and amounts, notes, photos, follow-ups and signatures.")
 	)

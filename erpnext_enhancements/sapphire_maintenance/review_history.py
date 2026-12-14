@@ -23,7 +23,10 @@ it on 2026-11-30), so a review's record is the timeline its decisions already wr
 * **Apply to all fountains** (v1.916.0) leaves an ``Info`` note starting "Applied to all
   fountains:" (``apply_to_all.TRAIL_PREFIX``): which feature's work was copied to which, and every
   line filled. Shown as a ``copied`` event, so a reviewer can tell copied answers from ones typed
-  on each fountain. Only the server writes ``Info`` notes: the comment box makes a ``Comment``.
+  on each fountain. Only an ``Info`` note counts (the comment box makes a ``Comment``), and
+  ``apply_to_all_note.guard_comment`` refuses adding, editing or deleting one by any other way
+  than the endpoint, the owner included: frappe would let the technician who pressed Apply
+  rewrite it.
 
 **Which visits.** One row per visit with at least one decision (approved or sent back), newest
 decision first. The filters choose *decisions*: "sent back by the operations manager in November" lists every visit
@@ -127,8 +130,9 @@ def timeline(comments, visit=None, requests=(), states=None, names=None):
 			elif text.startswith(CHEMICALS_PREFIX):
 				chemicals.append((comment, text[len(CHEMICALS_PREFIX) :].strip().rstrip(".")))
 		elif comment.get("comment_type") == "Info" and text.startswith(COPIED_PREFIX):
-			# Apply to all fountains (v1.916.0). Written by api/maintenance_visit.apply_to_all
-			# alone, so it is shown as what it says, by whoever did it.
+			# Apply to all fountains (v1.916.0). Written by api/maintenance_visit.apply_to_all, and
+			# kept as written by apply_to_all_note.guard_comment, so it is shown as what it says, by
+			# whoever did it.
 			event = _event("copied", comment.get("creation"), comment.get("owner"), names)
 			event["text"] = text[len(COPIED_PREFIX) :].strip()
 			events.append(event)

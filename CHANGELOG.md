@@ -19,9 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **A dialog first.** It names the fountain to copy from (the tab on screen; any other can be picked)
     and lists every other fountain by name, each ticked and each untickable, with how many lines would
     be filled, how many already have an answer and are left as they are, and which **required** lines
-    would still be blank afterwards. Readings are the usual ones, and they would stop the visit going
-    for review, so the dialog says so rather than copying them. It also names the source's lines it will
-    not copy, and why. Two fountains with the same item name are told apart by their serial number.
+    would still be blank afterwards. Readings are the usual ones. A visit with a required line blank can
+    still be sent for review, but it cannot be approved (`_validate_mandatory_rows` runs in
+    `before_submit`), so the dialog says so rather than copying them. It also names the source's lines it
+    will not copy, and why. Two fountains with the same item name are told apart by their serial number.
   - **Only work done is copied:** a cleaning task marked done, and an inspection answer that says the
     line passed (Pass, Good, OK, Nothing outstanding, read from the forms on prod), and only onto a line
     that offers that same answer. N/A, Fail, Replace, Other, Yes and No are never copied: each is a call
@@ -30,7 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     photos, follow-ups and signatures. They stay blank on each fountain, so nothing is invented.
   - **Never overwritten.** A line is filled only when nothing was entered on it: no answer, no note, no
     photo. Everything else is left as it was and counted, and the technician is told "N items filled, M
-    left as they were".
+    left as they were". A blank line that does not offer the source's answer (the source says Good, the
+    line offers only Pass, Fail, Replace and Other) stays blank and is counted and named as not filled,
+    in the dialog, the result and the note.
   - **The same line** is the same table, section and wording, at the same position among lines that
     share all three. Each fountain can have its own form, so a line only one form has is left alone.
     Whole-site rows (a form ticked Once per Site Visit) belong to no fountain and are never touched.
@@ -38,15 +41,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     nothing) and `apply_to_all` (POST) change the rows and call `doc.save()`, as the wizard's autosave
     does, so permissions, the record's `validate`, the workflow and the out-of-date check apply as to any
     edit, and the review digest still goes out when the visit is sent for review, not before. Both need
-    write on a draft site visit with more than one water feature. The wizard sends anything not yet saved
-    first and refuses ("Try again once it says Saved") when it cannot; the form asks to be saved first.
-    Nothing is saved when there is nothing to fill.
+    write on a draft site visit with more than one water feature, and the button shows only to someone
+    who may change this visit. The wizard sends anything not yet saved first, and waits, with one message
+    saying why, while an answer has not reached the server, the server turned the last save down, or a
+    photo is still sending. The form asks to be saved first. Nothing is saved when there is nothing to
+    fill.
   - **The trail.** Each copy leaves an `Info` note on the visit's timeline, "Applied to all fountains:
     the work done on North was copied to South, East", with each fountain's counts and every line filled.
-    Who and when are the note's own author and time. An `Info` note rather than a `Comment` because
-    anyone who can read a visit can type a Comment, and the reviewer has to be able to trust this one.
-    The **Visit Review** page shows it in the visit's Review history ("… used Apply to all fountains: …"),
-    so a reviewer can tell copied answers from ones entered on each fountain.
+    Who and when are the note's own author and time. The **Visit Review** page shows it in the visit's
+    Review history ("… used Apply to all fountains: …"), so a reviewer can tell copied answers from ones
+    entered on each fountain. An `Info` note, because the comment box makes a `Comment`. On its own that
+    does not keep it as written (frappe v16.63.2): `add_comment` inserts it as the person who pressed
+    Apply, `frappe.desk.form.utils.update_comment` lets a comment's owner rewrite it (it checks the owner,
+    not the comment type), and a System Manager or Website Manager may add or delete any Comment. So
+    `sapphire_maintenance/apply_to_all_note.py` writes the note with a flag, and its `guard_comment`
+    (`doc_events["Comment"]`, `before_validate` beside the knowledge base's guard, and `on_trash`)
+    refuses adding one any other way, editing one and deleting one, whoever asks. Patches and migrate
+    pass. A change made in the database itself is out of its reach, and the visit's Version log still
+    records every row a copy changed.
   - The rules live in `sapphire_maintenance/apply_to_all.py`, which imports nothing from frappe.
     `tests/test_visit_apply_to_all.py` (its own CI step) runs them, both endpoints against a frappe stub,
     the Review history event and the wizard's dialog text in node; `scripts/test_visit_review_history.js`
@@ -54,6 +66,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Frappe writes a Select option's label and a MultiCheck option's label and value into the page as
     HTML, so both dialogs escape the fountains' names and the form's checkboxes carry positions, not
     serial numbers.
+  - **Fixed in review, before release:**
+    - The note was the technician's to rewrite or strip out of the Review history; it is now guarded
+      as above.
+    - The wizard could fill a line whose photo had not uploaded yet: the photo waits in the phone's
+      outbox until `record_photo` puts it on its row, and until then the server reads the line as blank.
+      Apply now waits while any photo of the visit is still sending.
+    - Switching the source fountain and back before the first preview answered painted the late answer
+      under the name on screen, and Apply sent the wrong source; on the form the source itself could
+      appear under "Copy to". Every change of source now drops any answer still on its way, and Apply
+      sends only the source whose answer is on screen.
+    - Ctrl+Enter reaches a dialog's primary button even when it is disabled (frappe's keyboard.js
+      triggers its click), so a double press applied twice and showed an error after the success, and
+      Ctrl+Enter during a preview applied the previous source. Apply now runs once, and never while a
+      preview is on its way. Both dialogs moved out of the page (`vz_apply_all_dialog`,
+      `ee_apply_all_dialog`) so the tests run them in node.
+    - The form showed the button to anyone with write on the doctype; it now asks for write on this
+      visit, and the wizard reads `may_edit` from `get_visit_bootstrap`. The form's first preview had no
+      error handler.
+    - A save the wizard sent before Apply that failed showed frappe's error and then "Not sent yet", and
+      an out-of-date refusal said "Try again once it says Saved", which never comes. That save is now
+      silent and one message says which it was, in the server's own words when it turned the save down.
 
 ## [1.915.0] - 2026-12-14
 

@@ -30,8 +30,9 @@ from erpnext_enhancements.sapphire_maintenance.visit_names import current_visit_
 # Imports only frappe, like visit_names.
 from erpnext_enhancements.sapphire_maintenance.item_sizes import size_choices
 
-# Apply to all fountains (v1.916.0): the rules, which import nothing from frappe.
+# Apply to all fountains (v1.916.0): the rules, which import nothing from frappe, and the note.
 from erpnext_enhancements.sapphire_maintenance import apply_to_all as apply_to_all_rules
+from erpnext_enhancements.sapphire_maintenance import apply_to_all_note
 
 DOCTYPE = "Sapphire Maintenance Record"
 # The state a technician's Finish moves a visit into. Kept in step with the record's
@@ -446,6 +447,9 @@ def get_visit_bootstrap(record):
         # v1.712.0: a chemical sold in sizes (1" or 3" tablets) is a size toggle on its line.
         # Never raises.
         "sizes": size_choices(),
+        # v1.916.0: whether this user may change this draft, for the buttons that only a writer
+        # can use (Apply to all fountains). The server checks again on every write.
+        "may_edit": bool(doc.docstatus == 0 and frappe.has_permission(doc.doctype, ptype="write", doc=doc)),
     }
 
 
@@ -728,10 +732,11 @@ def apply_to_all(record, source, targets, modified=None):
     and the workflow apply as they do to any edit, with the same optimistic lock.
 
     The trail is an ``Info`` note on the visit's timeline: which feature to which and every line
-    filled; who and when are the note's own author and time. Not a ``Comment``: anyone who can
-    read a visit may post one of those through the comment box, and the reviewer must be able to
-    trust this note (``review_history`` shows it in the visit's Review history). Nothing is saved
-    and no note is left when there is nothing to fill.
+    filled; who and when are the note's own author and time. ``review_history`` shows it in the
+    visit's Review history. An ``Info`` note, because the comment box makes a ``Comment``; and
+    frappe lets a comment's owner rewrite it, which here is whoever pressed Apply, so
+    ``apply_to_all_note.guard_comment`` refuses adding, editing or deleting one by any other way.
+    Nothing is saved and no note is left when there is nothing to fill.
 
     Args:
         record: the visit.
@@ -766,7 +771,7 @@ def apply_to_all(record, source, targets, modified=None):
             rows.append({"table": table, "name": row.name, **changes})
     if rows:
         doc.save()
-        doc.add_comment("Info", apply_to_all_rules.trail(result, labels))
+        apply_to_all_note.add_note(doc, apply_to_all_rules.trail(result, labels))
 
     summary = apply_to_all_rules.describe(result, labels)
     summary["state"] = _wizard_state(doc)

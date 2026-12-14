@@ -139,15 +139,16 @@ function ee_copy_features(frm) {
 // MultiCheck writes an option's label and value into its markup as they are, so the label (a
 // Serial No's item name) is escaped here and the value is the target's position, never its name.
 function ee_apply_all_targets(summary) {
-	return (summary.targets || []).map((target, index) => ({
-		label: __("{0}: {1} to fill, {2} already answered and left as they are", [
+	return (summary.targets || []).map((target, index) => {
+		let label = __("{0}: {1} to fill, {2} already answered and left as they are", [
 			frappe.utils.escape_html(String(target.label == null ? "" : target.label)),
 			Number(target.fill) || 0,
 			Number(target.kept) || 0,
-		]),
-		value: String(index),
-		checked: 1,
-	}));
+		]);
+		const unmatched = (target.unmatched || []).length;
+		if (unmatched) label += `, ${__("{0} with no matching answer", [unmatched])}`;
+		return { label, value: String(index), checked: 1 };
+	});
 }
 
 function ee_apply_all_notes(summary) {
@@ -160,6 +161,11 @@ function ee_apply_all_notes(summary) {
 		notes.push(`<b>${__("Nothing on {0} to copy yet.", [esc(summary.source_label)])}</b>`);
 	}
 	(summary.targets || []).forEach((target) => {
+		if ((target.unmatched || []).length) {
+			notes.push(
+				__("Not filled on {0}, its line has no such answer: {1}", [esc(target.label), esc(target.unmatched.join(", "))])
+			);
+		}
 		if ((target.still_needed || []).length) {
 			notes.push(
 				__("Still required on {0}, by hand: {1}", [esc(target.label), esc(target.still_needed.join(", "))])
@@ -177,113 +183,158 @@ function ee_apply_all_notes(summary) {
 	return `<div class="text-muted small">${notes.map((note) => `<p>${note}</p>`).join("")}</div>`;
 }
 
+// The dialog, outside the form so node can run it (tests/test_visit_apply_to_all.py), the same
+// way as the Visit Wizard's vz_apply_all_dialog. `first` is preview_apply_to_all's answer,
+// `modified()` the version on the form when Apply is pressed, `applied(answer)` takes
+// apply_to_all's. Apply sends only the source whose answer is on screen, and only once: not
+// while another source's preview is on its way, and not again from a double press or from
+// Ctrl+Enter, which frappe sends to the button even when it is disabled.
+function ee_apply_all_dialog(record, first, modified, applied) {
+	let summary = first || {};
+	let ticket = 0;
+	let previewing = false;
+	let applying = false;
+	const dialog = new frappe.ui.Dialog({
+		title: __("Apply to all fountains"),
+		fields: [
+			{
+				fieldname: "source",
+				fieldtype: "Select",
+				label: __("Copy the work done on"),
+				reqd: 1,
+				// Escaped: frappe writes a Select option's label in with .html().
+				options: (summary.features || []).map((feature) => ({
+					label: frappe.utils.escape_html(String(feature.label == null ? "" : feature.label)),
+					value: feature.serial,
+				})),
+				default: summary.source,
+			},
+			{
+				fieldname: "targets",
+				fieldtype: "MultiCheck",
+				label: __("Copy to"),
+				columns: 1,
+				sort_options: 0,
+				options: ee_apply_all_targets(summary),
+			},
+			{ fieldname: "notes", fieldtype: "HTML" },
+		],
+		primary_action_label: __("Apply"),
+		primary_action: (values) => {
+			if (applying || previewing || summary.source !== dialog.get_value("source")) return;
+			if (!Number(summary.copyable)) {
+				frappe.msgprint(__("Nothing on {0} to copy yet.", [frappe.utils.escape_html(summary.source_label || "")]));
+				return;
+			}
+			const targets = ((values || {}).targets || [])
+				.map((index) => ((summary.targets || [])[Number(index)] || {}).serial)
+				.filter(Boolean);
+			if (!targets.length) {
+				frappe.msgprint(__("Tick at least one water feature to fill."));
+				return;
+			}
+			applying = true;
+			dialog.disable_primary_action();
+			frappe
+				.call({
+					method: "erpnext_enhancements.api.maintenance_visit.apply_to_all",
+					args: { record, source: summary.source, targets: JSON.stringify(targets), modified: modified() },
+					freeze: true,
+					freeze_message: __("Applying…"),
+				})
+				.then((answer) => {
+					dialog.hide();
+					applied(answer.message || {});
+				})
+				.catch(() => {
+					// frappe has said why (out of date, not permitted).
+					applying = false;
+					if (!previewing) dialog.enable_primary_action();
+				});
+		},
+	});
+	const paint = () => {
+		dialog.set_df_property("targets", "options", ee_apply_all_targets(summary));
+		dialog.fields_dict.targets.refresh();
+		dialog.fields_dict.notes.$wrapper.html(ee_apply_all_notes(summary));
+	};
+	// Another source: ask again, and paint only the newest answer. The ticket moves on every
+	// change, back to the source on screen too, so an answer still on its way is dropped.
+	dialog.fields_dict.source.$input.on("change", () => {
+		const source = dialog.get_value("source");
+		const mine = ++ticket;
+		if (!source || source === summary.source) {
+			previewing = false;
+			if (!applying) dialog.enable_primary_action();
+			return;
+		}
+		previewing = true;
+		dialog.disable_primary_action();
+		frappe
+			.call({
+				method: "erpnext_enhancements.api.maintenance_visit.preview_apply_to_all",
+				args: { record, source },
+			})
+			.then((answer) => {
+				if (mine !== ticket) return;
+				previewing = false;
+				summary = answer.message || {};
+				paint();
+				if (!applying) dialog.enable_primary_action();
+			})
+			.catch(() => {
+				if (mine !== ticket) return;
+				previewing = false;
+				dialog.set_value("source", summary.source);
+				if (!applying) dialog.enable_primary_action();
+			});
+	});
+	paint();
+	dialog.show();
+	return dialog;
+}
+
 function ee_apply_to_all(frm) {
 	if (frm.is_dirty()) {
 		frappe.msgprint(__("Save the visit first: Apply to all fountains copies what is saved."));
 		return;
 	}
+	if (frm.__ee_apply_opening) return;
+	frm.__ee_apply_opening = true;
 	const record = frm.doc.name;
-	const preview = (source) =>
-		frappe.call({
+	frappe
+		.call({
 			method: "erpnext_enhancements.api.maintenance_visit.preview_apply_to_all",
-			args: { record, source },
-		});
-	preview(null).then((r) => {
-		let summary = r.message || {};
-		let ticket = 0;
-		const dialog = new frappe.ui.Dialog({
-			title: __("Apply to all fountains"),
-			fields: [
-				{
-					fieldname: "source",
-					fieldtype: "Select",
-					label: __("Copy the work done on"),
-					reqd: 1,
-					// Escaped: frappe writes a Select option's label in with .html().
-					options: (summary.features || []).map((feature) => ({
-						label: frappe.utils.escape_html(String(feature.label == null ? "" : feature.label)),
-						value: feature.serial,
-					})),
-					default: summary.source,
-				},
-				{
-					fieldname: "targets",
-					fieldtype: "MultiCheck",
-					label: __("Copy to"),
-					columns: 1,
-					sort_options: 0,
-					options: ee_apply_all_targets(summary),
-				},
-				{ fieldname: "notes", fieldtype: "HTML" },
-			],
-			primary_action_label: __("Apply"),
-			primary_action: (values) => {
-				if (!Number(summary.copyable)) {
-					frappe.msgprint(__("Nothing on {0} to copy yet.", [frappe.utils.escape_html(summary.source_label || "")]));
-					return;
+			args: { record, source: null },
+		})
+		.then((r) => {
+			frm.__ee_apply_opening = false;
+			if (frm.doc.name !== record) return;
+			ee_apply_all_dialog(
+				record,
+				r.message || {},
+				() => frm.doc.modified,
+				(result) => {
+					frm.reload_doc();
+					let message = __("{0} items filled, {1} left as they were.", [
+						Number(result.filled) || 0,
+						Number(result.kept) || 0,
+					]);
+					if (Number(result.unmatched)) {
+						message += ` ${__("{0} not filled: no matching answer.", [Number(result.unmatched)])}`;
+					}
+					frappe.msgprint({
+						title: __("Applied to all fountains"),
+						indicator: Number(result.filled) ? "green" : "orange",
+						message,
+					});
 				}
-				const targets = (values.targets || [])
-					.map((index) => ((summary.targets || [])[Number(index)] || {}).serial)
-					.filter(Boolean);
-				if (!targets.length) {
-					frappe.msgprint(__("Tick at least one water feature to fill."));
-					return;
-				}
-				dialog.disable_primary_action();
-				frappe
-					.call({
-						method: "erpnext_enhancements.api.maintenance_visit.apply_to_all",
-						args: {
-							record,
-							source: summary.source,
-							targets: JSON.stringify(targets),
-							modified: frm.doc.modified,
-						},
-						freeze: true,
-						freeze_message: __("Applying…"),
-					})
-					.then((applied) => {
-						dialog.hide();
-						const result = applied.message || {};
-						frm.reload_doc();
-						frappe.msgprint({
-							title: __("Applied to all fountains"),
-							indicator: Number(result.filled) ? "green" : "orange",
-							message: __("{0} items filled, {1} left as they were.", [
-								Number(result.filled) || 0,
-								Number(result.kept) || 0,
-							]),
-						});
-					})
-					.catch(() => dialog.enable_primary_action());
-			},
+			);
+		})
+		.catch(() => {
+			// frappe has already said why (no signal, or the server refused).
+			frm.__ee_apply_opening = false;
 		});
-		const paint = () => {
-			dialog.set_df_property("targets", "options", ee_apply_all_targets(summary));
-			dialog.fields_dict.targets.refresh();
-			dialog.fields_dict.notes.$wrapper.html(ee_apply_all_notes(summary));
-		};
-		dialog.fields_dict.source.$input.on("change", () => {
-			const source = dialog.get_value("source");
-			if (!source || source === summary.source) return;
-			const mine = ++ticket;
-			dialog.disable_primary_action();
-			preview(source)
-				.then((answer) => {
-					if (mine !== ticket) return;
-					summary = answer.message || {};
-					paint();
-					dialog.enable_primary_action();
-				})
-				.catch(() => {
-					if (mine !== ticket) return;
-					dialog.set_value("source", summary.source);
-					dialog.enable_primary_action();
-				});
-		});
-		paint();
-		dialog.show();
-	});
 }
 
 // Tiny inline SVG sparkline for the dashboard chemistry trends.
@@ -443,8 +494,10 @@ frappe.ui.form.on("Sapphire Maintenance Record", {
 			frm.add_custom_button(__("Open Visit Wizard"), () => {
 				frappe.set_route("visit-wizard", frm.doc.name);
 			});
-			// v1.916.0: one water feature's work done, copied to the visit's other features.
-			if (ee_copy_features(frm).length && frappe.model.can_write(frm.doctype)) {
+			// v1.916.0: one water feature's work done, copied to the visit's other features. Only for
+			// someone who may change this visit: its own permission (docinfo, from the server), not
+			// the doctype's, which a reader of this one visit may hold for others.
+			if (ee_copy_features(frm).length && frappe.perm.has_perm(frm.doctype, 0, "write", frm.doc)) {
 				frm.add_custom_button(__("Apply to all fountains"), () => ee_apply_to_all(frm), __("Tools"));
 			}
 		}
