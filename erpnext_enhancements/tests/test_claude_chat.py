@@ -2446,20 +2446,105 @@ class TestWrites(unittest.TestCase):
 		m.agent.run_tool(registry_stub.Registry(), "maintenance_day_board", {}, {"maintenance_day_board"}, trail)
 		self.assertEqual(len(trail.unknown), 2)
 
-	def test_a_private_earlier_answer_makes_a_space_answer_private(self):
-		rows = [_Dict(question="q1", answer="a1", visibility="Private"), _Dict(question="q2", answer="a2", visibility="Thread")]
+	@staticmethod
+	def _earlier(name, minutes_ago, visibility, thread="spaces/AAA/threads/T1", asker="pat@example.com", space="spaces/AAA"):
+		return _Dict(
+			name=name,
+			asker=asker,
+			space=space,
+			thread_name=thread,
+			status="Answered",
+			creation=NOW - datetime.timedelta(minutes=minutes_ago),
+			question=f"q {name}",
+			answer=f"a {name}",
+			visibility=visibility,
+		)
+
+	def _history(self, doc, rows):
+		"""``agent.history(doc)`` over ``rows`` through a ``get_all`` that applies the filters it is given,
+		so a filter left out shows. Returns the turns, the trail and the filters asked for (None: no query)."""
+		asked = {}
+
+		def get_all(doctype, filters=None, fields=None, order_by=None, limit=None, **_kw):
+			self.assertEqual((doctype, order_by), ("Claude Chat Request", "creation desc"))
+			asked["filters"] = dict(filters or {})
+			kept = []
+			for row in rows:
+				keep = True
+				for key, want in asked["filters"].items():
+					if not isinstance(want, list):
+						keep = keep and row.get(key) == want
+					elif want[0] == "!=":
+						keep = keep and row.get(key) != want[1]
+					elif want[0] == ">":
+						keep = keep and row.get(key) > want[1]
+					else:
+						raise AssertionError(f"a filter this fake does not apply: {key} {want}")
+				if keep:
+					kept.append(row)
+			kept.sort(key=lambda r: r["creation"], reverse=True)
+			return kept[:limit] if limit else kept
+
 		saved = frappe_stub.get_all
-		frappe_stub.get_all = lambda *a, **k: rows
+		frappe_stub.get_all = get_all
 		try:
 			trail = m.agent.Trail()
-			history = m.agent.history(_Dict(name="R3", asker="pat@example.com", space="spaces/AAA", space_kind="Space"), trail)
-			self.assertEqual(len(history), 4)
-			self.assertEqual(len(trail.unknown), 1)
-			trail = m.agent.Trail()
-			m.agent.history(_Dict(name="R3", asker="pat@example.com", space="spaces/AAA", space_kind="Direct message"), trail)
-			self.assertEqual(trail.unknown, [])
+			return m.agent.history(doc, trail), trail, asked.get("filters")
 		finally:
 			frappe_stub.get_all = saved
+
+	def _space_rows(self):
+		"""The asker's last hour in one space, as seen on prod: a dashboard answer that went privately in
+		thread T1, then a one-record answer in the thread in T2."""
+		return [
+			self._earlier("R1", 30, "Private", thread="spaces/AAA/threads/T1"),
+			self._earlier("R2", 20, "Thread", thread="spaces/AAA/threads/T2"),
+			self._earlier("R0", 180, "Private", thread="spaces/AAA/threads/T3"),  # over two hours ago
+			self._earlier("S1", 10, "Private", thread="spaces/AAA/threads/T4", asker="sam@example.com"),
+			self._earlier("X1", 10, "Private", thread="spaces/BBB/threads/T5", space="spaces/BBB"),
+		]
+
+	def test_a_private_earlier_answer_keeps_its_own_thread_private(self):
+		# A follow-up in the thread whose answer went privately: that answer goes back to Claude, so this
+		# one may draw on it, and it goes privately too.
+		rows = [*self._space_rows(), self._earlier("R3", 15, "Thread", thread="spaces/AAA/threads/T1")]
+		doc = _Dict(name="R9", asker="pat@example.com", space="spaces/AAA", space_kind="Space", thread_name="spaces/AAA/threads/T1")
+		turns, trail, asked = self._history(doc, rows)
+		self.assertEqual(asked["thread_name"], "spaces/AAA/threads/T1")
+		self.assertEqual([t["content"] for t in turns], ["q R1", "a R1", "q R3", "a R3"])  # oldest first
+		self.assertEqual(trail.unknown, ["an earlier answer in this conversation was private"])
+		self.assertEqual(m.agent.where_to_answer(_Dict(space_kind="Space"), trail)[0], m.constants.PRIVATELY)
+
+	def test_a_new_thread_starts_clean(self):
+		# A fresh mention is a thread of its own: the private answer in T1 is not sent to Claude with it,
+		# so it does not make this answer private (requests l1g4pltjtl and lfkm4uct9f on 2026-12-14).
+		doc = _Dict(name="R9", asker="pat@example.com", space="spaces/AAA", space_kind="Space", thread_name="spaces/AAA/threads/T6")
+		turns, trail, asked = self._history(doc, self._space_rows())
+		self.assertEqual(asked["thread_name"], "spaces/AAA/threads/T6")
+		self.assertEqual((turns, trail.unknown), ([], []))
+		# A follow-up in T2, whose answer went in the thread, keeps that answer as context and stays clean.
+		doc.thread_name = "spaces/AAA/threads/T2"
+		turns, trail, _asked = self._history(doc, self._space_rows())
+		self.assertEqual([t["content"] for t in turns], ["q R2", "a R2"])
+		self.assertEqual(trail.unknown, [])
+
+	def test_a_space_question_with_no_thread_has_no_earlier_turns(self):
+		doc = _Dict(name="R9", asker="pat@example.com", space="spaces/AAA", space_kind="Space", thread_name="")
+		turns, trail, asked = self._history(doc, self._space_rows())
+		self.assertIsNone(asked)  # never asked: "any thread" would be the whole space again
+		self.assertEqual((turns, trail.unknown), ([], []))
+
+	def test_a_direct_message_keeps_the_whole_conversation(self):
+		# Unchanged: a direct message's turns come from the conversation, whatever thread Chat gave each.
+		rows = [
+			self._earlier("D1", 40, "Direct message", thread="spaces/DM1/threads/A", space="spaces/DM1"),
+			self._earlier("D2", 20, "Direct message", thread="spaces/DM1/threads/B", space="spaces/DM1"),
+		]
+		doc = _Dict(name="D9", asker="pat@example.com", space="spaces/DM1", space_kind="Direct message", thread_name="spaces/DM1/threads/C")
+		turns, trail, asked = self._history(doc, rows)
+		self.assertNotIn("thread_name", asked)
+		self.assertEqual([t["content"] for t in turns], ["q D1", "a D1", "q D2", "a D2"])
+		self.assertEqual(trail.unknown, [])
 
 	def test_where_to_answer(self):
 		trail = m.agent.Trail()

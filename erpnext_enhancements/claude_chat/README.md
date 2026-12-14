@@ -67,9 +67,10 @@ saves. Until then every question gets "I have no ERPNext tools I can use for you
    - A Chat retry of the same message is recognised by its message name (unique on the request) and
      ignored.
 4. **[`agent.py`](agent.py) answers** as the linked person (`frappe.set_user`). It sends the
-   question, the last few answers from the same conversation, and the read-only tools the person may
-   use to Claude, runs each tool Claude asks for through Frappe Assistant Core's registry (so FAC's
-   permission checks and audit apply), and loops until Claude answers, the round limit is reached
+   question, the last few answers from the same conversation (in a space, the same thread), and the
+   read-only tools the person may use to Claude, runs each tool Claude asks for through Frappe
+   Assistant Core's registry (so FAC's permission checks and audit apply), and loops until Claude
+   answers, the round limit is reached
    (8 unless set), or the answer's time budget runs out: no Claude call starts after 360 seconds,
    each call gets at most 90 (one retry), and the job's timeout is 600.
    The "Working on it…" message becomes a live checklist of the lookups, then the answer, with a
@@ -141,9 +142,9 @@ result put in front of Claude:
 | `get_doctype_info`, `report_list`, `report_requirements`, `water_calc` | nothing: fields, filters, a calculation |
 | **any other tool** | **private**: an app tool's board or summary reads records the rule cannot list |
 
-An earlier private answer in the same conversation makes the next one private too, because it is in
-Claude's context. So does a result the rule cannot parse, more than 60 records in all, or a check
-that runs past its 60-second budget.
+An earlier private answer in the same thread makes the next one there private too, because it is in
+Claude's context; a new thread starts clean ([Known limits](#known-limits)). So does a result the rule
+cannot parse, more than 60 records in all, or a check that runs past its 60-second budget.
 
 **Who is in the space.** The Chat API's member list, read as the app (`spaces.members.list`, with
 Google Groups shown). The answer is private when the list is empty or cannot be read, when it does not
@@ -396,6 +397,19 @@ until **Test connection** passes every check.
   everyone, so it never posts in the thread.
 - **Most app tools make an answer private in a space**, because their boards and summaries read
   records the rule cannot list. Ask about one record, or a list, to get an answer in the thread.
+- **A private answer keeps its own thread private, and only that thread.** With each question Claude
+  is sent the asker's earlier questions and answers from the same conversation (the last six, from
+  the last two hours). In a space the conversation is the **thread**: a new mention starts a thread of
+  its own, and a reply in a thread carries that thread's name (the request's `thread_name`, from the
+  event's `message.thread.name`). An earlier answer there that went privately goes back to Claude with
+  the follow-up, so the follow-up goes privately too, and the thread stays that way while the person
+  keeps asking in it: each private answer is context for the next. To get an answer in the thread
+  again, mention the app in a new message rather than a reply. That message starts without the earlier
+  answers, so it has to say what it is about. A question in a space that arrives with no thread name
+  gets no earlier answers at all. Direct messages keep the whole conversation, whatever thread Chat
+  gives each message. Before v1.917.1 the earlier answers came from the whole space, so one private
+  answer (a dashboard tool's, say) made every later answer by that person in the space private, and
+  each one restarted the two hours.
 - **A list is answered in a thread only where nobody's list is narrowed.** A Permission Query server
   script on the doctype makes every list answer about it private, because the rule does not run the
   script for each person.

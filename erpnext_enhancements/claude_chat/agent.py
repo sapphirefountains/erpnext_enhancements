@@ -415,17 +415,31 @@ def _long_date(day):
 def history(doc, trail=None):
 	"""Earlier answered questions from this person in this conversation (last two hours), oldest first.
 
+	A conversation is the direct message, or in a space **the thread**. Each new mention in a space
+	starts a thread of its own, and a reply in it carries that thread's name: ``thread_name`` is the
+	event's ``message.thread.name`` for both (:func:`claude_chat.events.normalize`). A question in a space
+	that came with no thread name has no earlier turns, since nothing says which conversation it is in.
+
 	In a space, an earlier answer that went to the asker privately is still context for their follow-up,
-	so it is kept, and it makes this answer private too (``trail``)."""
+	so it is kept, and it makes this answer private too (``trail``). Only within its thread: an answer in
+	another thread is not sent to Claude with this question, so it cannot leak into this one, and a fresh
+	mention starts clean. Before v1.917.1 the turns came from the whole space, so one private answer (a
+	dashboard tool's, say) made every later answer by that person there private, and each private answer
+	restarted the two hours."""
+	filters = {
+		"asker": doc.asker,
+		"space": doc.space,
+		"status": "Answered",
+		"name": ["!=", doc.name],
+		"creation": [">", frappe.utils.add_to_date(now_datetime(), hours=-2)],
+	}
+	if doc.space_kind != "Direct message":
+		if not doc.thread_name:
+			return []
+		filters["thread_name"] = doc.thread_name
 	rows = frappe.get_all(
 		"Claude Chat Request",
-		filters={
-			"asker": doc.asker,
-			"space": doc.space,
-			"status": "Answered",
-			"name": ["!=", doc.name],
-			"creation": [">", frappe.utils.add_to_date(now_datetime(), hours=-2)],
-		},
+		filters=filters,
 		fields=["question", "answer", "visibility"],
 		order_by="creation desc",
 		limit=c.HISTORY_TURNS,

@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.917.1] - 2026-12-14
+
+### Fixed
+
+- **Claude in Google Chat: one private answer no longer makes every later answer in the space private**
+  (the operations manager, 2026-12-14). With each question Claude is sent the asker's earlier questions
+  and answers from the same conversation, up to six from the last two hours (`agent.history`). In a
+  space, any of those that had gone to the asker privately made the new answer private too ("an earlier
+  answer in this conversation was private"), and rightly: its text goes back to Claude as context, so
+  the new answer may repeat it. But "the same conversation" was the whole **space**. So one private
+  answer, for instance from a dashboard tool such as `kpi_dashboard_status`, which the room rule cannot
+  list and so always sends privately, made every later answer by that person in that space private, and
+  each of those restarted the two hours: while they kept asking, nothing they asked could reach the
+  thread again. Seen on prod on 2026-12-14 in the test space: two questions about one record each, each
+  asked as a new mention, both went privately for that reason after an earlier dashboard answer.
+  - **In a space the conversation is now the thread.** A new mention starts a thread of its own, and a
+    reply carries that thread's name; the request already stores it (`Claude Chat Request.thread_name`,
+    from the event's `message.thread.name`, the same for both event shapes). `history()` now adds it to
+    its filter in a space, so a private answer keeps only its own thread private and a fresh mention
+    starts clean. On prod the three requests had three different thread names, one per mention.
+  - **The safety reason is unchanged within a thread.** A follow-up in a thread whose earlier answer went
+    privately still goes privately, because that answer is still in Claude's context. The context and
+    the rule now cover exactly the same turns: an answer from another thread is no longer sent to Claude
+    with the question at all, so it cannot leak into it.
+  - **What it costs:** a question asked as a new message rather than a reply starts without the earlier
+    answers, so it has to say what it is about. A question in a space that arrives with no thread name
+    gets no earlier answers, rather than the whole space's. Direct messages are unchanged: their
+    earlier answers still come from the whole conversation, whatever thread Chat gives each message.
+  - Bench-free tests in `tests/test_claude_chat.py` run `history()` through a `get_all` that applies the
+    filters it is given: a follow-up in the private answer's thread stays private, a new thread and a
+    follow-up to an in-thread answer are clean, a thread-less space question queries nothing, and a
+    direct message is not narrowed to a thread. Dropping the thread filter fails two of them. The
+    module README's "Known limits" explains the rule.
+
 ## [1.917.0] - 2026-12-14
 
 ### Added
