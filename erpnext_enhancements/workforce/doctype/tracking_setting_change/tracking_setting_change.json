@@ -1,0 +1,116 @@
+{
+ "actions": [],
+ "autoname": "format:TSC-{#####}",
+ "creation": "2026-12-14 12:00:00.000000",
+ "description": "When Time Kiosk Settings' Enable Tracking switch or the location notice's version changed, with the values before and after. Written by the settings form when either changes, never by hand. Kremio's time clock reads it to tell whether tracking was on, and which notice was in force, when each location point was recorded.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "changed_at",
+  "changed_by",
+  "column_break_when",
+  "enable_tracking",
+  "tracking_policy_version",
+  "before_section",
+  "previous_enable_tracking",
+  "column_break_before",
+  "previous_policy_version"
+ ],
+ "fields": [
+  {
+   "fieldname": "changed_at",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Changed At",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "changed_by",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Changed By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_when",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Enable Tracking after the change.",
+   "fieldname": "enable_tracking",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Tracking On",
+   "read_only": 1
+  },
+  {
+   "description": "The location notice's version after the change.",
+   "fieldname": "tracking_policy_version",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Notice Version",
+   "length": 64,
+   "read_only": 1
+  },
+  {
+   "fieldname": "before_section",
+   "fieldtype": "Section Break",
+   "label": "Before"
+  },
+  {
+   "fieldname": "previous_enable_tracking",
+   "fieldtype": "Check",
+   "label": "Tracking On Before",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_before",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "previous_policy_version",
+   "fieldtype": "Data",
+   "label": "Notice Version Before",
+   "length": 64,
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-14 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Workforce",
+ "name": "Tracking Setting Change",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager"
+  },
+  {
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Projects Manager"
+  }
+ ],
+ "sort_field": "changed_at",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

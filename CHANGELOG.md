@@ -7,6 +7,209 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.912.0] - 2026-12-14
+
+### Added
+
+- **Kremio's Time Clock can run on Sapphire's own tables.** Kremio is Infinary's phone app for
+  Frappe sites. Its server half, Kremio Connect, offers a time clock to any app that supplies a
+  *provider* (Kremio Connect's `docs/TIMECLOCK.md`, protocol "1", built against
+  infinary-io/kremio-connect#44 at `41881aa7`). This app is now the first provider:
+  `kremio_actions/time_clock.SapphireTimeClock`, named in the new `kremio_time_clock` hook. A
+  technician can clock in, pause, resume, switch jobs and clock out from the phone, with job
+  photos, and the phone records location points in the background while they are on the clock.
+  Features offered: `pause`, `switch`, `summary`, `photos`. **Kremio Connect is not installed on
+  Sapphire, so none of this runs yet.** The adapter guards its own `import kremio_connect`, nothing
+  else imports it, and `kremio_connect` stays out of `required_apps`, so a site without it
+  installs, migrates and runs as before. Installing it needs the operations manager's OK after a
+  TEST dry run.
+  - **Nothing is stored anywhere new.** Intervals are Job Intervals, points are Time Kiosk Log rows
+    and photos are Job Interval Photo rows, so the Location Timeline, tracking health, photo
+    reports, labor cost and payroll read the phone's records the way they read the kiosk's. The
+    adapter is thin. Every rule is a plain function in `workforce/time_clock.py`, which never
+    imports Kremio Connect, and each one calls the kiosk's own code rather than copying it.
+  - **Every clock event goes through the kiosk's `log_time`.** Its work moved into a new,
+    unwhitelisted `api.time_kiosk._log_time(..., at=None, hold_reason=None, via=None,
+    photo_status=None)`. So the
+    one-open-interval rule, the site and off-site verdict, the photo gate, tracking health, the
+    Timesheet sync, overlap and the submitted-day lock hold the same way for the phone. The
+    whitelisted `log_time` keeps its exact signature and passes the same arguments through:
+    nothing reachable over HTTP can choose the time an event is recorded at.
+  - **Late offline events are held for approval (decision D).** A phone offline in a basement
+    still clocks out, and the event reaches the site later. One more than 12 hours old is refused
+    (`event_too_old`), except a clock-out (below), and so is one before the person's latest event
+    from any client (`event_out_of_order`). One that arrives more than 10 minutes late is recorded at its own time
+    but held: `_log_time` calls `time_edits.record_edit` before the change, so the interval waits,
+    out of payroll and off the Timesheet, as a hand edit does. Kremio Connect applies the same
+    rules first, and this module applies them again rather than trust them. The approver reads
+    why in the interval's reason: which event, its time and how late it arrived. For a break start
+    or end, the note says the start and end don't change, because `record_edit` keeps only those two
+    and a break changes neither. A second held event on an interval still waiting adds its reason
+    below the first instead of replacing it. The person's latest event is read with a locking read
+    once their Employee row is locked. Under REPEATABLE READ a plain read sees the snapshot taken at
+    the transaction's first read, which Kremio Connect has already made, so it could miss a kiosk
+    event committed a moment before. Every time the app
+    sends, and the open time and last-event time it gets back, is epoch ms (UTC), so a
+    daylight-saving change neither adds nor removes an hour of lateness. Each one is checked to be
+    a finite number of milliseconds before it is converted, and `_log_time` refuses an event time
+    that is not a date and time rather than take it as now. The instants `status` returns
+    (`started_at`, `paused_at`, the consent's `accepted_at`) are ISO 8601 with the site's offset,
+    as the contract asks.
+  - **A clock-out more than 12 hours late is held, never refused** (the operations manager's
+    decision, 2026-12-14). Refused, it left the person on the clock with nothing for a manager to
+    approve, until the hourly auto-close ended the interval at a guessed time: the pause, else the
+    latest point, else the shift limit. Held, the time the phone recorded waits for approval like
+    any late event, and the reason gives the lateness in hours and minutes from two hours on.
+    Every other event more than 12 hours old is still refused `event_too_old`, and a clock-out
+    before the person's latest event is still `event_out_of_order`. **One limit stays:** the
+    clock-out still needs the interval open, and the auto-close ends an interval
+    `auto_close_after_hours` after its *start* (14 on Sapphire). So a clock-out more than 12 hours
+    late reaches an open interval only when it came within about two hours of the clock-in, plus up
+    to an hour until the auto-close's next run. Otherwise the answer is `not_in`, or
+    `event_out_of_order` when the auto-close put the end after the phone's clock-out, and the time
+    is added as missed time, as before. Replacing an auto-close's guessed end with the phone's time
+    would be a change to the auto-close, and is not made here.
+  - **No location point after a clock-out made somewhere else.** The kiosk, a manager's on-behalf
+    close or the hourly auto-close can end an interval while the phone still thinks it is open,
+    and its queue keeps sending. `open_spans` reads the interval fresh on every call, so a
+    clock-out from anywhere ends the open time at once. `points` refuses any point outside it
+    (`outside_interval`) itself, though Kremio Connect filters on `open_spans` first, and the same
+    goes for a point on another person's interval. Points taken on a break are refused the same
+    way. `status` returns the contract's fields and nothing else, because Kremio Connect's models
+    refuse any other key. After a clock-out from anywhere, `state` is `out` and `interval` is
+    empty, which is how the app learns to stop.
+  - **Points are stored once each,** with the batch ingest's own id handling (v1.907.0) and the
+    unique `client_id`. A repeat is answered `duplicate`, which the app treats as accepted. The
+    source is mapped to `fix_source` (`background` → Background, `catch_up` → Catch-up, ...), and
+    the batch's device (OS, app version, permission, precise, power saver) goes into
+    `device_agent`, where a refused permission can be told from a dead zone. Accuracy is
+    inclusive: a point at or below `min_accuracy_m` is kept, and one above it is refused
+    `low_accuracy`, or stored as `Low Accuracy` while `keep_low_accuracy_fixes` is on.
+  - **Photo uploads are written by the provider,** because Kremio Connect's generic upload needs
+    write permission on the document and a technician only reads Job Interval. They go only onto
+    the caller's own interval and only for a photo registered on it. The file must be an image by
+    both name and first bytes (JPEG, PNG, HEIC/HEIF, WebP), at most 25 MB, and is stored private.
+    A re-upload stores nothing twice.
+  - **The app's photo count is uploaded photos only.** It is the same number everywhere the app
+    reads one: `interval.photo_count`, the clock-out sheet's `have`, every photo answer and
+    `photos_required`'s `have`. A clock-out from the app is held to it too, because the kiosk's
+    photo gate runs there on the uploaded photos alone. So the app's own gate and the server never
+    disagree. A photo still on the phone, or one the phone gave up on, does not count. The kiosk's
+    own gate still counts a Pending photo, because the kiosk registers a photo at the shutter and
+    uploads it a moment later. That gate also runs inside `_log_time`. So a clock-out from the
+    app with too few uploaded photos and a skip reason, but enough photos counting the Pending one,
+    would have been stamped Captured and lost the reason. The app's verdict now goes into
+    `_log_time` as `photo_status`, and the interval is stamped Skipped with the reason. That
+    argument can turn Captured into Skipped and nothing else. Like `at`, it is not reachable over
+    HTTP.
+  - **Where the person stands is never kept (decision M).** `targets` takes `near` to rank the five
+    nearest sites and uses it there alone. No field, Comment, cache, log or queued job holds it. If
+    the ranking fails, the picker answers without Nearest, and one Error Log row records only the
+    exception's type. That row is written directly, not through `frappe.log_error`, which also
+    stores whatever the request's `form_dict` holds as metadata (read at v16.63.2), and with no
+    message a traceback with every frame's local variables. Kremio Connect already takes a clock
+    call's inputs out of the form_dict; this does not rely on it.
+  - **The clock event's location is kept as the kiosk keeps it (decision M).** One location at each
+    clock-in, job switch and clock-out (the event's `anchor`) is stored with the event whenever the
+    phone sends one. That holds whether or not the person accepted the current notice and whether
+    tracking is on. Only the trail between events needs both.
+  - **Self only.** No input names an employee, and every function refuses a `user` that is not
+    the session user. An interval that is not the caller's answers as if it did not exist.
+  - **`tracking_spans(user, from_ms, to_ms)`, the contract's optional method,** says when the
+    caller's points may be kept, judged at each point's own time:
+    `{"tracking": [[start_ms, end_ms or None], ...], "consent": [...]}`. Without it, Kremio Connect
+    judges a whole batch by the switch and consent as they stand when the batch arrives. So a trail
+    recorded while tracking was on, and sent after a manager switched it off, was refused whole, and
+    so was one recorded before the notice changed. `tracking` lists the windows in which Enable
+    Tracking was on, and `consent` those in which the caller held an acceptance of the notice
+    version then in force. Ends are exclusive, None means it still holds, and only windows
+    overlapping the range are returned, with a start before `from_ms` given as `from_ms`. Sapphire
+    always requires the notice, so `consent` always comes from Time Clock Consent rows, and someone
+    with no Employee holds none.
+- **Tracking Setting Change** (Workforce, new DocType). `tracking_spans` needs to know when the
+  switch and the notice version changed, and Time Kiosk Settings is a Single, which keeps only its
+  current values. Its `on_update` now writes a row whenever either value changes, holding the values
+  before and after, who saved and when. The before values are what make a backfill unnecessary: the
+  first row says what held until then, so nothing is written on migrate and no prod data is
+  touched. With no row yet, the current settings hold throughout, which is true, since every
+  change from now on writes one. The row is written in the save's own transaction, so a save that
+  cannot record the change fails rather than leave a gap. A blank value reads as its default, as
+  `get_settings` reads it. A change made around the form (`frappe.db.set_single_value`) writes no
+  row, and `tracking_spans` places such a change where it refuses more, never less: tracking
+  switched off counts from the last row, switched on only from now, and a new notice version from
+  the last row. Written only by the save (`in_create`, every field read-only, no write or delete
+  permission). System and HR Managers read and export it, and Projects Managers read it.
+- **`Job Interval.pause_log`** (Long Text, hidden, read-only, **no default**). Job Interval kept
+  only a running pause total and the current pause, so nothing could say *when* an interval was
+  open, which `open_spans` needs. `_log_time` now records each pause's start and end for every
+  client, kiosk included, because the same interval may be paused at the kiosk and tracked from
+  the phone. An interval from before this release reads as one span from start to end. There is no
+  default on purpose: on a normal doctype a new column's default is written into every existing
+  row by the `ALTER`, which would give old intervals a log that claims no pauses.
+- **Time Clock Consent** (Workforce, new DocType, decision E). It records one row each time a
+  person accepts or declines the location notice, with the notice version and the device.
+  Written only by the clock (`in_create`, every field read-only). HR and Projects Managers read it,
+  and an Employee reads their own rows.
+- **Time Kiosk Settings: Location Notice (Kremio)**, with `tracking_consent_text` (the notice) and
+  `tracking_policy_version`. The app shows the notice before it asks for location, and an answer
+  to an older version is refused (`notice_changed`). Change the version when the text changes, and
+  everyone is asked again. The default text says what W4's engine on the phone does. It records
+  while the screen is off or other apps are in use, never starts from the background, and shows a
+  notification the whole time. It also says that one location is kept at each clock-in, job switch
+  and clock-out even if the person doesn't accept the notice. The backfill writes this text into
+  the live settings, so it is staff-facing; the operations manager approved this wording. The
+  tracking policy the phone follows (distance filter,
+  heartbeat, accuracy, batch size, shift limit) is read from the existing settings (decision F);
+  `high_accuracy` 0, prod's value today, is Kremio's `balanced`.
+- **The Time Kiosk in Kremio's Apps section** (the new `kremio_web_apps` hook, route `/kiosk`).
+  Only Kremio Connect reads this hook, so the entry does nothing until a Kremio Connect that reads
+  it is installed. It is deliberately not `add_to_apps_screen`, the hook of the same shape that
+  Frappe reads itself (all read at v16.63.2):
+  - `frappe.apps.get_default_path` would send everyone with no default app to the `/apps` picker
+    instead of the desk once there is a second entry outside `/desk`. On prod that is most staff,
+    because the system default app is blank.
+  - `flow/launcher.get_app_roots` reads every route with no `has_permission` call. Every GET of
+    `/kiosk` would get Flow's launcher script, and the kiosk's service worker would cache that page
+    as its offline shell.
+  - `change_log.get_versions` and the boot's app data would list this app as "Time Kiosk".
+  The entry's `has_permission` (`workforce.time_clock.kiosk_in_kremio_apps`) is kept as a second
+  guard. It is true only during a request to Kremio Connect's API, and only for a user with an
+  Employee.
+
+### Fixed
+
+- **The location notice's two defaults reach the existing settings row.** A `default` on a new
+  field of a Single never reaches the row that already exists. `patches/backfill_time_clock_notice_defaults`
+  calls the existing `backfill_time_kiosk_settings_defaults`, which fills a field only where
+  `tabSingles` has no row for it. That patch has already run on every site and will not run again,
+  hence a new entry. Its one-time policy flips are not applied again.
+
+### Tests
+
+- `tests/test_kremio_time_clock.py` (bench-free, its own CI step, 115 tests). It covers each rule
+  above on the real `workforce/time_clock.py`, with the kiosk's own pause-log and point-id helpers
+  cut in by `ast`, a fake `kremio_connect`, and `log_time` run through to show the kiosk's
+  behavior is unchanged. One test makes the Nearest ranking fail with the coordinates in the
+  exception's text and checks that no Error Log row, logged error or stored row holds them.
+  Another holds every reader of `near` in the module to `targets` and `_nearest`. The photo
+  verdict is also tested end to end through the real `photo_gate` and the kiosk's real
+  `_log_time` and `_close_interval`: one photo still on the phone, minimum 1, a skip reason, and
+  the interval comes out Skipped with the reason. The late clock-out is tested in
+  `check_event_time` and through `clock`, with what an auto-closed interval answers.
+  `tracking_spans` is tested over Tracking Setting Change rows written by the settings
+  controller's real `record_tracking_change`, cut in by `ast`: no history, history from before
+  the first row, a change made around the form, a notice change, a decline, someone else's
+  answers, and no Employee. The accuracy limit is tested at exactly `min_accuracy_m`. Each new
+  rule was checked by breaking it and watching a test fail (21 mutations, all caught).
+
+### Notes
+
+**Deploy.** `bench migrate`: two new DocTypes (Time Clock Consent, Tracking Setting Change), one new
+Job Interval column (`pause_log`), two new Time Kiosk Settings fields and the backfill patch. No
+patch writes a Tracking Setting Change row; the first one is written by the first save that changes
+the switch or the notice version. No new Python package. With Kremio Connect absent, nothing else
+changes.
+
 ## [1.911.0] - 2026-12-14
 
 ### Added
