@@ -47,6 +47,16 @@ CLOCK_SKEW_SECONDS = 30
 #: Posting as the Chat app (app authentication).
 CHAT_API = "https://chat.googleapis.com/v1/"
 CHAT_BOT_SCOPE = "https://www.googleapis.com/auth/chat.bot"
+#: Reading whether a named space is private. Google fills in a space's ``accessSettings`` only for this
+#: scope (``spaces.get``: "only populated when using the chat.app.spaces scope"), never for ``chat.bot``.
+#: It is app authentication **with administrator approval**: a Google Workspace admin must install the
+#: app for the organization before Google answers a call made with it (README, setup step 11). There is
+#: no read-only variant that ``spaces.get`` accepts. Used for that one read, never to post.
+CHAT_APP_SPACES_SCOPE = "https://www.googleapis.com/auth/chat.app.spaces"
+#: ``ChatAPIError.status`` when the ``chat.app.spaces`` read fails before it reaches Google: no service
+#: account key is stored (the scope has no keyless way here), or Google issued no token for the scope.
+NO_SERVICE_KEY = "no key"
+SPACES_TOKEN_REFUSED = "no token"
 METADATA_TOKEN_URL = (
 	"http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
 )

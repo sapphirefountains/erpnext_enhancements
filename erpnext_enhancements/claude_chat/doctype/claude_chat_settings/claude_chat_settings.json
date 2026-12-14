@@ -38,7 +38,7 @@
   {
    "fieldname": "setup_help",
    "fieldtype": "HTML",
-   "options": "<p class=\"text-muted small\">Staff message Claude in Google Chat, or mention it in a space that is switched on below, and it answers from ERPNext as them: it sees only what they can see. In a space it answers in the thread only when everyone there can see what the answer draws on, and privately otherwise. Ticking a change tool lets it propose changes, each a card the person who asked confirms in ERPNext.</p><p class=\"text-muted small\">Every tool and every space is off until you tick it. Set the fields below, press <b>Test connection</b>, and tick <b>Enabled</b> only when every check passes. The Google Cloud and Anthropic steps are in <code>claude_chat/README.md</code>.</p>"
+   "options": "<p class=\"text-muted small\">Staff message Claude in Google Chat, or mention it in a space that is switched on below, and it answers from ERPNext as them: it sees only what they can see. In a space it answers in the thread only when everyone there can see what the answer draws on, and privately otherwise. Ticking a change tool lets it propose changes, each a card the person who asked confirms in ERPNext.</p><p class=\"text-muted small\">Every tool and every space is off until you tick it. Set the fields below, press <b>Test connection</b>, and tick <b>Enabled</b> only when every check passes but <b>Space privacy check</b>, which waits on a Google Workspace admin's approval; until then answers in named spaces go to the asker privately. The Google Cloud and Anthropic steps are in <code>claude_chat/README.md</code>.</p>"
   },
   {
    "default": "0",
@@ -80,7 +80,7 @@
    "label": "Allowed Email Domain"
   },
   {
-   "description": "Optional. Leave empty to post as the VM's own service account, with no key. Set it with the Set Service Account Key button only if Test connection says the keyless way is refused.",
+   "description": "Needed to tell whether a named space is private: Google says so only to the chat.app.spaces scope, which needs this key and a Google Workspace admin's approval (claude_chat/README.md, setup step 11). Without it, answers in named spaces go to the asker privately. Posting uses the VM's own service account when it can, and this key when Test connection says the keyless way is refused. Set it with the Set Service Account Key button.",
    "fieldname": "service_account_key",
    "fieldtype": "Password",
    "label": "Service Account Key",
@@ -171,7 +171,7 @@
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-14 13:00:00.000000",
+ "modified": "2026-12-14 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Claude Chat",
  "name": "Claude Chat Settings",

@@ -7,6 +7,82 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.919.0] - 2026-12-14
+
+Claude in Google Chat could never answer in a named space's thread: Google tells the app whether a space
+is private only through a scope a Google Workspace admin must approve, and the app did not use it. This
+release reads the space with that scope. Until the admin approves it, nothing changes but the reason the
+request records. MINOR: a new Google scope, a new Test connection line and a new setup step.
+
+### Added
+
+- **Claude in Google Chat: a named space's privacy is read with the admin-approved `chat.app.spaces`
+  scope** (the operations manager's choice, 2026-12-14, over limiting Claude to group chats).
+  - **The Google limit.** The room rule (`claude_chat/room.py`, ADR 0020 decision 5) lets an answer into
+    a space's thread only when Google says the space is PRIVATE (`accessSettings.accessState`). Google's
+    `spaces.get` reference says `space.access_settings` "is only populated when using the
+    `chat.app.spaces` scope". The app has only ever read spaces with `chat.bot`, the scope it posts with,
+    so Google never said, and every answer in a named space went to the asker privately with **Why
+    Private** "Google did not say the space is private". On prod on 2026-12-14, request `85pqctgs80`, a
+    fresh mention in a test space that read one Project, went privately for exactly that reason. The rule
+    was right to refuse: it fails toward privacy, and DISCOVERABLE spaces have readers who are not on the
+    member list. The README's setup step 9 had warned that this might happen.
+  - **The scope.** `chat.app.spaces` is app authentication *with administrator approval*. Google's
+    pages show no Developer Preview label on it, and the Developer Preview Program's page does not list
+    it (checked 2026-12-14), so no preview enrolment is needed. A Workspace admin approves it once, for
+    the whole organization, by installing the app from a private Google Workspace Marketplace listing.
+    Trusting the app under App access control does not grant it.
+  - **`chat_api.py`.** `spaces_token()` makes a `chat.app.spaces` token from the stored service account
+    key, cached under its own key (`SPACES_TOKEN_CACHE_KEY`), apart from the `chat.bot` token. Google may
+    refuse one scope while it accepts the other, and a 401 drops only the token that was used. The token
+    has no keyless source: the VM's metadata server issues no Chat scopes. `get_space_access()` is the
+    only call that uses it, and it only reads. Posting, editing, the member list and the space list
+    stay on `chat.bot`. `set_service_account_key` now drops both cached tokens (`forget_tokens()`).
+  - **`room.py`.** A space is read with `chat.bot` first, which says what kind of space it is. A group
+    chat or a direct message stops there, as before. Anything else is read again with
+    `chat.app.spaces`, and that read alone decides: only PRIVATE passes, and DISCOVERABLE or no state
+    stays private. The two reads are never mixed, so an access state in the `chat.bot` read, which
+    Google does not send, decides nothing. When the second read fails, the answer is private, never
+    public, and **Why Private** says why (`privacy_read_problem`). The reasons are: the admin has not
+    approved the scope (Google's own wording for that 403), any other refusal or no token (with the same
+    question about the approval), no key stored, a key that cannot be used, or any other error.
+  - **Why the full scope and not a read-only one.** Google defines `chat.app.spaces.readonly`, but
+    `spaces.get` does not accept it, and `chat.app.spaces` is the only scope Google fills
+    `accessSettings` in for. The scope would also let the app create spaces and change the settings of
+    spaces it is in. This app only reads with it. The README's Known limits says so, and says how to
+    withdraw the approval.
+  - **Test connection** has a **Space privacy check** line. It makes a fresh `chat.app.spaces` token and
+    reads one space with it: the first ticked space, or else the first named space the app is in, never
+    a direct message. It makes only GET calls and posts nothing. It shows ✓ with the space's state, or
+    ✗ with the same reason the room rule would record. Google's documentation shows the refusal of an
+    unapproved scope on the call that uses it, not on the token, so the read is the test. The line does
+    not block ticking **Enabled**.
+  - **Claude Chat Settings** (DocType text only): the Service Account Key's description now says the
+    key is needed for the privacy check. The help text says every check but the space privacy check
+    must pass before ticking Enabled. `modified` moved so `bench migrate` syncs it.
+  - **`claude_chat/README.md`**: setup step 11 covers who clicks what. The operations manager publishes a
+    private Marketplace listing for the Chat app's service account in Google Cloud console. A Workspace
+    admin with the Marketplace administrator privilege then installs it for everyone in the Admin
+    console, and it takes up to 24 hours. The README also gains a troubleshooting table for **Why
+    Private** and two Known limits. Step 4 now asks for the service account key. Step 9's warning is
+    replaced by a pointer to step 11.
+  - **Tests** (`tests/test_claude_chat.py`, 11 new, bench-free). A PRIVATE space read with the new scope
+    is answered in the thread, end to end. DISCOVERABLE, no state and an unreadable reply are private.
+    Seven kinds of failed read are each private, with their own reason in at most 500 characters. A
+    group chat and a direct message never ask for the scope. The token comes from the key with
+    `chat.app.spaces`, under its own cache key, with no keyless try. A 401 drops only the token that
+    was used. Storing a key drops both tokens. The Test connection line covers approved, refused, no
+    space ticked and no key, and makes GET calls only. Each test was proved by breaking the code it
+    guards: 16 changes, each one failed the suite.
+
+### Deploy
+
+- No patch and no new package (`google-auth` was already used for the `chat.bot` key). `bench migrate`
+  syncs the settings DocType's text. Until a Workspace admin approves `chat.app.spaces`, answers in named
+  spaces still go privately, as in v1.918.0. The only differences are one more `spaces.get` per answer in
+  a named space, and a **Why Private** that names the missing approval or the missing key instead of
+  "Google did not say the space is private". Group chats and direct messages are unchanged.
+
 ## [1.918.0] - 2026-12-14
 
 Claude in Google Chat answers in a space's thread far less often than it could. This release removes two
