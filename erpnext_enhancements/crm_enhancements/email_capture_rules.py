@@ -419,6 +419,20 @@ def attachment_plan(attachments, max_file_bytes, max_message_bytes, already_byte
 	return plan
 
 
+_TAG_RE = re.compile(r"<[^>]*>")
+
+
+def plain_text(sanitized, limit):
+	"""A one-line label from text that has already been through ``sanitize_html``: its tags removed,
+	no ``<`` or ``>`` left, at most ``limit`` characters.
+
+	For a subject and a sender's name, which the Desk timeline prints raw. Sanitizing first matters:
+	it turns every ``<`` that is not a tag into ``&lt;``, so removing tags here removes only tags."""
+	text = _TAG_RE.sub("", str(sanitized or ""))
+	text = text.replace("<", "").replace(">", "")
+	return text.strip()[:limit].strip()
+
+
 def safe_file_name(name, limit=140):
 	"""A file name with no path, no control characters and at most ``limit`` characters."""
 	name = str(name or "").replace("\\", "/").rsplit("/", 1)[-1]

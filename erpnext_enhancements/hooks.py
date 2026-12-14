@@ -993,10 +993,14 @@ doc_events = {
 	"Communication": {
 		# Customer email capture (Gmail add-on): frappe's own validate links every Contact whose
 		# Contact Email matches an address, and that Contact's Account, staff Contacts included.
-		# This puts a captured email's links back to exactly the Account, Contacts and record
-		# capture chose, on insert and on every later save. Returns at once for anything that is
-		# not captured email; never raises on a site without the Captured Email table.
+		# before_validate notes a captured email's links as they stand (stored, plus any a person
+		# added on the form); validate then puts them back after frappe's, or on insert and move
+		# sets exactly the Account, Contacts and record capture chose. Both return at once for
+		# anything that is not captured email; never raise on a site without the Captured Email table.
+		"before_validate": "erpnext_enhancements.crm_enhancements.email_capture.on_communication_before_validate",
 		"validate": "erpnext_enhancements.crm_enhancements.email_capture.on_communication_validate",
+		# Deleting a captured email deletes its Captured Email row (v1.911.0).
+		"on_trash": "erpnext_enhancements.crm_enhancements.email_capture.on_communication_trash",
 		"after_insert": [
 			# Queues a Vertex AI reply draft for each received email; skips captured email.
 			"erpnext_enhancements.api.communication.after_insert_communication",
@@ -4415,6 +4419,13 @@ ignore_links_on_delete = ["User Form Draft", "Trip Change Alert", "Planner Draft
 # reports. Added to the list above rather than written into it, because two suites read that line
 # as it stands.
 ignore_links_on_delete += ["Warehouse Floor Map", "Warehouse Floor Map Shape"]
+# Captured Email (v1.911.0, customer email capture): a row records who logged an email and where it
+# went. It must never be the reason a Customer, Opportunity, Project, User or the Communication
+# itself cannot be deleted. Deleting the Communication deletes the row (on_trash above); deleting a
+# record it points at leaves the row naming a record that is gone, which capture reads as "no target"
+# (every read goes through can_read, which checks the record exists). A rename or merge rewrites the
+# row's Link and Dynamic Link fields like any other (rename_doc, frappe v16.63.2).
+ignore_links_on_delete += ["Captured Email"]
 
 # Cache keys that `frappe.clear_cache()` must leave alone (v1.841.1). With no arguments it deletes
 # EVERY cache key of the site except the patterns listed under this hook (frappe v16.60.2,

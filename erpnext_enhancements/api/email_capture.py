@@ -44,9 +44,16 @@ PER_USER_HOURLY = 600
 ACTIONS = ("lookup", "log", "attach_file", "undo", "move", "mine", "set_opt_in", "search_accounts")
 
 
-def _refused(reason, message):
+def _refused(reason, message, log_title=None):
+	"""Undo the request's writes and answer in the add-on's one shape.
+
+	With ``log_title`` the current exception goes to the Error Log, after the rollback so the log
+	itself is kept. Its text never goes to the add-on: a ValidationError can name a record the person
+	cannot open."""
 	frappe.db.rollback()
 	frappe.clear_messages()
+	if log_title:
+		frappe.log_error(title=log_title)
 	return {"ok": False, "error": reason, "message": message}
 
 
@@ -84,8 +91,18 @@ def addon(action=None, id_token=None, payload=None):
 		return _refused("rate_limited", _("Too many requests in a short time. Wait a little and try again."))
 	except frappe.PermissionError:
 		return _refused("permission", _("You do not have permission for that."))
-	except frappe.ValidationError as e:
-		return _refused("invalid", str(e) or _("That could not be done."))
+	except frappe.ValidationError:
+		return _refused(
+			"invalid",
+			_("ERPNext could not do that. The details are in the Error Log."),
+			"Email capture: refused by a validation",
+		)
+	except Exception:
+		return _refused(
+			"failed",
+			_("Something went wrong in ERPNext. The details are in the Error Log."),
+			"Email capture: the add-on's request failed",
+		)
 
 
 def _dispatch(action, user, cfg, p):

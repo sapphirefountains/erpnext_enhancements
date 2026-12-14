@@ -74,6 +74,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Error Log written during it, and this one carries customer email.
 - **Undo deletes for good**, with no copy in Deleted Document: the usual reason to undo is that the
   email should not be in ERPNext at all.
+- **What an outside sender wrote is sanitized before it is stored, JSON included** (security review
+  of PR #1609). The Desk timeline prints a Communication's `subject`, `content` and sender's name raw
+  (`timeline_message_box.html`, `form_timeline.js`). Frappe sanitizes on save, but at v16.63.2
+  `sanitize_html` returns any value that parses as JSON unchanged unless `always_sanitize` is passed
+  (`utils/html_utils.py`, `is_json`). So a subject sent as the JSON string
+  `"<img src=x onerror=…>"`, or a body that is a JSON array, would have been stored as it came and run
+  for every Desk user who opened the Account, Opportunity or Project. Capture now runs the body
+  through `sanitize_html(..., always_sanitize=True)`, and keeps the subject and the sender's name
+  (on the Communication and on the Captured Email) as sanitized plain text with no tags. Tests feed a
+  JSON-string subject and a JSON-array body through a stand-in that copies Frappe's JSON rule.
+- **Undo and Move in the add-on reach only what the clicking person logged, whatever their roles**
+  (review). They used to drop the `captured_by` filter for a System Manager, and the add-on sends
+  every Message-ID of the open thread, so a System Manager who logged reply 4 and pressed "Undo mine"
+  would have deleted, for good, the messages a colleague logged before it, and their files. A System
+  Manager can still delete or move one Captured Email on purpose from its Desk form.
+- **A System Manager's untick of a person's switch sticks** (review). The add-on re-enabled any row
+  with one click, so the documented off switch for one person did not hold. Email Capture User now
+  records **Turned Off By** and **Turned Off On** (set by its controller, also when the person turns
+  themself off from the add-on, which now saves the row as a document), and `set_opt_in` turns capture
+  back on only for a person with no row or who turned it off themself; otherwise it refuses, and the
+  panel says a System Manager turned it off instead of offering the button. Ticking the row, or
+  setting Turned Off By to the person, lets them decide again.
+- **A malformed request gets `bad_request`, and no internal text reaches the add-on** (review). A
+  target, message list or Message-ID list that is not the JSON shape expected (`"[1]"` as a target,
+  non-JSON messages) raised `AttributeError` or a JSON error, a 500 with a traceback. Each is now
+  checked and refused. A `ValidationError`'s own text is no longer returned (it can name a record the
+  person cannot open): it goes to the Error Log, after the rollback so the log is kept, and the panel
+  gets a general sentence. Anything else unexpected is logged the same way and answered as `failed`.
 
 ### Fixed
 
@@ -88,19 +116,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Frappe's own linking would have tied staff Contacts to customer email.** `Communication.validate`
   links every Contact whose Contact Email row matches any address, staff included (36 Contacts
   carry a company address), plus whatever those Contacts link to. A new Communication `validate`
-  hook (`email_capture.on_communication_validate`, after Frappe's) puts a captured email's links back
-  to exactly the Account, its matched Contacts and the record, on insert and on every later save. It
-  returns at once for any other Communication.
+  hook (`email_capture.on_communication_validate`, after Frappe's) puts a captured email's links back:
+  on insert and Move to exactly the Account, its matched Contacts and the record; on any later save
+  to the links it had before Frappe's `validate` ran, which a new `before_validate` hook
+  (`on_communication_before_validate`) notes. So a link someone adds by hand on the form stays and
+  only Frappe's additions go; the first version put every save back to the stored links, undoing a
+  hand-added one (review). Links are added through Frappe's `add_link`, so they carry `link_title`
+  like any other. Both return at once for any other Communication.
+- **A captured email no longer sets an Opportunity's first response** (review). Frappe's
+  `Communication.on_update` fills an empty `first_response_time` from the first Sent Communication,
+  measured to its `creation`, which for a captured email is when it was logged, not sent: an old
+  thread logged today would have recorded weeks. Capture puts the field (and the record's
+  `modified`) back as it found it, on landing and on Move.
+- **A Captured Email row never blocks a delete** (review). Its Links to the Customer, Communication
+  and User, and its Dynamic Link to the Opportunity or Project, made Frappe refuse to delete any of
+  them (`LinkExistsError`). Captured Email is now in `ignore_links_on_delete`, and a Communication
+  `on_trash` hook (`on_communication_trash`) deletes a captured email's row with it. Deleting the
+  Customer, Opportunity or Project leaves the row naming a record that is gone, which capture reads
+  as no target (every read checks the record exists); Frappe clears the email's own reference and
+  timeline link. Renames and merges are unaffected: `rename_doc` rewrites the row's Link and Dynamic
+  Link fields like any other (checked at v16.63.2).
+- **Moving an email left its old record's owner as `reference_owner`** (review), which Frappe fills
+  only when empty and which decides who sees the email through the "owner" rule. Move now clears it
+  so Frappe sets the new record's owner.
+
+### Changed
+
+- **An IMAP reply to a captured email threads onto it.** Frappe's inbound mail
+  (`email/receive.py`, `parent_communication`, v16.63.2) looks up a reply's In-Reply-To Message-ID
+  on every Communication, with **no Email Account filter**, and files the reply against that
+  Communication's reference. So once ERPNext receives mail by IMAP, a customer's reply to a message
+  someone captured is filed on the same Opportunity, Project or Account. That changes ordinary
+  inbound mail, not only captured mail. On 2026-12-14 prod's one Email Account has incoming mail off,
+  so nothing is received today; it applies from the day incoming mail is turned on.
 
 ### Tests
 
-- `tests/test_email_capture.py` (bench-free pytest, its own CI step; 93 tests): the rules, the
+- `tests/test_email_capture.py` (bench-free pytest, its own CI step; 124 tests): the rules, the
   permission refusals (nothing written for a person who has not opted in, for an unreadable Account,
   Opportunity or Project, for another Account's record, or for a blocked thread), the permission
-  check's order, undo finding only the person's own rows, both hook guards, the endpoint refusing
-  before any work and running as the token's person, and static checks on the add-on (scopes,
-  whitelist, no secret, no Authorization header), the settings' defaults and the DocTypes'
-  permissions.
+  check's order, undo and move finding only the person's own rows (a System Manager's too), both hook
+  guards, the endpoint refusing before any work and running as the token's person, and static checks
+  on the add-on (scopes, whitelist, no secret, no Authorization header), the settings' defaults and
+  the DocTypes' permissions. From the security review: a JSON-string subject and a JSON-array body
+  stored sanitized, the off switch that sticks, no first response from a captured email, hand-added
+  links kept, a Communication delete taking its row, `reference_owner` reset on Move, and malformed
+  input answered as `bad_request` with no internal text. Each of these was checked by putting the bug
+  back and watching its test fail.
 - `tests/test_settings_write_roles.py`: Email Capture Settings joins `REVIEWED_WRITERS` with System
   Manager as its only writer.
 

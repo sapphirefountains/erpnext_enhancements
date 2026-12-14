@@ -45,20 +45,29 @@ What ERPNext holds today:
   finds about one emailable Contact in five. Capture does its own lookup, which reads both.
 - **Staff have Contacts too.** 36 Contacts carry an `@sapphirefountains.com` address, so Frappe's
   linking would tie staff Contacts (and whatever they link to) to every email they are on. Capture
-  therefore resets a captured email's links after Frappe's validate, on every save (section 4.4).
+  therefore puts a captured email's links back after Frappe's validate, on every save (section 4.4).
 - **An Email Account with `create_contact` ticked makes a Contact for every unknown address.** The
   existing account has it ticked. Captured email has no Email Account, so this can never fire.
 - **Parent records react to a referencing email.** `update_parent_document_on_communication` sets a
   record's status from Replied back to Open on a received email. On prod neither Opportunity (stages
-  Qualification … On Hold) nor Project has Open or Replied, so nothing flips. Frappe stamps an
+  Qualification … On Hold) nor Project has Open or Replied, so nothing flips. Frappe also stamps an
   Opportunity's empty `first_response_time` from the first *sent* Communication that references it
-  (`update_first_response_time`, read at v16.63.2). It measures from the Communication's `creation`,
-  which is the moment of capture, not the email's date. So the first outbound email captured on an
-  Opportunity sets that field to "when it was logged" minus "when the Opportunity was made". For a
-  thread logged the day it was sent that is close to right. For an old thread logged later it is too
-  long. This app shows the field on the Opportunity form but computes nothing from it; the stock
-  report "First Response Time for Opportunity" averages it. Treat that report as approximate for Opportunities whose first reply was
-  captured late.
+  (`update_first_response_time`, read at v16.63.2). It measures to the Communication's `creation`,
+  which for a captured email is the moment it was logged, not the email's date, so an old thread
+  logged today would record a first response of weeks. **Capture puts the field back** as it found it
+  (with the record's `modified`), on landing and on Move. A captured email never sets a first
+  response; an email sent from ERPNext still does.
+- **The timeline prints a Communication's `subject`, `content` and sender's name raw**
+  (`timeline_message_box.html`, `form_timeline.js`). Frappe sanitizes fields on save, but
+  `sanitize_html` returns any value that parses as JSON unchanged unless `always_sanitize` is passed
+  (`utils/html_utils.py`). An outside sender writes all three, so capture sanitizes them itself,
+  with `always_sanitize`, before it saves (section 4.4).
+- **A reply received by IMAP threads onto a captured email.** Frappe's inbound mail
+  (`email/receive.py`, `parent_communication`) looks up the In-Reply-To Message-ID on every
+  Communication, with no Email Account filter, and files the reply against that Communication's
+  reference. So once ERPNext receives mail, a customer's reply to a message someone captured lands on
+  the same Opportunity, Project or Account. That changes ordinary inbound mail. On 2026-12-14 prod's
+  one Email Account has incoming mail off, so nothing is received today.
 
 ### 2.3 Who can read a captured email on Desk
 
@@ -142,14 +151,19 @@ without a bench). `crm_enhancements/email_capture.py` does the lookups and the w
 - **One Communication per message**, medium Email, type Communication. It is **Sent** when the sender is
   staff and **Received** otherwise. Its reference is the chosen Opportunity or Project, or the Account.
   Its timeline links are the Account, the matched Contacts that belong to that Account, and the chosen
-  record, and nothing else. A Communication `validate` hook puts the links back to exactly these after
-  Frappe's own linking, on insert and on every later save.
+  record, and nothing else. A Communication `validate` hook puts the links back after Frappe's own
+  linking: on insert and Move to exactly these; on any later save to the links the email had before
+  Frappe's `validate` ran (a `before_validate` hook notes them). So a link someone adds by hand on the
+  Communication form stays, and only Frappe's automatic additions go.
+- **What an outside sender wrote is sanitized first.** The body goes through `sanitize_html` with
+  `always_sanitize`; the subject and the sender's name are sanitized and then kept as plain text,
+  with no tags (section 2.2).
 - **One Captured Email row per message** records who logged it, from which Gmail thread, and where it
   landed. Its Message-ID is unique, so two people logging the same message at the same moment cannot
   make two copies.
 - **No Email Account on the Communication,** so `create_contact` can never fire.
 - **The body** is the HTML when it fits (300,000 characters), else the plain text, marked as shortened.
-  Frappe sanitizes it on save.
+  Capture sanitizes it before saving, and Frappe again on save.
 - **Attachments** follow, one request each, after the messages: a file over the per-file cap (10 MB)
   or past the per-message total (25 MB) stays in Gmail and is named on the panel. Inline signature
   images are not sent. Files are private.
@@ -194,7 +208,11 @@ An OAuth client ID is not a secret: Google prints it in every token it issues fo
 
 - **Opt-in per person.** Each person turns capture on for themselves in the panel. A System Manager
   can turn one person off (untick their Email Capture User row) or everyone (untick Turn On Email
-  Capture).
+  Capture). **A System Manager's untick sticks.** The row records who turned it off (Turned Off By),
+  and the panel turns capture back on only for a person who turned it off themself; for anyone else
+  it says a System Manager turned it off, and ERPNext refuses the request too. To let the person
+  decide again, tick the row (or set Turned Off By to them). To stop someone who turned it off on
+  their own, set Turned Off By to yourself.
 - **Nothing automatic.** Opening a thread sends its headers (addresses, subjects, dates, Message-IDs,
   attachment names and sizes) to ERPNext to ask where it would land; ERPNext stores nothing for that.
   Only pressing **Log** stores anything.
@@ -203,9 +221,17 @@ An OAuth client ID is not a secret: Google prints it in every token it issues fo
 - **See and undo.** The panel's home card lists what the person logged, with **Undo** on each; a thread
   the person logged shows **Undo mine** and **Move mine here**. Undo deletes the Communication and its
   files **permanently**, with no copy kept in Deleted Document, because the usual reason to undo is
-  that the email should not be in ERPNext at all. In Desk, each person can read and delete their own
+  that the email should not be in ERPNext at all. **Undo and Move in the panel reach only what the
+  person themself logged, whatever their roles**: the panel sends every Message-ID of the open thread,
+  and a colleague may have logged some of them. In Desk, each person can read and delete their own
   Captured Email rows (deleting one deletes its email), and the form has **Move**. A System Manager can
-  do the same for anyone. An email already in ERPNext before capture is never touched by Undo.
+  do that for anyone's row, one row at a time, on purpose. An email already in ERPNext before capture
+  is never touched by Undo.
+- **Deleting.** A Captured Email row never stops a delete: it is in `ignore_links_on_delete`.
+  Deleting the captured Communication deletes its row (a Communication `on_trash` hook). Deleting the
+  Customer, Opportunity or Project it points at leaves the row naming a record that is gone, which
+  capture treats as no target, and Frappe itself clears the email's reference and timeline link to
+  it. A rename or merge rewrites the row's links like any other (`rename_doc`).
 - **Who sees it.** Everyone who can open the Account, Opportunity or Project (16–17 of 19 staff) sees
   the full email on its timeline. That is the same audience as today's pasted Comment, but with the
   whole body. So the rule for staff is: **log a thread only if everyone who can open that Account may
@@ -292,8 +318,8 @@ in `gmail_addon/` at the top of this repository. Test against TEST first (steps 
     capture for me**.
 
 **Off switches**, fastest first: untick **Turn On Email Capture** in Email Capture Settings (every
-request refused at once); untick one person's **Email Capture User** row; uninstall the app in the
-Admin console.
+request refused at once); untick one person's **Email Capture User** row (it stays off until a System
+Manager ticks it again: section 6); uninstall the app in the Admin console.
 
 **If the panel says "This add-on's client ID (…) is not in Email Capture Settings"**, paste that ID
 into the settings: it means the token came from a different OAuth client than the one configured,
@@ -330,10 +356,10 @@ for example after the project in step 6 was changed.
 | File | What it is |
 |---|---|
 | `crm_enhancements/email_capture_rules.py` | Every rule that needs no database: address parsing, guards, block list, open records, subject tags, target choice, body and attachment caps, token claims. |
-| `crm_enhancements/email_capture.py` | Lookups and writes: settings, identity, Contact and Account matching, landing, attachments, undo, move, the two hook guards and the Communication `validate` hook. |
+| `crm_enhancements/email_capture.py` | Lookups and writes: settings, identity, Contact and Account matching, landing, sanitizing, attachments, undo, move, the two hook guards and the Communication `before_validate`, `validate` and `on_trash` hooks. |
 | `api/email_capture.py` | `addon` (the add-on's one URL) and the Desk Move button's two endpoints. |
 | `crm_enhancements/doctype/email_capture_settings/` | The settings (a Single, System Manager only). |
-| `crm_enhancements/doctype/email_capture_user/` | Who turned capture on. |
+| `crm_enhancements/doctype/email_capture_user/` | Who turned capture on, and who turned it off. |
 | `crm_enhancements/doctype/captured_email/` | One row per logged message; delete it to delete the email; Move button. |
 | `gmail_addon/` | The add-on: `appsscript.json` and `Code.gs`. |
 | `tests/test_email_capture.py` | The bench-free suite. |

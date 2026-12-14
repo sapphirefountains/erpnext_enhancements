@@ -12,6 +12,12 @@ Pinned here:
   Account, or for a blocked thread; a message already in ERPNext is never written again; the
   permission check runs in the order that does not reveal whether a record exists; undo finds only
   the person's own rows and deletes for good;
+* what an outside sender wrote (subject, body, display name) is sanitized before it is stored, even
+  when it is JSON, which Frappe's own save-time sanitizer passes through unchanged;
+* undo and move in the add-on reach only the clicking person's rows, whatever their roles; a System
+  Manager's untick of a person's switch sticks; a captured email sets no first response;
+* the Communication hooks: links a person added by hand stay, Frappe's own additions go; deleting the
+  Communication deletes its row, and a row never blocks a delete;
 * the two hooks a captured email must never reach: the Vertex AI reply draft and accounting intake;
 * the endpoint: it refuses before any work without a valid identity, runs as the token's person,
   empties the form data, and answers every refusal in one shape;
@@ -93,6 +99,16 @@ class FakeDoc:
 	def is_new(self):
 		return self.new
 
+	def add_link(self, link_doctype, link_name):
+		"""Frappe's Communication.add_link: the row carries the record's title."""
+		self.append(
+			"timeline_links",
+			{"link_doctype": link_doctype, "link_name": link_name, "link_title": f"title of {link_name}"},
+		)
+
+	def db_set(self, *a, **k):
+		self.log.append(("db_set", self.data.get("doctype"), a, k))
+
 	def insert(self, ignore_permissions=False):
 		self.data.setdefault("name", f"{self.data['doctype'].replace(' ', '')}-{len(self.log) + 1}")
 		self.log.append(
@@ -106,6 +122,14 @@ class FakeDoc:
 			("save", self.data.get("doctype"), dict(self.data), _Dict(self.flags), ignore_permissions)
 		)
 		return self
+
+
+class _Meta:
+	def __init__(self, fields):
+		self.fields = set(fields)
+
+	def has_field(self, fieldname):
+		return fieldname in self.fields
 
 
 class ValidationError(Exception):
@@ -152,7 +176,30 @@ def install_frappe_stub():
 		def set(self, key, value):
 			setattr(self, key, value)
 
+	html_utils = types.ModuleType("frappe.utils.html_utils")
+	html_utils.calls = []
+
+	def sanitize_html(html, linkify=False, always_sanitize=False, disallowed_tags=None):
+		"""Frappe's rule at v16.63.2: unless ``always_sanitize``, JSON text and text without tags come
+		back unchanged. Otherwise unsafe parts go (a crude stand-in for nh3: scripts and on* attributes)."""
+		html_utils.calls.append((html, always_sanitize))
+		if not isinstance(html, str):
+			return html
+		if not always_sanitize:
+			try:
+				json.loads(html)
+				return html
+			except ValueError:
+				pass
+			if "<" not in html:
+				return html
+		html = re.sub(r"<script.*?</script>", "", html, flags=re.IGNORECASE | re.DOTALL)
+		return re.sub(r"""\s+on\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)""", "", html, flags=re.IGNORECASE)
+
+	html_utils.sanitize_html = sanitize_html
+	utils.html_utils = html_utils
 	utils.cint = cint
+	utils.now_datetime = lambda: datetime.datetime(2026, 12, 14, 12, 0)
 	utils.get_system_timezone = lambda: "America/Denver"
 	limiter.rate_limit = lambda *a, **k: lambda fn: fn
 	document.Document = Document
@@ -176,7 +223,10 @@ def install_frappe_stub():
 		sql=lambda *a, **k: [],
 		savepoint=lambda *a, **k: None,
 		rollback=lambda *a, **k: None,
+		table_exists=lambda *a, **k: True,
+		delete=lambda *a, **k: None,
 	)
+	frappe.get_meta = lambda doctype: _Meta(set())
 	frappe.get_all = lambda *a, **k: []
 	frappe.get_list = lambda *a, **k: []
 	frappe.get_roles = lambda user=None: ["Desk User"]
@@ -200,6 +250,7 @@ def install_frappe_stub():
 	frappe.throw = throw
 	sys.modules["frappe"] = frappe
 	sys.modules["frappe.utils"] = utils
+	sys.modules["frappe.utils.html_utils"] = html_utils
 	sys.modules["frappe.rate_limiter"] = limiter
 	sys.modules["frappe.model"] = model
 	sys.modules["frappe.model.document"] = document
@@ -707,7 +758,7 @@ def test_lookup_before_opting_in_matches_nothing(env, world, monkeypatch):
 	world.opted_in = False
 	monkeypatch.setattr(env.capture, "find_contacts", lambda *a: pytest.fail("matched before opt-in"))
 	out = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())
-	assert out == {"ok": True, "opted_in": False, "status": "opt_in"}
+	assert out == {"ok": True, "opted_in": False, "status": "opt_in", "can_opt_in": True}
 
 
 def test_lookup_proposes_the_only_open_record(env, world):
@@ -918,6 +969,209 @@ def test_an_upload_already_stored_is_not_sent_again(env, world):
 	assert [(p["name"], p["accepted"], p["reason"]) for p in plan] == [("b.pdf", False, "message_cap")]
 
 
+def test_what_an_outside_sender_wrote_is_sanitized_even_as_json(env, world):
+	html_utils = sys.modules["frappe.utils.html_utils"]
+	# The hole being closed: Frappe's save-time sanitizer hands JSON text back as it is.
+	payload = '"<img src=x onerror=alert(1)>"'
+	assert html_utils.sanitize_html(payload) == payload
+	html_utils.calls.clear()
+	thread = _thread()[1:]
+	thread[0].update(
+		{
+			"from": '"<svg onload=alert(3)>" <buyer@acme.example>',
+			"subject": payload,
+			"body_html": '["<img src=x onerror=alert(2)>"]',
+		}
+	)
+	out = env.capture.log_thread(STAFF, _settings_cfg(env), "t1", thread, "ACME")
+	assert out["logged"] == 1
+	data = _inserts(world, "Communication")[0][2]
+	for field in ("subject", "content", "sender_full_name"):
+		assert "onerror" not in data[field] and "onload" not in data[field], field
+	# A subject and a sender's name are plain text: no tag survives at all.
+	assert "<" not in data["subject"] and "<" not in data["sender_full_name"]
+	assert data["sender_full_name"] == BUYER
+	assert "<" not in _inserts(world, "Captured Email")[0][2]["subject"]
+	assert html_utils.calls and all(always for _, always in html_utils.calls)
+
+
+def test_plain_text_keeps_words_and_drops_tags(rules):
+	assert rules.plain_text("Re: <b>Pump</b> &amp; valves", 140) == "Re: Pump &amp; valves"
+	assert rules.plain_text("a <b", 140) == "a b"
+	assert rules.plain_text("x" * 300, 140) == "x" * 140
+	assert rules.plain_text(None, 10) == ""
+
+
+def test_a_captured_email_never_sets_a_first_response(env):
+	env.frappe.get_meta = lambda doctype: _Meta(
+		{"first_response_time"} if doctype == "Opportunity" else set()
+	)
+	stored = {"first_response_time": None, "modified": "M0", "modified_by": "test-pm@sapphirefountains.com"}
+
+	def get_value(doctype, name, fields=None, as_dict=False, **k):
+		return _Dict(stored) if as_dict else stored.get(fields)
+
+	env.frappe.db.get_value = get_value
+	written = []
+	env.frappe.db.set_value = lambda *a, **k: written.append((a, k))
+	snapshot = env.capture._first_response_snapshot(("Opportunity", "CRM-OPP-1"))
+	# What Frappe's Communication.on_update does for the first Sent email on the record.
+	stored.update(first_response_time=1209600.0, modified="M1", modified_by=STAFF)
+	env.capture._restore_first_response(snapshot)
+	assert written == [
+		(
+			(
+				"Opportunity",
+				"CRM-OPP-1",
+				{
+					"first_response_time": None,
+					"modified": "M0",
+					"modified_by": "test-pm@sapphirefountains.com",
+				},
+			),
+			{"update_modified": False},
+		)
+	]
+	# A record that already had one is left alone, and so is one without the field.
+	assert env.capture._first_response_snapshot(("Opportunity", "CRM-OPP-1")) is None
+	assert env.capture._first_response_snapshot(("Project", "PRJ-00001")) is None
+
+
+def test_only_a_sent_email_is_checked_for_a_first_response(env, world, monkeypatch):
+	seen, restored = [], []
+	monkeypatch.setattr(env.capture, "_first_response_snapshot", lambda ref: seen.append(ref) or "snapshot")
+	monkeypatch.setattr(env.capture, "_restore_first_response", lambda snap: restored.append(snap))
+	env.capture.log_thread(
+		STAFF, _settings_cfg(env), "t1", _thread(), "ACME", {"doctype": "Project", "name": "PRJ-00001"}
+	)
+	assert seen == [("Project", "PRJ-00001")]
+	assert restored == ["snapshot", None]
+
+
+@pytest.mark.parametrize("target", ["[1]", "not json", [1], 7, '"Project"'])
+def test_a_malformed_target_is_a_bad_request(env, world, target):
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.log_thread(STAFF, _settings_cfg(env), "t1", _thread(), "ACME", target)
+	assert caught.value.reason == "bad_request"
+	assert world.log == []
+
+
+@pytest.mark.parametrize("messages", ["not json", '{"a": 1}', 7, [1], "[]", ""])
+def test_malformed_messages_are_a_bad_request(env, world, messages):
+	for call in (
+		lambda: env.capture.log_thread(STAFF, _settings_cfg(env), "t1", messages, "ACME"),
+		lambda: env.capture.describe(STAFF, _settings_cfg(env), "t1", messages),
+	):
+		with pytest.raises(env.capture.CaptureRefused) as caught:
+			call()
+		assert caught.value.reason == "bad_request"
+	assert world.log == []
+
+
+@pytest.mark.parametrize("ids", ["nope", [1], {"a": 1}, 7, ["m@x.example"] * 101])
+def test_malformed_message_ids_are_a_bad_request(env, ids):
+	env.frappe.get_all = lambda *a, **k: pytest.fail("looked up rows for a malformed request")
+	for call in (lambda: env.capture.undo(STAFF, ids), lambda: env.capture.move(STAFF, ids, None)):
+		with pytest.raises(env.capture.CaptureRefused) as caught:
+			call()
+		assert caught.value.reason == "bad_request"
+
+
+@pytest.mark.parametrize(
+	"row, allowed",
+	[
+		(None, True),
+		({"enabled": 1, "turned_off_by": None}, True),
+		({"enabled": 0, "turned_off_by": STAFF}, True),
+		({"enabled": 0, "turned_off_by": "test-admin@sapphirefountains.com"}, False),
+		({"enabled": 0, "turned_off_by": None}, False),
+	],
+)
+def test_only_the_person_who_turned_capture_off_may_turn_it_back_on(env, row, allowed):
+	env.frappe.db.get_value = lambda *a, **k: _Dict(row) if row else None
+	assert env.capture.can_turn_on(STAFF) is allowed
+
+
+def test_a_system_managers_untick_sticks(env):
+	log = []
+	row = FakeDoc(
+		{
+			"doctype": "Email Capture User",
+			"name": STAFF,
+			"user": STAFF,
+			"enabled": 0,
+			"turned_off_by": "test-admin@sapphirefountains.com",
+		},
+		log,
+		new=False,
+	)
+	env.frappe.db.get_value = lambda *a, **k: _Dict(enabled=row.enabled, turned_off_by=row.turned_off_by)
+	env.frappe.db.exists = lambda *a, **k: True
+	env.frappe.db.set_value = lambda *a, **k: pytest.fail("the switch must be saved as a document")
+	env.frappe.get_doc = lambda *a, **k: row
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.set_opt_in(STAFF, 1)
+	assert caught.value.reason == "turned_off"
+	assert log == []
+	assert env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())["can_opt_in"] is False
+	# Turned off by themself: back on is theirs to choose, saved so the controller clears the record.
+	row.turned_off_by = STAFF
+	assert env.capture.set_opt_in(STAFF, 1) == {"ok": True, "opted_in": True}
+	assert [(e[0], e[2]["enabled"]) for e in log] == [("save", 1)]
+
+
+def test_the_row_records_who_turned_capture_off(env):
+	module = importlib.import_module(
+		"erpnext_enhancements.crm_enhancements.doctype.email_capture_user.email_capture_user"
+	)
+	env.frappe.session.user = "test-admin@sapphirefountains.com"
+	doc = module.EmailCaptureUser(user=STAFF, enabled=0, turned_off_by=None, turned_off_on=None)
+	doc.is_new = lambda: False
+	doc.has_value_changed = lambda field: field == "enabled"
+	doc.validate()
+	assert doc.turned_off_by == "test-admin@sapphirefountains.com"
+	assert doc.turned_off_on == datetime.datetime(2026, 12, 14, 12, 0)
+	doc.enabled = 1
+	doc.validate()
+	assert doc.turned_off_by is None and doc.turned_off_on is None
+	# A save that leaves the switch alone keeps what is there: a System Manager may set it by hand.
+	doc.enabled, doc.turned_off_by = 0, STAFF
+	doc.has_value_changed = lambda field: False
+	doc.validate()
+	assert doc.turned_off_by == STAFF
+
+
+def test_moving_an_email_resets_who_owns_its_reference(env, monkeypatch):
+	log = []
+	row = FakeDoc(
+		{
+			"doctype": "Captured Email",
+			"name": "CE-1",
+			"captured_by": STAFF,
+			"account": "ACME",
+			"communication": "COMM-1",
+		},
+		log,
+		new=False,
+	)
+	comm = _comm(
+		log,
+		reference_doctype="Project",
+		reference_name="PRJ-00001",
+		reference_owner="test-owner@sapphirefountains.com",
+	)
+	comm.set("timeline_links", [_Dict(link_doctype="Contact", link_name="CONT-1")])
+	env.frappe.get_doc = lambda doctype, *a, **k: row if doctype == "Captured Email" else comm
+	monkeypatch.setattr(env.capture, "can_read", lambda *a: True)
+	env.capture.move_one(STAFF, "CE-1", None)
+	saved = [e for e in log if e[0] == "save"]
+	assert len(saved) == 1
+	data, flags = saved[0][2], saved[0][3]
+	assert (data["reference_doctype"], data["reference_name"]) == ("Customer", "ACME")
+	assert data["reference_owner"] is None
+	assert flags.email_capture_links == [("Customer", "ACME"), ("Contact", "CONT-1")]
+
+
 def test_undo_finds_only_the_persons_own_rows_and_deletes_for_good(env):
 	seen = {}
 	deleted = []
@@ -935,11 +1189,16 @@ def test_undo_finds_only_the_persons_own_rows_and_deletes_for_good(env):
 	(args, kwargs) = deleted[0]
 	assert args == ("Captured Email", "CE-1")
 	assert kwargs["delete_permanently"] is True and kwargs["flags"] == {"delete_permanently": True}
-	# A System Manager may undo anyone's.
+	# A System Manager's "Undo mine" is still only theirs: the add-on sends every Message-ID of the
+	# open thread, and a colleague may have logged the earlier messages.
 	seen.clear()
 	env.frappe.get_roles = lambda user=None: ["System Manager"]
 	env.capture.undo("test-admin@sapphirefountains.com", ["m2@acme.example"])
-	assert "captured_by" not in seen
+	assert seen["captured_by"] == "test-admin@sapphirefountains.com"
+	seen.clear()
+	env.capture.move_one = lambda *a, **k: None
+	env.capture.move("test-admin@sapphirefountains.com", ["m2@acme.example"], None)
+	assert seen["captured_by"] == "test-admin@sapphirefountains.com"
 
 
 def test_only_the_person_who_logged_an_email_may_move_it(env, monkeypatch):
@@ -991,22 +1250,37 @@ def test_validate_resets_links_to_what_capture_chose(env):
 	doc = _comm([], new=True, name=None)
 	doc.set("timeline_links", [_Dict(link_doctype="Contact", link_name="Staff Contact")])
 	doc.flags.email_capture_links = [("Customer", "ACME"), ("Contact", "CONT-1"), ("Customer", "ACME")]
+	env.capture.on_communication_before_validate(doc)
+	assert "email_capture_kept_links" not in doc.flags
 	env.capture.on_communication_validate(doc)
-	assert [(link.link_doctype, link.link_name) for link in doc.timeline_links] == [
-		("Customer", "ACME"),
-		("Contact", "CONT-1"),
+	# Through Frappe's add_link, so each link carries its record's title like any other.
+	assert [(link.link_doctype, link.link_name, link.link_title) for link in doc.timeline_links] == [
+		("Customer", "ACME", "title of ACME"),
+		("Contact", "CONT-1", "title of CONT-1"),
 	]
 
 
-def test_validate_keeps_a_captured_emails_stored_links_on_a_later_save(env):
+def test_a_later_save_keeps_hand_added_links_and_drops_frappes(env):
 	env.frappe.db.exists = lambda doctype, filters: True
-	env.frappe.db.sql = lambda *a, **k: [("Customer", "ACME"), ("Project", "PRJ-00001")]
+	env.frappe.db.sql = lambda *a, **k: pytest.fail("links come from the form, not the table")
 	doc = _comm([])
-	doc.set("timeline_links", [_Dict(link_doctype="Contact", link_name="Staff Contact")])
+	doc.set(
+		"timeline_links",
+		[
+			_Dict(link_doctype="Customer", link_name="ACME", link_title="Acme"),
+			_Dict(link_doctype="Project", link_name="PRJ-00001", link_title="Fountain"),
+			# Added by hand on the Communication form.
+			_Dict(link_doctype="Issue", link_name="ISS-0001", link_title="Pump noise"),
+		],
+	)
+	env.capture.on_communication_before_validate(doc)
+	# Frappe's own validate then links every Contact whose address matches, staff included.
+	doc.timeline_links.append(_Dict(link_doctype="Contact", link_name="Staff Contact", link_title="Staff"))
 	env.capture.on_communication_validate(doc)
-	assert [(link.link_doctype, link.link_name) for link in doc.timeline_links] == [
-		("Customer", "ACME"),
-		("Project", "PRJ-00001"),
+	assert [(link.link_doctype, link.link_name, link.link_title) for link in doc.timeline_links] == [
+		("Customer", "ACME", "Acme"),
+		("Project", "PRJ-00001", "Fountain"),
+		("Issue", "ISS-0001", "Pump noise"),
 	]
 
 
@@ -1016,12 +1290,39 @@ def test_validate_leaves_every_other_email_alone(env):
 	doc = _comm([])
 	links = [_Dict(link_doctype="Contact", link_name="CONT-9")]
 	doc.set("timeline_links", links)
+	env.capture.on_communication_before_validate(doc)
 	env.capture.on_communication_validate(doc)
 	assert doc.timeline_links is links
 	sms = _comm([], communication_medium="SMS")
 	sms.set("timeline_links", links)
+	env.capture.on_communication_before_validate(sms)
 	env.capture.on_communication_validate(sms)
 	assert sms.timeline_links is links
+
+
+def test_deleting_a_captured_communication_deletes_its_row(env):
+	deleted = []
+	env.frappe.db.delete = lambda doctype, filters: deleted.append((doctype, filters))
+	env.capture.on_communication_trash(_comm([]))
+	assert deleted == [("Captured Email", {"communication": "COMM-1"})]
+	deleted.clear()
+	env.capture.on_communication_trash(_comm([], communication_medium="Phone"))
+	env.frappe.db.table_exists = lambda *a, **k: False
+	env.capture.on_communication_trash(_comm([]))
+	assert deleted == []
+
+
+def test_a_captured_row_never_blocks_a_delete():
+	names = []
+	for node in ast.parse(HOOKS.read_text(encoding="utf-8")).body:
+		target = None
+		if isinstance(node, ast.Assign) and len(node.targets) == 1:
+			target = node.targets[0]
+		elif isinstance(node, ast.AugAssign):
+			target = node.target
+		if isinstance(target, ast.Name) and target.id == "ignore_links_on_delete":
+			names.extend(ast.literal_eval(node.value))
+	assert "Captured Email" in names
 
 
 def test_the_ai_reply_draft_is_never_queued_for_captured_email(env):
@@ -1125,6 +1426,33 @@ def test_endpoint_answers_every_refusal_in_one_shape(env, monkeypatch):
 	assert len(rolled) == 5
 
 
+def test_the_endpoint_never_shows_a_validation_message_or_a_traceback(env, monkeypatch):
+	monkeypatch.setattr(env.capture, "load_config", lambda: _settings_cfg(env))
+	monkeypatch.setattr(env.capture, "identify", lambda token, cfg: STAFF)
+	order = []
+	env.frappe.db.rollback = lambda *a, **k: order.append("rollback")
+	env.frappe.log_error = lambda *a, **k: order.append(k.get("title"))
+
+	def leak(*a, **k):
+		raise env.frappe.ValidationError("Opportunity CRM-OPP-9 of GLOBEX is closed")
+
+	monkeypatch.setattr(env.capture, "log_thread", leak)
+	out = env.api.addon("log", "tok", {})
+	assert out["ok"] is False and out["error"] == "invalid"
+	assert "GLOBEX" not in out["message"] and "CRM-OPP-9" not in out["message"]
+	# Logged after the rollback, so the Error Log itself is kept.
+	assert order == ["rollback", "Email capture: refused by a validation"]
+
+	def crash(*a, **k):
+		raise AttributeError("'list' object has no attribute 'get'")
+
+	order.clear()
+	monkeypatch.setattr(env.capture, "log_thread", crash)
+	out = env.api.addon("log", "tok", {})
+	assert out["ok"] is False and out["error"] == "failed" and "attribute" not in out["message"]
+	assert order == ["rollback", "Email capture: the add-on's request failed"]
+
+
 # ------------------------------------------------------------------------------------- shape
 
 
@@ -1152,9 +1480,10 @@ def test_the_guest_endpoint_is_registered():
 
 def test_hooks_wire_the_validate_reset():
 	text = HOOKS.read_text(encoding="utf-8")
-	assert (
-		'"validate": "erpnext_enhancements.crm_enhancements.email_capture.on_communication_validate"' in text
-	)
+	module = "erpnext_enhancements.crm_enhancements.email_capture."
+	assert f'"before_validate": "{module}on_communication_before_validate"' in text
+	assert f'"validate": "{module}on_communication_validate"' in text
+	assert f'"on_trash": "{module}on_communication_trash"' in text
 	assert "erpnext_enhancements.api.communication.after_insert_communication" in text
 	assert "erpnext_enhancements.accounting_intake.channels.email_from_communication" in text
 
@@ -1189,6 +1518,9 @@ def test_the_add_on_holds_no_secret_and_sends_the_token_in_the_body():
 	assert "erpnext_enhancements.api.email_capture.addon" in code
 	# ERPNext answers with Message-IDs as it stores them; the add-on must key its messages the same way.
 	assert "message_id: cleanId_(" in bare
+	# A person a System Manager turned off is told so, and offered no button that would be refused.
+	assert bare.count("r.can_opt_in !== false") == 2 and "r.can_opt_in === false" in bare
+	assert "TURNED_OFF" in bare
 	for name in [
 		"onHomepage",
 		"onGmailMessageOpen",
@@ -1228,6 +1560,12 @@ def test_captured_email_is_made_by_code_and_read_by_its_owner():
 		assert not p.get("create") and not p.get("write")
 	assert {p["role"] for p in _doctype("email_capture_settings")["permissions"]} == {"System Manager"}
 	assert {p["role"] for p in _doctype("email_capture_user")["permissions"]} == {"System Manager"}
+	user_fields = {f["fieldname"]: f for f in _doctype("email_capture_user")["fields"]}
+	assert (
+		user_fields["turned_off_by"]["fieldtype"] == "Link"
+		and user_fields["turned_off_by"]["options"] == "User"
+	)
+	assert user_fields["turned_off_on"]["read_only"] == 1
 
 
 def test_settings_validate(env):

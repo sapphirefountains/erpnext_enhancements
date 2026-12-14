@@ -34,8 +34,16 @@ Things this module is careful about:
 * **Frappe re-links on every save.** ``Communication.validate`` runs ``set_timeline_links``, which
   links every Contact whose Contact Email row matches an address, and that Contact's Account or
   Supplier. Staff have Contacts too (36 with company addresses on 2026-12-14). So
-  :func:`on_communication_validate` puts a captured Communication's links back to exactly the
-  ones capture chose, on insert and on every later save.
+  :func:`on_communication_validate` puts a captured Communication's links back: on insert and
+  move to exactly the ones capture chose, and on any later save to the ones it had before Frappe's
+  ``validate`` ran (:func:`on_communication_before_validate` notes them), so a link someone added by
+  hand stays and only Frappe's own additions go.
+* **An outside sender writes the subject, the body and the sender's name**, and the Desk timeline
+  prints all three raw. Frappe sanitizes on save, but not a value that parses as JSON. So capture
+  sanitizes them itself first (:func:`_safe_html`).
+* **An old email is not a first response.** Frappe stamps an empty ``first_response_time`` on the
+  referenced record from the first Sent Communication's *insert* time. Capture puts it back
+  (:func:`_first_response_snapshot`).
 * **No Email Account on a captured Communication.** Frappe makes a Contact for every unknown
   address when the Communication's Email Account has ``create_contact`` ticked, and the site's only
   account has it ticked. With no account, it never can.
@@ -162,11 +170,33 @@ def is_opted_in(user):
 	return bool(cint(frappe.db.get_value(CAPTURE_USER, user, "enabled")))
 
 
+def can_turn_on(user):
+	"""Whether ``user`` may turn capture on for themself from the add-on.
+
+	Only when they have no Email Capture User row yet, or their row is on, or they turned it off
+	themself. When anyone else turned it off (a System Manager unticking the row, which records them
+	as ``turned_off_by``), or nobody knows who did, it stays off until a System Manager ticks it."""
+	row = frappe.db.get_value(CAPTURE_USER, user, ["enabled", "turned_off_by"], as_dict=True)
+	if not row or cint(row.get("enabled")):
+		return True
+	return row.get("turned_off_by") == user
+
+
 def set_opt_in(user, enabled):
-	"""Turn capture on or off for ``user``, who may only change their own switch."""
+	"""Turn capture on or off for ``user``, who may only change their own switch, and may not turn
+	back on what a System Manager turned off (:func:`can_turn_on`). The row is saved as a document,
+	so its controller records who turned it off."""
 	enabled = 1 if cint(enabled) else 0
+	if enabled and not can_turn_on(user):
+		raise CaptureRefused(
+			"turned_off",
+			_("A System Manager turned email capture off for you. Ask them to turn it back on."),
+		)
 	if frappe.db.exists(CAPTURE_USER, user):
-		frappe.db.set_value(CAPTURE_USER, user, "enabled", enabled)
+		row = frappe.get_doc(CAPTURE_USER, user)
+		if cint(row.get("enabled")) != enabled:
+			row.enabled = enabled
+			row.save(ignore_permissions=True)
 	else:
 		frappe.get_doc({"doctype": CAPTURE_USER, "user": user, "enabled": enabled}).insert(
 			ignore_permissions=True
@@ -415,10 +445,34 @@ def thread_target(user, thread_id, message_ids, account):
 	return None
 
 
+def _json_arg(value, kind, message):
+	"""``value`` parsed from JSON when it is a string, refused as ``bad_request`` unless it is a
+	``kind`` (list or dict). The add-on always sends JSON; anything else is a malformed request,
+	and must not reach the code below as an ``AttributeError`` and a 500."""
+	if isinstance(value, str):
+		try:
+			value = frappe.parse_json(value) if value.strip() else None
+		except (TypeError, ValueError):
+			value = None
+	if not isinstance(value, kind):
+		raise CaptureRefused("bad_request", message)
+	return value
+
+
+def _message_ids(value):
+	ids = _json_arg(value, list, _("The list of messages was not readable."))
+	if len(ids) > MAX_MESSAGES or not all(isinstance(m, str) for m in ids):
+		raise CaptureRefused("bad_request", _("The list of messages was not readable."))
+	return ids
+
+
+def _thread_id(value):
+	return value[:140] if isinstance(value, str) else ""
+
+
 def _clean_messages(messages):
-	if isinstance(messages, str):
-		messages = frappe.parse_json(messages)
-	if not isinstance(messages, list) or not messages:
+	messages = _json_arg(messages, list, _("No messages were sent."))
+	if not messages:
 		raise CaptureRefused("bad_request", _("No messages were sent."))
 	if len(messages) > MAX_MESSAGES:
 		raise CaptureRefused(
@@ -559,9 +613,10 @@ def describe(user, cfg, thread_id, messages, account=None):
 	For each message this person already logged, ``uploads`` lists its attachments that are not on
 	ERPNext yet, so an upload cut short (the add-on has about 30 seconds per click) can be finished."""
 	messages = _clean_messages(messages)
+	thread_id = _thread_id(thread_id)
 	opted_in = is_opted_in(user)
 	if not opted_in:
-		return {"ok": True, "opted_in": False, "status": "opt_in"}
+		return {"ok": True, "opted_in": False, "status": "opt_in", "can_opt_in": can_turn_on(user)}
 	if account is not None and not isinstance(account, str):
 		raise CaptureRefused("bad_request", _("The Account was not readable."))
 	a = analyse(user, cfg, thread_id, messages, account=account or None)
@@ -610,10 +665,9 @@ def _resolve_target(user, account, target):
 	"""``(doctype, name)`` or None, after checking the person may read it and it is the Account's."""
 	if not target:
 		return None
-	if isinstance(target, str):
-		target = frappe.parse_json(target)
-	doctype = (target or {}).get("doctype")
-	name = (target or {}).get("name")
+	target = _json_arg(target, dict, _("Email can only be logged to an Opportunity or a Project."))
+	doctype = target.get("doctype")
+	name = target.get("name")
 	if not doctype and not name:
 		return None
 	if doctype not in TARGET_DOCTYPES or not isinstance(name, str):
@@ -646,6 +700,7 @@ def log_thread(user, cfg, thread_id, messages, account, target=None):
 	if not account or not isinstance(account, str):
 		raise CaptureRefused("bad_request", _("Pick an Account first."))
 	messages = _clean_messages(messages)
+	thread_id = _thread_id(thread_id)
 	a = analyse(user, cfg, thread_id, messages, account=account)
 	if a.skip:
 		raise CaptureRefused(a.skip, _("This thread is not logged: {0}.").format(_skip_sentence(a.skip)))
@@ -685,6 +740,8 @@ def _land_message(user, cfg, thread_id, m, account, target, links, staff):
 	content, truncated = rules.choose_body(m["body_html"], m["body_text"], BODY_LIMIT)
 	if truncated or m.get("body_truncated"):
 		content += "<p><em>" + _("(Shortened when it was logged to ERPNext.)") + "</em></p>"
+	content = _safe_html(content)
+	subject = _plain(m["subject"], 500)
 	reference = target or ("Customer", account)
 	parent = None
 	for previous in rules.reference_ids(m["in_reply_to"]):
@@ -697,10 +754,10 @@ def _land_message(user, cfg, thread_id, m, account, target, links, staff):
 			"communication_type": "Communication",
 			"communication_medium": "Email",
 			"sent_or_received": sent_or_received,
-			"subject": (m["subject"] or _("(no subject)"))[:500],
+			"subject": subject or _("(no subject)"),
 			"content": content,
 			"sender": sender,
-			"sender_full_name": rules.display_name(m["from"]) or sender,
+			"sender_full_name": _plain(rules.display_name(m["from"]), 140) or sender,
 			"recipients": ", ".join(rules.split_addresses(m["to"])),
 			"cc": ", ".join(rules.split_addresses(m["cc"])),
 			"bcc": ", ".join(rules.split_addresses(m["bcc"])),
@@ -715,7 +772,9 @@ def _land_message(user, cfg, thread_id, m, account, target, links, staff):
 	)
 	comm.flags.email_capture = True
 	comm.flags.email_capture_links = links
+	before = _first_response_snapshot(reference) if sent_or_received == "Sent" else None
 	comm.insert(ignore_permissions=True)
+	_restore_first_response(before)
 	captured = frappe.get_doc(
 		{
 			"doctype": CAPTURED,
@@ -725,7 +784,7 @@ def _land_message(user, cfg, thread_id, m, account, target, links, staff):
 			"gmail_message_id": m["gmail_message_id"][:140],
 			"captured_by": user,
 			"source": SOURCE_ADDON,
-			"subject": (m["subject"] or "")[:140],
+			"subject": _plain(m["subject"], 140),
 			"sender": sender,
 			"sent_or_received": sent_or_received,
 			"communication_date": comm.communication_date,
@@ -749,6 +808,65 @@ def _system_timezone():
 	from frappe.utils import get_system_timezone
 
 	return get_system_timezone()
+
+
+def _safe_html(value):
+	"""``value`` with every tag and attribute ``sanitize_html`` does not allow removed, whenever it
+	holds markup at all.
+
+	Frappe sanitizes a field when a document is saved, but ``sanitize_html`` returns any value that
+	parses as JSON unchanged unless ``always_sanitize`` is passed (frappe v16.63.2,
+	``utils/html_utils.py``). The Desk timeline prints ``subject``, ``content`` and
+	``sender_full_name`` raw (``timeline_message_box.html``, ``form_timeline.js``), and a sender
+	outside the company writes all three. So a subject sent as the JSON string
+	``"<img src=x onerror=...>"``, or a body that is a JSON array, would be stored as it came and run
+	for every Desk user who opened the Account, Opportunity or Project."""
+	value = str(value or "")
+	if "<" not in value and ">" not in value:
+		return value
+	from frappe.utils.html_utils import sanitize_html
+
+	return sanitize_html(value, always_sanitize=True)
+
+
+def _plain(value, limit):
+	"""A subject or a sender's name as plain text: sanitized, then its tags removed."""
+	return rules.plain_text(_safe_html(value), limit)
+
+
+#: What Frappe stamps on a referenced record from its first Sent Communication
+#: (``communication.update_first_response_time``, frappe v16.63.2).
+FIRST_RESPONSE_FIELDS = ("first_response_time", "first_responded_on")
+
+
+def _first_response_snapshot(reference):
+	"""The referenced record's first-response fields, when they are still empty, so they can be put
+	back after a captured email is saved.
+
+	Frappe's ``Communication.on_update`` fills an empty ``first_response_time`` (an Opportunity has
+	one) from the first Sent Communication, measured to that Communication's ``creation``. For a
+	captured email that is the moment it was logged, not when it was sent, so an old thread logged
+	today would record a first response of weeks. Capture leaves the field as it found it."""
+	doctype, name = reference
+	meta = frappe.get_meta(doctype)
+	fields = [f for f in FIRST_RESPONSE_FIELDS if meta.has_field(f)]
+	if "first_response_time" not in fields:
+		return None
+	row = frappe.db.get_value(doctype, name, [*fields, "modified", "modified_by"], as_dict=True)
+	if not row or row.get("first_response_time"):
+		return None
+	return (doctype, name, fields, row)
+
+
+def _restore_first_response(snapshot):
+	if not snapshot:
+		return
+	doctype, name, fields, before = snapshot
+	if not frappe.db.get_value(doctype, name, "first_response_time"):
+		return
+	values = {f: before.get(f) for f in fields}
+	values.update(modified=before.get("modified"), modified_by=before.get("modified_by"))
+	frappe.db.set_value(doctype, name, values, update_modified=False)
 
 
 def _skip_sentence(reason):
@@ -837,22 +955,28 @@ def _stored_files(communication):
 
 
 def _owned_rows(user, message_ids):
-	ids = [rules.clean_message_id(m) for m in (message_ids or []) if m]
+	"""The Captured Email rows of ``message_ids`` that ``user`` logged, whatever their roles.
+
+	The add-on sends every Message-ID of the open thread, and a colleague may have logged some of
+	them. So this filter is the whole permission check for the add-on's undo and move, and a System
+	Manager's "Undo mine" must not delete what someone else logged. (A System Manager can still
+	delete or move one Captured Email on purpose from its Desk form.)"""
+	ids = [rules.clean_message_id(m) for m in message_ids if m]
 	ids = [m for m in ids if m]
 	if not ids:
 		return []
-	filters = {"message_id": ["in", ids]}
-	if "System Manager" not in frappe.get_roles(user):
-		filters["captured_by"] = user
-	return frappe.get_all(CAPTURED, filters=filters, fields=["name", "account", "communication"])
+	return frappe.get_all(
+		CAPTURED,
+		filters={"message_id": ["in", ids], "captured_by": user},
+		fields=["name", "account", "communication"],
+	)
 
 
 def undo(user, message_ids):
 	"""Delete what this person logged, by Message-ID, for good: the Captured Email, its Communication
 	and the Communication's files, with no copy left in Deleted Document. Only rows this person logged
 	are found (:func:`_owned_rows`), which is the permission check, so the delete itself skips it."""
-	if isinstance(message_ids, str):
-		message_ids = frappe.parse_json(message_ids)
+	message_ids = _message_ids(message_ids)
 	removed = 0
 	for row in _owned_rows(user, message_ids):
 		frappe.delete_doc(
@@ -869,8 +993,7 @@ def undo(user, message_ids):
 def move(user, message_ids, target):
 	"""Re-attach what this person logged to another of the Account's Opportunities or Projects, or
 	back to the Account alone when ``target`` is empty."""
-	if isinstance(message_ids, str):
-		message_ids = frappe.parse_json(message_ids)
+	message_ids = _message_ids(message_ids)
 	moved = 0
 	for row in _owned_rows(user, message_ids):
 		move_one(user, row.name, target)
@@ -891,9 +1014,14 @@ def move_one(user, captured_name, target):
 	]
 	reference = chosen or ("Customer", row.account)
 	comm.reference_doctype, comm.reference_name = reference
+	# Frappe fills reference_owner only when it is empty (validate_reference), so the old record's
+	# owner would stay behind; it decides who sees the email through the "owner" permission rule.
+	comm.reference_owner = None
 	comm.flags.email_capture = True
 	comm.flags.email_capture_links = _links(row.account, contacts, chosen)
+	before = _first_response_snapshot(reference) if comm.get("sent_or_received") == "Sent" else None
 	comm.save(ignore_permissions=True)
+	_restore_first_response(before)
 	row.db_set(
 		{"target_doctype": chosen[0] if chosen else None, "target_name": chosen[1] if chosen else None}
 	)
@@ -933,9 +1061,11 @@ def mine(user, limit=25):
 		limit=max(1, min(cint(limit) or 25, 50)),
 	)
 	names = titles("Customer", {r.account for r in rows if r.account})
+	opted_in = is_opted_in(user)
 	return {
 		"ok": True,
-		"opted_in": is_opted_in(user),
+		"opted_in": opted_in,
+		"can_opt_in": opted_in or can_turn_on(user),
 		"items": [
 			dict(r, account_title=names.get(r.account), communication_date=str(r.communication_date or ""))
 			for r in rows
@@ -976,27 +1106,72 @@ def is_captured(doc):
 		return False
 
 
-def on_communication_validate(doc, method=None):
-	"""Communication ``validate``: keep a captured email's links to exactly what capture chose.
+def on_communication_before_validate(doc, method=None):
+	"""Communication ``before_validate``: note a captured email's links as they stand, before
+	Frappe's ``validate`` adds its own.
 
-	Frappe's own ``set_timeline_links`` ran just before this (doc_events follow the controller). On
-	insert and move, the wanted links travel on ``doc.flags``. On any later save, they are the links
-	already stored. Returns at once for every Communication that is not captured email."""
+	That is what was stored plus whatever a person added or removed on the form. On insert and move
+	the wanted links travel on ``doc.flags`` instead, so there is nothing to note."""
+	if doc.get("communication_medium") != "Email" or doc.flags.get("email_capture_links") is not None:
+		return
+	if not is_captured(doc):
+		return
+	doc.flags.email_capture_kept_links = [
+		(link.get("link_doctype"), link.get("link_name"), link.get("link_title"))
+		for link in (doc.get("timeline_links") or [])
+	]
+
+
+def on_communication_validate(doc, method=None):
+	"""Communication ``validate``: put a captured email's links back after Frappe's own.
+
+	Frappe's ``set_timeline_links`` ran just before this (doc_events follow the controller) and
+	added every Contact matching an address, staff included, with their Accounts. On insert and move
+	the links become exactly the ones capture chose. On any later save they become the ones noted by
+	:func:`on_communication_before_validate`, so a link a person added by hand stays and only
+	Frappe's additions go. Returns at once for every Communication that is not captured email."""
 	if doc.get("communication_medium") != "Email":
 		return
 	wanted = doc.flags.get("email_capture_links")
 	if wanted is None:
-		if not is_captured(doc):
-			return
-		wanted = frappe.db.sql(
-			"""select link_doctype, link_name from `tabCommunication Link`
-			where parenttype = 'Communication' and parent = %s order by idx""",
-			doc.name,
-		)
+		wanted = doc.flags.get("email_capture_kept_links")
+	if wanted is None:
+		return
 	doc.set("timeline_links", [])
 	seen = set()
-	for link_doctype, link_name in wanted:
-		if (link_doctype, link_name) in seen:
+	for link in wanted:
+		link_doctype, link_name = link[0], link[1]
+		link_title = link[2] if len(link) > 2 else None
+		if not link_doctype or not link_name or (link_doctype, link_name) in seen:
 			continue
 		seen.add((link_doctype, link_name))
-		doc.append("timeline_links", {"link_doctype": link_doctype, "link_name": link_name})
+		if link_title:
+			doc.append(
+				"timeline_links",
+				{
+					"link_doctype": link_doctype,
+					"link_name": link_name,
+					"link_title": link_title,
+					"communication_date": doc.get("communication_date"),
+				},
+			)
+		else:
+			# Frappe's own add_link reads the record's title, as every other link on the email has.
+			doc.add_link(link_doctype, link_name)
+
+
+def on_communication_trash(doc, method=None):
+	"""Communication ``on_trash``: deleting a captured email deletes its Captured Email row.
+
+	The row only describes that Communication, and a Link to it would otherwise make Frappe refuse the
+	delete. Undo deletes in the other direction (``Captured Email.after_delete``), which reaches here
+	after its row is already gone. A direct delete, so no hook runs twice. Never raises on a site
+	without the Captured Email table."""
+	if doc.get("communication_medium") != "Email" or not doc.get("name"):
+		return
+	try:
+		if not frappe.db.table_exists(CAPTURED):
+			return
+	except Exception:
+		return
+	frappe.db.delete(CAPTURED, {"communication": doc.name})

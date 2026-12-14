@@ -47,6 +47,8 @@ var UPLOAD_REASON = {
   message_cap: "over the per-message limit",
 };
 
+var TURNED_OFF = "A System Manager turned email capture off for you. Ask them to turn it back on.";
+
 // --- triggers ------------------------------------------------------------------------------
 
 function onHomepage(e) {
@@ -161,7 +163,7 @@ function threadCard_(e, account, notice) {
   var thread = readThread_(e, false);
   var r = lookup_(thread, account);
   if (!r.ok) return errorCard_(r);
-  if (!r.opted_in) return optInCard_(false);
+  if (!r.opted_in) return optInCard_(false, r.can_opt_in !== false);
 
   var card = CardService.newCardBuilder().setHeader(header_("Log to ERPNext", thread.subject));
   if (notice) card.addSection(CardService.newCardSection().addWidget(text_(esc_(notice))));
@@ -281,8 +283,14 @@ function logStateSection_(r, account) {
   return section;
 }
 
-function optInCard_(home) {
-  var section = CardService.newCardSection()
+function optInCard_(home, canOptIn) {
+  var section = CardService.newCardSection();
+  if (!canOptIn) {
+    // A System Manager turned it off for this person; only they can turn it back on (ERPNext refuses too).
+    section.addWidget(text_(TURNED_OFF));
+    return CardService.newCardBuilder().setHeader(header_("ERPNext email capture")).addSection(section).build();
+  }
+  section
     .addWidget(
       text_(
         "Log customer email to ERPNext from here: the thread lands on the Account, its Contacts, and " +
@@ -296,7 +304,7 @@ function optInCard_(home) {
 function homeCard_(notice) {
   var r = call_("mine", { limit: 20 });
   if (!r.ok) return errorCard_(r);
-  if (!r.opted_in && !r.items.length) return optInCard_(true);
+  if (!r.opted_in && !r.items.length) return optInCard_(true, r.can_opt_in !== false);
   var card = CardService.newCardBuilder().setHeader(header_("ERPNext email capture", "Open an email to log it"));
   if (notice) card.addSection(CardService.newCardSection().addWidget(text_(esc_(notice))));
   var list = CardService.newCardSection().setHeader("What you logged recently");
@@ -313,11 +321,9 @@ function homeCard_(notice) {
   });
   card.addSection(list);
   var you = CardService.newCardSection().setHeader("You");
-  you.addWidget(
-    r.opted_in
-      ? button_("Turn email capture off for me", "onOptIn", { enabled: "0", home: "1" })
-      : button_("Turn email capture on for me", "onOptIn", { enabled: "1", home: "1" })
-  );
+  if (r.opted_in) you.addWidget(button_("Turn email capture off for me", "onOptIn", { enabled: "0", home: "1" }));
+  else if (r.can_opt_in === false) you.addWidget(text_(TURNED_OFF));
+  else you.addWidget(button_("Turn email capture on for me", "onOptIn", { enabled: "1", home: "1" }));
   you.addWidget(button_("Refresh", "onHomeRefresh", {}));
   card.addSection(you);
   card.addSection(setupSection_());
