@@ -1522,7 +1522,7 @@ def insert_action_log(
 # identifies nothing a human could look up afterwards.
 FAC_CHAT_CLIENT_ID = "fac-chat"
 
-#: Clients for which every write is a card (v1.914.0). Claude in Google Chat
+#: Clients for which every write is a card (v1.915.0). Claude in Google Chat
 #: (``claude_chat``, which sets ``frappe.local.assistant_client_id`` to this value for the
 #: length of its job) promises the person who asked that each change comes back as a card
 #: they confirm in ERPNext. So for it neither exemption applies: not a per-call decider's
@@ -1535,7 +1535,7 @@ ALWAYS_CARD_CLIENTS = frozenset({"claude-chat"})
 
 def _always_card():
     """Whether this call's client wants every write as a card. Never raises: a client id that
-    cannot be read is not one of them, and the call is gated as it was before v1.914.0."""
+    cannot be read is not one of them, and the call is gated as it was before v1.915.0."""
     try:
         return _client_id() in ALWAYS_CARD_CLIENTS
     except Exception:

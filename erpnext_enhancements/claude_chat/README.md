@@ -5,7 +5,7 @@ through the AI tools this app already gives assistants, **as the person who aske
 only what that person can see in ERPNext. Why it is built this way, and how it relates to the
 retired Google Chat mirror, is in [ADR 0020](../../decisions/adr/0020-claude-in-google-chat.md).
 
-**PR 2 of three (v1.914.0).** PR 1 (v1.898.0) answered direct messages and only read. PR 2 adds:
+**PR 2 of three (v1.915.0).** PR 1 (v1.898.0) answered direct messages and only read. PR 2 adds:
 
 - **Spaces, one at a time.** In a space a System Manager has switched on, mention the app and it
   answers in the thread, but only when everyone in the space may read what the answer drew on.
@@ -212,7 +212,7 @@ flushes the queue can lose one, and the card and its Desk notification are the r
 `constants.READ_TOOLS`: Frappe Assistant Core's read tools (`get_document`, `list_documents`,
 `search` and the rest) and this app's read-only assistant tools, plus `constants.WRITE_TOOLS` while
 changes are on (above). **Every tool is off until a System Manager ticks it** in Claude Chat
-Settings' tool table: press **Load tools** to list every tool with what it does (each new row
+Settings' tool table: press **Setup ▸ Load tools** to list every tool with what it does (each new row
 unticked), tick the ones Claude may use, and save. A tool with no row is off, so a tool added to the
 code later is offered only once someone ticks it. A ticked tool is still offered only if FAC gives
 the person access to it, and it runs as them. With nothing ticked, Claude is not called: the person
@@ -312,7 +312,7 @@ until **Test connection** passes every check.
    account** button means the email arrived. "Sorry, I can only help accounts in this organization"
    means it did not: untick **Enabled** and stop.
 
-6. **Tools, then Test connection.** Press **Load tools**, tick the read tools Claude may use in Chat
+6. **Tools, then Test connection.** Press **Setup ▸ Load tools**, tick the read tools Claude may use in Chat
    (every row arrives unticked), and save; leave the change tools unticked for now (step 10). Then
    press **Test connection**. It checks the gateway account, the library, the API key, posting to
    Chat, the tools on for you, the spaces, and the event settings. Fix anything it flags, then tick
@@ -334,7 +334,7 @@ until **Test connection** passes every check.
 
 9. **Spaces, one at a time.** Turn on joining spaces in the Chat API configuration (step 2), and
    widen **Visibility** to the people who will use it. Add the app to the space; nothing is posted
-   there yet. In Claude Chat Settings press **Load spaces** (each new row arrives unticked), tick
+   there yet. In Claude Chat Settings press **Setup ▸ Load spaces** (each new row arrives unticked), tick
    that space, and save. You can also paste the space's address from Chat into a new row; it is
    turned into the `spaces/…` name on save. Each person in the space links once, by messaging the app
    directly: until everyone has, answers there go to the asker privately (the room rule). The

@@ -192,7 +192,7 @@ def test_connection():
 			)
 		else:
 			detail = _(
-				"None: every tool is off until you tick it. Press Load tools, then tick the ones Claude may use."
+				"None: every tool is off until you tick it. Press Setup > Load tools, then tick the ones Claude may use."
 			)
 		add("ERPNext tools", bool(tools), detail)
 		ticked_changes = bool(settings.enabled_tools & set(c.WRITE_TOOLS))

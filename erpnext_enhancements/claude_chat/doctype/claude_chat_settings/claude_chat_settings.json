@@ -149,7 +149,7 @@
    "label": "Tools"
   },
   {
-   "description": "The tools Claude may use in Chat. Every tool is off until you tick it: press Load tools, then tick the ones to give. Read tools look things up as the person who asked. Change tools propose changes, each an AI Pending Action card that person confirms in ERPNext, and are offered only while AI write gating is on in ERPNext Enhancements Settings; Test connection says whether they are. A name Claude can't be given in Chat does nothing.",
+   "description": "The tools Claude may use in Chat. Every tool is off until you tick it: press Setup > Load tools, then tick the ones to give. Read tools look things up as the person who asked. Change tools propose changes, each an AI Pending Action card that person confirms in ERPNext, and are offered only while AI write gating is on in ERPNext Enhancements Settings; Test connection says whether they are. A name Claude can't be given in Chat does nothing.",
    "fieldname": "tools",
    "fieldtype": "Table",
    "label": "Tools",
@@ -161,7 +161,7 @@
    "label": "Spaces"
   },
   {
-   "description": "The Google Chat spaces Claude may answer in. Every space is off until you tick it, and in a space that is off Claude posts nothing, even when someone adds it there or mentions it. Direct messages need no row. Load spaces lists the spaces the app has been added to.",
+   "description": "The Google Chat spaces Claude may answer in. Every space is off until you tick it, and in a space that is off Claude posts nothing, even when someone adds it there or mentions it. Direct messages need no row. Setup > Load spaces lists the spaces the app has been added to.",
    "fieldname": "spaces",
    "fieldtype": "Table",
    "label": "Spaces",

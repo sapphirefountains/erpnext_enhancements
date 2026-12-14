@@ -1,7 +1,7 @@
 # 0020. Claude answers in Google Chat from inside this app, as the person who asked
 
 - **Status:** Accepted
-- **Date:** 2026-12-09 (v1.898.0, PR 1 of 3); PR 2 recorded 2026-12-14 (v1.914.0)
+- **Date:** 2026-12-09 (v1.898.0, PR 1 of 3); PR 2 recorded 2026-12-14 (v1.915.0)
 - **Narrows:** [0011](0011-retire-google-chat-and-coworker-chat.md). 0011 stays in force: the
   Google Chat mirror and the coworker chat product are gone and are not coming back. This record
   adds something 0011 did not consider, a Chat **app** that answers questions, and explains why it
@@ -122,7 +122,7 @@ the app normally and the feature reports itself not ready.
   hold each question and answer; only System Managers can read them, and they cannot be shared,
   emailed, exported or printed.
 
-## PR 2 (v1.914.0): spaces, the room rule, changes as cards
+## PR 2 (v1.915.0): spaces, the room rule, changes as cards
 
 Built 2026-12-14 after the operations manager picked it, alongside the setup of PR 1. Decision 5's
 three parts, the manager's rules for it, and how each was made to fail toward safety:

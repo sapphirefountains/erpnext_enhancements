@@ -58,7 +58,7 @@ frappe.ui.form.on("Claude Chat Settings", {
 					});
 				},
 			});
-		});
+		}, __("Setup"));
 		frm.add_custom_button(__("Load spaces"), () => {
 			frappe.call({
 				method: "erpnext_enhancements.claude_chat.settings.space_catalog",
@@ -88,7 +88,7 @@ frappe.ui.form.on("Claude Chat Settings", {
 					});
 				},
 			});
-		});
+		}, __("Setup"));
 		frm.add_custom_button(__("Set Service Account Key"), () => {
 			const dialog = new frappe.ui.Dialog({
 				title: __("Service account key"),
