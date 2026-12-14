@@ -80,6 +80,10 @@ REVIEWED_WRITERS = {
 	# v1.900.0 (estimator changes from the 2026-12-10 meeting): the custom-line review and its desk
 	# notice, both off; turning the notice on is the operations manager's call, so System Manager only.
 	"Estimating Settings": {"System Manager"},
+	# v1.911.0 (customer email capture): its switch and the add-on's OAuth client IDs decide whose
+	# Google token may write Communications onto customer records, and the block list keeps payroll and
+	# benefits mail out, so System Manager only, and nobody else reads it.
+	"Email Capture Settings": {"System Manager"},
 }
 
 SETTINGS_DIR = APP_DIR / "enhancements_core" / "doctype" / "erpnext_enhancements_settings"

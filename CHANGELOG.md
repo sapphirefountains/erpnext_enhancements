@@ -101,6 +101,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before any work and running as the token's person, and static checks on the add-on (scopes,
   whitelist, no secret, no Authorization header), the settings' defaults and the DocTypes'
   permissions.
+- `tests/test_settings_write_roles.py`: Email Capture Settings joins `REVIEWED_WRITERS` with System
+  Manager as its only writer.
 
 ## [1.909.0] - 2026-12-11
 
