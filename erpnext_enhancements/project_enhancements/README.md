@@ -1058,7 +1058,7 @@ streams that have content, `project_type` first. Both sources are needed:
 | **Build** | scope + deliverables, build status, production start/complete, quality sign-off, bid cost, materials budget, T&M | mobilization / substantial / final / anticipated completion, working hours, site access (Project Contract, `owner`/`sow`/`msa`); open Purchase Orders |
 | **Products** | contract value, payment received + method | purchase-order item lines, Product Configurations, invoiced/outstanding totals |
 | **Service** | scope + deliverables | plan, status, term, visit frequency, invoicing, recurring amount, next billing, seasonal months, covered features, last 5 visits (**Sapphire Maintenance Contract**, not the Project Contract's maintenance section — that is the signable paper, this is the live agreement the scheduler drives) |
-| **Events** | delivery / setup / event / take-down datetimes, each with its notes; scheduling notes | rental dates, the fee schedule, security deposit, equipment list (Project Contract, `rental`) |
+| **Events** | delivery / setup / event / take-down datetimes, each with its notes; Water Source and Electricity Source (v1.916.0, copied from the event deal); scheduling notes | rental dates, the fee schedule, security deposit, equipment list (Project Contract, `rental`) |
 
 Four things worth knowing before editing it:
 

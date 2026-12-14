@@ -880,6 +880,21 @@ export class RecordEditor {
 		};
 	}
 
+	// Whether `field` (a step's field def) is required at this moment by its mandatory_depends_on,
+	// read against the record as it stands, the same condition apply_condition puts the asterisk
+	// by (v1.916.0). A field its own depends_on hides is not required, as on the Desk form; a
+	// condition that cannot be read requires nothing (CONDITION_FALLBACK). Used by create() only: a
+	// saved record's changes go out through the autosave queue, which checks no requirement.
+	required_now(field) {
+		if (!field || !field.mandatory_depends_on) return false;
+		const holds = (expression, fallback) => {
+			const test = this.condition(expression, fallback);
+			return typeof test === "function" ? !!test() : !!test;
+		};
+		if (field.depends_on && !holds(field.depends_on, CONDITION_FALLBACK.depends_on)) return false;
+		return holds(field.mandatory_depends_on, CONDITION_FALLBACK.mandatory_depends_on);
+	}
+
 	current(fieldname) {
 		const control = this.fg && this.fg.fields_dict[fieldname];
 		if (control && control.get_value) return control.get_value();
@@ -1864,7 +1879,10 @@ export class RecordEditor {
 			this.refresh_notices();
 			return;
 		}
-		const missing = this.kit.missing_required(step.fields, this.values);
+		// v1.916.0: a field required by its mandatory_depends_on counts too (required_now), as it does
+		// on the Desk form, so a new event deal without its Water Source is stopped here with the
+		// fields named, not sent to the server to be refused.
+		const missing = this.kit.missing_required(step.fields, this.values, (field) => this.required_now(field));
 		if (missing.length) {
 			this.notice = {
 				kind: "create",
