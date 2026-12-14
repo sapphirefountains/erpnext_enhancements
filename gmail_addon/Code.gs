@@ -1,0 +1,586 @@
+/**
+ * ERPNext email capture: a Gmail add-on that logs the open thread to ERPNext with one click.
+ *
+ * The design and the setup steps are in docs/customer-email-capture.md in the erpnext_enhancements
+ * repository. In short:
+ *
+ * - Nothing is logged until the person presses Log. Opening a thread sends its headers (addresses,
+ *   subjects, dates, Message-IDs, attachment names and sizes) to ERPNext to ask where it would
+ *   land; ERPNext stores nothing for that question. Log sends the message bodies, then each
+ *   attachment in its own request.
+ * - Who is clicking is proved by the person's Google ID token (ScriptApp.getIdentityToken), which
+ *   ERPNext checks against Google's certificates and the client IDs in Email Capture Settings.
+ *   The token travels in the JSON body: ERPNext refuses an Authorization header it does not know.
+ *   There is no API key, password or other secret in this project, and none may be added.
+ * - The ERPNext site is https://erp.sapphirefountains.com unless the script property ERP_URL
+ *   names another (the TEST site, for a test deployment). Both are in appsscript.json's
+ *   urlFetchWhitelist; any other address is refused by Apps Script itself.
+ */
+
+var DEFAULT_ERP_URL = "https://erp.sapphirefountains.com";
+var ENDPOINT = "/api/method/erpnext_enhancements.api.email_capture.addon";
+/** Characters of message body one Log request may carry, across the whole thread. */
+var BODY_BUDGET = 12 * 1024 * 1024;
+/** Most characters of one message's body (ERPNext keeps the same). */
+var BODY_LIMIT = 300000;
+/** Raw bytes of attachments sent in one batch of parallel requests. */
+var UPLOAD_BATCH_BYTES = 12 * 1024 * 1024;
+/** A click has about 30 seconds; no new upload batch starts after this many. */
+var UPLOAD_SECONDS = 15;
+
+var HOW = {
+  explicit: "from the record named in the subject",
+  thread: "where this thread was logged before",
+  only_open: "the Account's only open Opportunity or Project",
+  contact: "the open Opportunity with this Contact",
+  none: "pick one, or log to the Account only",
+};
+
+var SKIP = {
+  blocked: "Not logged: someone on this thread is at a blocked domain (payroll, retirement or workers' compensation).",
+  internal_only: "Not logged: everyone on this thread works here.",
+  automated: "Not logged: this is automated mail.",
+};
+
+var UPLOAD_REASON = {
+  too_large: "over the per-file limit",
+  message_cap: "over the per-message limit",
+};
+
+// --- triggers ------------------------------------------------------------------------------
+
+function onHomepage(e) {
+  return homeCard_("");
+}
+
+function onGmailMessageOpen(e) {
+  return [threadCard_(e, "", "")];
+}
+
+// --- actions -------------------------------------------------------------------------------
+
+function onRefresh(e) {
+  return update_(threadCard_(e, param_(e, "account"), ""));
+}
+
+function onHomeRefresh(e) {
+  return update_(homeCard_(""));
+}
+
+function onOptIn(e) {
+  var on = param_(e, "enabled") === "1";
+  var r = call_("set_opt_in", { enabled: on ? 1 : 0 });
+  if (!r.ok) return update_(errorCard_(r));
+  var note = on ? "Email capture is on for you." : "Email capture is off for you.";
+  if (param_(e, "home") === "1") return update_(homeCard_(note), note);
+  return update_(threadCard_(e, "", note), note);
+}
+
+function onPickAccount(e) {
+  var account = param_(e, "account") || input_(e, "account");
+  return update_(threadCard_(e, account, ""));
+}
+
+function onSearch(e) {
+  var query = input_(e, "query");
+  var r = call_("search_accounts", { query: query });
+  if (!r.ok) return update_(errorCard_(r));
+  var section = CardService.newCardSection().setHeader("Accounts matching \"" + esc_(query) + "\"");
+  if (!r.items.length) section.addWidget(text_("No Account you can open has that in its name."));
+  r.items.forEach(function (item) {
+    section.addWidget(
+      CardService.newDecoratedText()
+        .setText(esc_(item.title))
+        .setBottomLabel(esc_(item.name))
+        .setWrapText(true)
+        .setButton(button_("Use", "onPickAccount", { account: item.name }))
+    );
+  });
+  section.addWidget(button_("Back", "onRefresh", {}));
+  return update_(CardService.newCardBuilder().setHeader(header_("Pick an Account")).addSection(section).build());
+}
+
+function onLog(e) {
+  var account = param_(e, "account");
+  var thread = readThread_(e, true);
+  var r = call_("log", {
+    thread_id: thread.id,
+    messages: thread.messages,
+    account: account,
+    target: target_(input_(e, "target")),
+  });
+  if (!r.ok) return update_(errorCard_(r));
+  var landed = r.results.filter(function (x) { return x.state === "landed"; });
+  var failed = r.results.filter(function (x) { return x.state === "error"; });
+  var up = uploadPlanned_(thread, landed);
+  var note = "Logged " + plural_(landed.length, "email") + " to " + r.landed_on.name + ".";
+  if (failed.length) note += " " + plural_(failed.length, "email") + " could not be logged; try again.";
+  note += uploadSentence_(up);
+  return update_(threadCard_(e, account, note), note);
+}
+
+function onUploadRest(e) {
+  var account = param_(e, "account");
+  var thread = readThread_(e, false);
+  var r = lookup_(thread, account);
+  if (!r.ok) return update_(errorCard_(r));
+  var mine = (r.messages || []).filter(function (s) { return s.mine && s.uploads && s.uploads.length; });
+  var up = uploadPlanned_(thread, mine);
+  var note = uploadSentence_(up).trim() || "Nothing left to upload.";
+  return update_(threadCard_(e, account, note), note);
+}
+
+function onUndoThread(e) {
+  var thread = readThread_(e, false);
+  var ids = thread.messages.map(function (m) { return m.message_id; }).filter(Boolean);
+  var r = call_("undo", { message_ids: ids });
+  if (!r.ok) return update_(errorCard_(r));
+  var note = "Removed " + plural_(r.removed, "email") + " from ERPNext. Gmail still has them.";
+  return update_(threadCard_(e, param_(e, "account"), note), note);
+}
+
+function onUndoOne(e) {
+  var r = call_("undo", { message_ids: [param_(e, "message_id")] });
+  if (!r.ok) return update_(errorCard_(r));
+  var note = r.removed ? "Removed from ERPNext. Gmail still has it." : "It was already gone.";
+  return update_(homeCard_(note), note);
+}
+
+function onMove(e) {
+  var thread = readThread_(e, false);
+  var ids = thread.messages.map(function (m) { return m.message_id; }).filter(Boolean);
+  var r = call_("move", { message_ids: ids, target: target_(input_(e, "target")) });
+  if (!r.ok) return update_(errorCard_(r));
+  var note = "Moved " + plural_(r.moved, "email") + ".";
+  return update_(threadCard_(e, param_(e, "account"), note), note);
+}
+
+// --- cards ---------------------------------------------------------------------------------
+
+function threadCard_(e, account, notice) {
+  var thread = readThread_(e, false);
+  var r = lookup_(thread, account);
+  if (!r.ok) return errorCard_(r);
+  if (!r.opted_in) return optInCard_(false);
+
+  var card = CardService.newCardBuilder().setHeader(header_("Log to ERPNext", thread.subject));
+  if (notice) card.addSection(CardService.newCardSection().addWidget(text_(esc_(notice))));
+
+  if (r.status === "skip") {
+    card.addSection(CardService.newCardSection().addWidget(text_(SKIP[r.reason] || "Not logged.")));
+    return card.build();
+  }
+
+  if (r.status === "unknown" || r.status === "pick_account") {
+    card.addSection(pickAccountSection_(r));
+    card.addSection(logStateSection_(r, ""));
+    return card.build();
+  }
+
+  // ready
+  var accountSection = CardService.newCardSection().setHeader("Account");
+  accountSection.addWidget(
+    CardService.newDecoratedText()
+      .setText(esc_(r.account.title || r.account.name))
+      .setBottomLabel(
+        r.contacts.length
+          ? "Contacts: " + esc_(r.contacts.map(function (c) { return c.title; }).join(", "))
+          : "No Contact matched; picked by hand"
+      )
+      .setWrapText(true)
+  );
+  if (r.account_choices.length > 1) {
+    var switcher = CardService.newSelectionInput()
+      .setType(CardService.SelectionInputType.DROPDOWN)
+      .setTitle("These people belong to several Accounts")
+      .setFieldName("account");
+    r.account_choices.forEach(function (a) {
+      switcher.addItem(a.title || a.name, a.name, a.name === r.account.name);
+    });
+    accountSection.addWidget(switcher).addWidget(button_("Use this Account", "onPickAccount", {}));
+  }
+  card.addSection(accountSection);
+
+  var targetSection = CardService.newCardSection().setHeader("Log to");
+  var proposed = r.proposed ? r.proposed.doctype + "::" + r.proposed.name : "";
+  var dropdown = CardService.newSelectionInput()
+    .setType(CardService.SelectionInputType.DROPDOWN)
+    .setFieldName("target")
+    .addItem("The Account only", "", proposed === "");
+  r.targets.forEach(function (t) {
+    var value = t.doctype + "::" + t.name;
+    dropdown.addItem(t.name + ": " + (t.title || "") + " (" + t.status + ")", value, value === proposed);
+  });
+  targetSection.addWidget(dropdown);
+  targetSection.addWidget(text_("<i>" + esc_(HOW[r.proposed ? r.proposed.how : "none"]) + "</i>"));
+  card.addSection(targetSection);
+
+  card.addSection(logStateSection_(r, r.account.name));
+  return card.build();
+}
+
+function pickAccountSection_(r) {
+  var section = CardService.newCardSection().setHeader("Account");
+  if (r.status === "pick_account") {
+    var dropdown = CardService.newSelectionInput()
+      .setType(CardService.SelectionInputType.DROPDOWN)
+      .setTitle("These people belong to several Accounts")
+      .setFieldName("account");
+    r.account_choices.forEach(function (a, i) {
+      dropdown.addItem(a.title || a.name, a.name, i === 0);
+    });
+    section.addWidget(dropdown).addWidget(button_("Use this Account", "onPickAccount", {}));
+    return section;
+  }
+  section.addWidget(text_("No Account matches the people on this thread."));
+  if (r.suggestion) {
+    section.addWidget(
+      CardService.newDecoratedText()
+        .setTopLabel("Same email domain as")
+        .setText(esc_(r.suggestion.title || r.suggestion.name))
+        .setWrapText(true)
+        .setButton(button_("Use", "onPickAccount", { account: r.suggestion.name }))
+    );
+  }
+  section.addWidget(CardService.newTextInput().setFieldName("query").setTitle("Search Accounts by name"));
+  section.addWidget(button_("Search", "onSearch", {}));
+  section.addWidget(
+    text_("<i>Picking an Account by hand creates no Contact. Add the person as a Contact in ERPNext if they should be one.</i>")
+  );
+  return section;
+}
+
+function logStateSection_(r, account) {
+  var section = CardService.newCardSection().setHeader("This thread");
+  var parts = [];
+  if (r.new_count) parts.push(plural_(r.new_count, "email") + " not in ERPNext yet");
+  if (r.logged_count) parts.push(plural_(r.logged_count, "email") + " already in ERPNext");
+  if (r.mine_count) parts.push(r.mine_count + " logged by you");
+  section.addWidget(text_(esc_(parts.join(", ") || "Nothing to log.")));
+
+  var buttons = CardService.newButtonSet();
+  if (account && r.new_count) buttons.addButton(button_("Log " + plural_(r.new_count, "email"), "onLog", { account: account }, true));
+  var pending = (r.messages || []).reduce(function (n, s) {
+    return n + (s.uploads || []).filter(function (u) { return u.accepted; }).length;
+  }, 0);
+  if (pending) buttons.addButton(button_("Upload " + plural_(pending, "attachment"), "onUploadRest", { account: account || "" }));
+  if (r.mine_count) {
+    if (account) buttons.addButton(button_("Move mine here", "onMove", { account: account }));
+    buttons.addButton(button_("Undo mine", "onUndoThread", { account: account || "" }));
+  }
+  buttons.addButton(button_("Refresh", "onRefresh", { account: account || "" }));
+  section.addWidget(buttons);
+  if (r.caps) {
+    section.addWidget(
+      text_(
+        "<i>Attachments up to " + mb_(r.caps.max_file_bytes) + " each and " + mb_(r.caps.max_message_bytes) +
+          " per email are copied. Larger ones stay in Gmail.</i>"
+      )
+    );
+  }
+  return section;
+}
+
+function optInCard_(home) {
+  var section = CardService.newCardSection()
+    .addWidget(
+      text_(
+        "Log customer email to ERPNext from here: the thread lands on the Account, its Contacts, and " +
+          "the open Opportunity or Project. Nothing is logged until you press Log, and you can undo it."
+      )
+    )
+    .addWidget(button_("Turn on email capture for me", "onOptIn", { enabled: "1", home: home ? "1" : "" }, true));
+  return CardService.newCardBuilder().setHeader(header_("ERPNext email capture")).addSection(section).build();
+}
+
+function homeCard_(notice) {
+  var r = call_("mine", { limit: 20 });
+  if (!r.ok) return errorCard_(r);
+  if (!r.opted_in && !r.items.length) return optInCard_(true);
+  var card = CardService.newCardBuilder().setHeader(header_("ERPNext email capture", "Open an email to log it"));
+  if (notice) card.addSection(CardService.newCardSection().addWidget(text_(esc_(notice))));
+  var list = CardService.newCardSection().setHeader("What you logged recently");
+  if (!r.items.length) list.addWidget(text_("Nothing yet."));
+  r.items.forEach(function (item) {
+    list.addWidget(
+      CardService.newDecoratedText()
+        .setTopLabel(esc_((item.communication_date || "").slice(0, 16) + "  " + (item.account_title || item.account || "")))
+        .setText(esc_(item.subject || "(no subject)"))
+        .setBottomLabel(esc_(item.target_name || "Account only"))
+        .setWrapText(true)
+        .setButton(button_("Undo", "onUndoOne", { message_id: item.message_id }))
+    );
+  });
+  card.addSection(list);
+  var you = CardService.newCardSection().setHeader("You");
+  you.addWidget(
+    r.opted_in
+      ? button_("Turn email capture off for me", "onOptIn", { enabled: "0", home: "1" })
+      : button_("Turn email capture on for me", "onOptIn", { enabled: "1", home: "1" })
+  );
+  you.addWidget(button_("Refresh", "onHomeRefresh", {}));
+  card.addSection(you);
+  card.addSection(setupSection_());
+  return card.build();
+}
+
+function errorCard_(r) {
+  var card = CardService.newCardBuilder()
+    .setHeader(header_("ERPNext email capture"))
+    .addSection(CardService.newCardSection().addWidget(text_(esc_(r.message || "Something went wrong."))));
+  if (["not_configured", "unknown_client", "disabled", "invalid_token", "wrong_domain", "no_account"].indexOf(r.error) >= 0) {
+    card.addSection(setupSection_());
+  }
+  return card.build();
+}
+
+/** What the ERPNext admin needs to finish setup. None of it is secret. */
+function setupSection_() {
+  var claims = tokenClaims_();
+  return CardService.newCardSection()
+    .setHeader("Setup details")
+    .setCollapsible(true)
+    .addWidget(CardService.newDecoratedText().setTopLabel("Signed in as").setText(esc_(claims.email || "-")).setWrapText(true))
+    .addWidget(
+      CardService.newDecoratedText()
+        .setTopLabel("Add-on client ID (paste into Email Capture Settings)")
+        .setText(esc_(String(claims.aud || "-")))
+        .setWrapText(true)
+    )
+    .addWidget(CardService.newDecoratedText().setTopLabel("ERPNext site").setText(esc_(erpUrl_())).setWrapText(true));
+}
+
+// --- Gmail ---------------------------------------------------------------------------------
+
+/** The open message's thread, as ERPNext reads it. Bodies only when ``withBodies``. */
+function readThread_(e, withBodies) {
+  GmailApp.setCurrentMessageAccessToken(e.gmail.accessToken);
+  var open = GmailApp.getMessageById(e.gmail.messageId);
+  var thread = open.getThread();
+  var gmail = thread.getMessages().filter(function (m) { return !m.isDraft() && !m.isInTrash(); });
+  var messages = gmail.map(describeMessage_);
+  if (withBodies) addBodies_(messages, gmail);
+  return { id: thread.getId(), subject: thread.getFirstMessageSubject(), messages: messages, gmail: gmail };
+}
+
+function describeMessage_(m) {
+  return {
+    gmail_message_id: m.getId(),
+    message_id: cleanId_(header_value_(m, "Message-ID") || header_value_(m, "Message-Id")),
+    from: m.getFrom(),
+    to: m.getTo(),
+    cc: m.getCc(),
+    bcc: m.getBcc(),
+    subject: m.getSubject(),
+    date: m.getDate().toISOString(),
+    in_reply_to: header_value_(m, "In-Reply-To"),
+    references: header_value_(m, "References"),
+    auto_submitted: header_value_(m, "Auto-Submitted"),
+    precedence: header_value_(m, "Precedence"),
+    attachments: attachmentsOf_(m).map(function (a, i) {
+      return { name: a.getName(), size: a.getSize(), index: i };
+    }),
+  };
+}
+
+/** A Message-ID as ERPNext keeps it: no angle brackets, no spaces. Results come back keyed by it. */
+function cleanId_(value) {
+  var text = String(value || "").trim();
+  var inside = /<([^<>\s]+)>/.exec(text);
+  return inside ? inside[1] : text.replace(/^<+|>+$/g, "");
+}
+
+function attachmentsOf_(m) {
+  return m.getAttachments({ includeInlineImages: false, includeAttachments: true });
+}
+
+function header_value_(m, name) {
+  try {
+    return m.getHeader(name) || "";
+  } catch (err) {
+    return "";
+  }
+}
+
+/** HTML when it fits this message's share of the budget, else the plain text cut to fit. */
+function addBodies_(messages, gmail) {
+  var share = Math.max(20000, Math.min(BODY_LIMIT, Math.floor(BODY_BUDGET / Math.max(1, gmail.length))));
+  gmail.forEach(function (m, i) {
+    var html = m.getBody() || "";
+    if (html.length <= share) {
+      messages[i].body_html = html;
+      messages[i].body_text = "";
+      return;
+    }
+    var plain = m.getPlainBody() || "";
+    messages[i].body_html = "";
+    messages[i].body_text = plain.slice(0, share);
+    messages[i].body_truncated = plain.length > share;
+  });
+}
+
+/**
+ * Upload the attachments ERPNext accepted, in parallel batches, until the time budget runs out.
+ * ``planned`` items carry ``message_id`` and ``uploads`` (ERPNext's plan, with our ``index``).
+ */
+function uploadPlanned_(thread, planned) {
+  var byId = {};
+  thread.messages.forEach(function (m, i) { byId[m.message_id] = thread.gmail[i]; });
+  var jobs = [];
+  var refused = [];
+  planned.forEach(function (p) {
+    var gm = byId[p.message_id];
+    if (!gm) return;
+    var files = attachmentsOf_(gm);
+    (p.uploads || []).forEach(function (u) {
+      if (!u.accepted) {
+        refused.push(u.name + " (" + (UPLOAD_REASON[u.reason] || u.reason) + ")");
+        return;
+      }
+      var file = files[u.index];
+      if (file && file.getSize() === u.size) jobs.push({ message_id: p.message_id, file: file });
+    });
+  });
+  var started = Date.now();
+  var done = 0;
+  var failed = 0;
+  var i = 0;
+  while (i < jobs.length && (Date.now() - started) / 1000 < UPLOAD_SECONDS) {
+    var batch = [];
+    var bytes = 0;
+    while (i < jobs.length && (batch.length === 0 || bytes + jobs[i].file.getSize() <= UPLOAD_BATCH_BYTES)) {
+      bytes += jobs[i].file.getSize();
+      batch.push(jobs[i]);
+      i++;
+    }
+    var token = ScriptApp.getIdentityToken();
+    var requests = batch.map(function (job) {
+      var req = request_("attach_file", {
+        message_id: job.message_id,
+        file_name: job.file.getName(),
+        content: Utilities.base64Encode(job.file.getBytes()),
+      }, token);
+      req.url = erpUrl_() + ENDPOINT;
+      return req;
+    });
+    UrlFetchApp.fetchAll(requests).forEach(function (response) {
+      var r = parse_(response);
+      if (r.ok) done++;
+      else failed++;
+    });
+  }
+  return { done: done, failed: failed, left: jobs.length - i, refused: refused };
+}
+
+function uploadSentence_(up) {
+  var out = "";
+  if (up.done) out += " Uploaded " + plural_(up.done, "attachment") + ".";
+  if (up.failed) out += " " + plural_(up.failed, "attachment") + " failed.";
+  if (up.left) out += " " + plural_(up.left, "attachment") + " still to upload: press Upload.";
+  if (up.refused.length) out += " Left in Gmail: " + up.refused.join(", ") + ".";
+  return out;
+}
+
+// --- ERPNext -------------------------------------------------------------------------------
+
+function erpUrl_() {
+  var configured = PropertiesService.getScriptProperties().getProperty("ERP_URL");
+  return String(configured || DEFAULT_ERP_URL).replace(/\/+$/, "");
+}
+
+function lookup_(thread, account) {
+  return call_("lookup", { thread_id: thread.id, messages: thread.messages, account: account || null });
+}
+
+function call_(action, payload) {
+  var req = request_(action, payload, ScriptApp.getIdentityToken());
+  return parse_(UrlFetchApp.fetch(erpUrl_() + ENDPOINT, req));
+}
+
+function request_(action, payload, token) {
+  return {
+    method: "post",
+    contentType: "application/json",
+    payload: JSON.stringify({ action: action, id_token: token, payload: payload || {} }),
+    muteHttpExceptions: true,
+    followRedirects: false,
+  };
+}
+
+function parse_(response) {
+  var code = response.getResponseCode();
+  var body = null;
+  try {
+    body = JSON.parse(response.getContentText());
+  } catch (err) {
+    body = null;
+  }
+  if (body && body.message && typeof body.message === "object") return body.message;
+  if (code === 429) return { ok: false, error: "rate_limited", message: "Too many requests. Wait a minute and try again." };
+  return { ok: false, error: "http_" + code, message: "ERPNext answered " + code + ". Try again, or tell the ERPNext admin." };
+}
+
+/** The ID token's claims, read without checking them, for the setup details only. */
+function tokenClaims_() {
+  try {
+    var part = ScriptApp.getIdentityToken().split(".")[1];
+    while (part.length % 4) part += "=";
+    return JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(part)).getDataAsString());
+  } catch (err) {
+    return {};
+  }
+}
+
+// --- small helpers -------------------------------------------------------------------------
+
+function update_(card, notice) {
+  var builder = CardService.newActionResponseBuilder().setNavigation(CardService.newNavigation().updateCard(card));
+  if (notice) builder.setNotification(CardService.newNotification().setText(notice));
+  return builder.build();
+}
+
+function header_(title, subtitle) {
+  var h = CardService.newCardHeader().setTitle(title);
+  if (subtitle) h.setSubtitle(subtitle);
+  return h;
+}
+
+function text_(html) {
+  return CardService.newTextParagraph().setText(html);
+}
+
+function button_(label, fn, params, filled) {
+  var b = CardService.newTextButton()
+    .setText(label)
+    .setOnClickAction(CardService.newAction().setFunctionName(fn).setParameters(params || {}));
+  if (filled) b.setTextButtonStyle(CardService.TextButtonStyle.FILLED);
+  return b;
+}
+
+function param_(e, name) {
+  var p = (e && e.commonEventObject && e.commonEventObject.parameters) || (e && e.parameters) || {};
+  return p[name] || "";
+}
+
+function input_(e, name) {
+  var f = e && e.commonEventObject && e.commonEventObject.formInputs;
+  if (f && f[name] && f[name].stringInputs && f[name].stringInputs.value.length) return f[name].stringInputs.value[0];
+  return (e && e.formInput && e.formInput[name]) || "";
+}
+
+function target_(value) {
+  var parts = String(value || "").split("::");
+  return parts.length === 2 ? { doctype: parts[0], name: parts[1] } : null;
+}
+
+function plural_(n, word) {
+  return n + " " + word + (n === 1 ? "" : "s");
+}
+
+function mb_(bytes) {
+  return Math.round(bytes / (1024 * 1024)) + " MB";
+}
+
+function esc_(s) {
+  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}

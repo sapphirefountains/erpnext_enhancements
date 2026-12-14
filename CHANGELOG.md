@@ -7,6 +7,101 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.911.0] - 2026-12-14
+
+### Added
+
+- **Customer email capture: log a Gmail thread to ERPNext with one click.** Account executives and
+  project managers email customers from Gmail and, to keep a record, pasted whole threads into
+  Comments. The operations manager compared four ways to bring that mail in (per-person IMAP, a
+  shared BCC address, a Gmail API label pull, a Gmail add-on) and picked the **Gmail add-on** on
+  2026-12-14, because it is the only one where the server holds nothing that can read a mailbox.
+  Design, options and setup: `docs/customer-email-capture.md`. **Off until set up:** nothing works
+  until the operations manager makes the Google side and turns it on in Email Capture Settings
+  (section 7 of the doc is the click-list).
+  - **The add-on** (`gmail_addon/appsscript.json`, `Code.gs`; pasted into Apps Script, not deployed by
+    this pipeline). On an open thread its panel shows the matched Account, its Contacts, and the
+    proposed Opportunity or Project with the reason; one click logs every message not yet in ERPNext.
+    It reaches only the open thread (`gmail.addons.current.message.readonly`). Its home card lists
+    what the person logged, with Undo. Each person turns capture on for themselves.
+  - **Matching** (`crm_enhancements/email_capture_rules.py`, pure). Contacts by `custom_email` **and**
+    the Contact Email table, because 1,814 of prod's 3,150 Contacts keep their address only in
+    `custom_email`, which Frappe's own linking never reads. One Account wins; several are a pick;
+    none offers a same-domain Account (never for free mail) or a search, and **never creates an
+    Account or a Contact**. The target: a `[PRJ-00580]` or `[CRM-OPP-…]` tag in the subject, then
+    where the thread already landed, then the Account's only open record, then the open Opportunity
+    of a matched Contact, else the Account. Open is Sapphire's stage list: an Opportunity unless Lost
+    or Closed Won (On Hold counts), a Project when Active, Client Hold or Parked.
+  - **Never logged:** a thread with anyone at a blocked domain or its subdomain (day one: `intuit.com`,
+    `empower.com`, `empowerretirement.com`, `wcf.com`: payroll, 401(k), workers' compensation; this
+    wins over a customer on the same thread), a thread with no outside address, automated mail, and
+    any message whose Message-ID a Communication already has. The four domains could not be
+    confirmed from prod's own data (the matching Suppliers carry no email or website, and no Contact
+    or Communication uses them), so they ship as editable defaults with that said in the doc.
+  - **Landing** (`crm_enhancements/email_capture.py`): one Communication per message, Sent or
+    Received by who wrote it, referencing the target or the Account, with **no Email Account**, so
+    the site account's `create_contact` can never make Contacts from customer addresses. One
+    **Captured Email** row per message (new DocType; Message-ID unique) records who logged it and
+    where; deleting it deletes the email. Attachments follow one request each, capped at 10 MB a file
+    and 25 MB a message. Nothing is queued: each log runs in the click's request, so a deploy's
+    Redis FLUSHDB cannot lose one.
+  - **New DocTypes** (CRM Enhancements): **Email Capture Settings** (Single, System Manager),
+    **Email Capture User** (who opted in), **Captured Email** (made by code only; each person reads
+    and deletes their own; a Move button re-attaches one to another open record of the Account).
+  - **Endpoint** `api/email_capture.addon`: guest, POST only, rate-limited per IP and per person,
+    registered in `tests/data/guest_endpoints.json`. Desk: `list_move_targets` (GET) and
+    `move_captured` (POST).
+
+### Security
+
+- **How the add-on proves who is clicking, with no secret anywhere.** It sends the person's Google
+  ID token (`ScriptApp.getIdentityToken`). `addon` refuses before reading or writing anything unless
+  capture is on, the token's audience is a client ID listed in Email Capture Settings (checked
+  before the signature, so a token for another app is never verified), the signature checks against
+  Google's certificates and it has not expired (`claude_chat.google_token`, google-auth), Google
+  issued it, the address is verified, `hd` and the address are the Workspace domain, and the
+  address is an **enabled System User** other than Administrator. Only then does the request run as
+  that person. No API key, password or shared secret exists in the add-on, the repository or the
+  settings; an OAuth client ID is public by design. The token travels in the JSON body: frappe 16
+  refuses an unknown two-part `Authorization` header before a guest endpoint runs.
+- **The person's own permissions decide.** Every Account, Contact, Opportunity and Project shown or
+  written to is checked with `frappe.has_permission` as the clicking person, DocType first, then
+  existence, then the record, so a refusal never reveals whether a record exists. A record of another
+  Account is refused. The Communication and Captured Email are then inserted with
+  `ignore_permissions`, as Frappe's own `add_comment` does after its read check, because most staff
+  hold no Communication role.
+- **The request's form data is emptied first**: frappe copies a request's whole form_dict into any
+  Error Log written during it, and this one carries customer email.
+- **Undo deletes for good**, with no copy in Deleted Document: the usual reason to undo is that the
+  email should not be in ERPNext at all.
+
+### Fixed
+
+- **Two Communication hooks would have acted on captured customer email.** Every received email
+  queued a Vertex AI reply draft (`api/communication.after_insert_communication`), which for captured
+  mail would have been an AI call and a draft reply per message, on a thread already answered in
+  Gmail. And accounting intake (`accounting_intake/channels.email_from_communication`) skips other
+  Email Accounts only when a Communication names one; captured email names none, so the day the
+  intake's Email Account setting was filled, a customer's attached quote or drawing would have been
+  posted as a vendor bill. Both now return at once for captured email (`email_capture.is_captured`:
+  the insert flag, else a Captured Email row; never raises).
+- **Frappe's own linking would have tied staff Contacts to customer email.** `Communication.validate`
+  links every Contact whose Contact Email row matches any address, staff included (36 Contacts
+  carry a company address), plus whatever those Contacts link to. A new Communication `validate`
+  hook (`email_capture.on_communication_validate`, after Frappe's) puts a captured email's links back
+  to exactly the Account, its matched Contacts and the record, on insert and on every later save. It
+  returns at once for any other Communication.
+
+### Tests
+
+- `tests/test_email_capture.py` (bench-free pytest, its own CI step; 93 tests): the rules, the
+  permission refusals (nothing written for a person who has not opted in, for an unreadable Account,
+  Opportunity or Project, for another Account's record, or for a blocked thread), the permission
+  check's order, undo finding only the person's own rows, both hook guards, the endpoint refusing
+  before any work and running as the token's person, and static checks on the add-on (scopes,
+  whitelist, no secret, no Authorization header), the settings' defaults and the DocTypes'
+  permissions.
+
 ## [1.909.0] - 2026-12-11
 
 ### Added

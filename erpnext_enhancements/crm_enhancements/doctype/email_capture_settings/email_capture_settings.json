@@ -1,0 +1,125 @@
+{
+ "actions": [],
+ "creation": "2026-12-14 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "enabled",
+  "google_section",
+  "addon_client_ids",
+  "google_workspace_domain",
+  "addresses_section",
+  "internal_domains",
+  "blocked_domains",
+  "column_break_addresses",
+  "generic_domains",
+  "limits_section",
+  "max_file_mb",
+  "column_break_limits",
+  "max_message_mb"
+ ],
+ "fields": [
+  {
+   "default": "0",
+   "description": "Off until the Gmail add-on is set up. While off, the add-on answers that capture is not turned on, and nothing is logged.",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Turn On Email Capture"
+  },
+  {
+   "fieldname": "google_section",
+   "fieldtype": "Section Break",
+   "label": "Google"
+  },
+  {
+   "description": "One per line. The OAuth client ID of the Google Cloud project the add-on's Apps Script project uses (it ends in .apps.googleusercontent.com). A sign-in token made for any other client is refused. This is an ID, not a secret.",
+   "fieldname": "addon_client_ids",
+   "fieldtype": "Small Text",
+   "label": "Add-on OAuth Client IDs"
+  },
+  {
+   "default": "sapphirefountains.com",
+   "description": "Only Google accounts of this Workspace may log email.",
+   "fieldname": "google_workspace_domain",
+   "fieldtype": "Data",
+   "label": "Google Workspace Domain"
+  },
+  {
+   "fieldname": "addresses_section",
+   "fieldtype": "Section Break",
+   "label": "Addresses"
+  },
+  {
+   "default": "sapphirefountains.com",
+   "description": "One per line. Addresses here are staff. A thread with no one outside them is not logged. Every enabled ERPNext staff account's own address also counts as staff.",
+   "fieldname": "internal_domains",
+   "fieldtype": "Small Text",
+   "label": "Staff Domains"
+  },
+  {
+   "default": "intuit.com\nempower.com\nempowerretirement.com\nwcf.com",
+   "description": "One per line. A thread with anyone at one of these domains, or a subdomain of one, is never logged: payroll, retirement and workers' compensation mail. Emptying the list turns the block off.",
+   "fieldname": "blocked_domains",
+   "fieldtype": "Small Text",
+   "label": "Blocked Domains"
+  },
+  {
+   "fieldname": "column_break_addresses",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "gmail.com\ngooglemail.com\nyahoo.com\nhotmail.com\noutlook.com\nlive.com\nmsn.com\naol.com\nicloud.com\nme.com\nmac.com\ncomcast.net\natt.net\nsbcglobal.net\nverizon.net\nprotonmail.com\nproton.me\nymail.com\ngmx.com\nmail.com",
+   "description": "One per line. Free mail providers. An unknown sender at one of these is never matched to an Account by domain.",
+   "fieldname": "generic_domains",
+   "fieldtype": "Small Text",
+   "label": "Free Mail Domains"
+  },
+  {
+   "fieldname": "limits_section",
+   "fieldtype": "Section Break",
+   "label": "Attachment Limits"
+  },
+  {
+   "default": "10",
+   "description": "A larger attachment is left in Gmail and named on the panel. At most 18, so one file fits in one upload.",
+   "fieldname": "max_file_mb",
+   "fieldtype": "Int",
+   "label": "Largest File (MB)"
+  },
+  {
+   "fieldname": "column_break_limits",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "25",
+   "description": "Attachments of one message beyond this total are left in Gmail.",
+   "fieldname": "max_message_mb",
+   "fieldtype": "Int",
+   "label": "Largest Total per Message (MB)"
+  }
+ ],
+ "grid_page_length": 50,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-14 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CRM Enhancements",
+ "name": "Email Capture Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

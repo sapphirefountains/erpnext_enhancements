@@ -31,9 +31,15 @@ def after_insert_communication(doc, method=None):
 
     Side effects: when the communication is a *received* Email, enqueues
     ``generate_draft_response`` on the "long" queue (after commit). No-op for
-    any other medium/direction.
+    any other medium/direction, and for an email logged from Gmail by email
+    capture: that email was already answered (or not) in Gmail, and a draft
+    reply here would be AI work, and a second reply, nobody asked for.
     """
     if doc.communication_medium == 'Email' and doc.sent_or_received == 'Received':
+        from erpnext_enhancements.crm_enhancements.email_capture import is_captured
+
+        if is_captured(doc):
+            return
         frappe.enqueue(
             "erpnext_enhancements.api.communication.generate_draft_response",
             communication_name=doc.name,

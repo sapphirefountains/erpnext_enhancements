@@ -991,7 +991,14 @@ doc_events = {
 		"on_trash": "erpnext_enhancements.sync_contact.cleanup_directory_exclusions",
 	},
 	"Communication": {
+		# Customer email capture (Gmail add-on): frappe's own validate links every Contact whose
+		# Contact Email matches an address, and that Contact's Account, staff Contacts included.
+		# This puts a captured email's links back to exactly the Account, Contacts and record
+		# capture chose, on insert and on every later save. Returns at once for anything that is
+		# not captured email; never raises on a site without the Captured Email table.
+		"validate": "erpnext_enhancements.crm_enhancements.email_capture.on_communication_validate",
 		"after_insert": [
+			# Queues a Vertex AI reply draft for each received email; skips captured email.
 			"erpnext_enhancements.api.communication.after_insert_communication",
 			# Fountain Designer phase G: an email sent from a Water Feature Design goes out in the email
 			# design system's chrome (Design pillar). The composer edits plain text; this wraps the
@@ -1004,7 +1011,8 @@ doc_events = {
 		# attachment File docs (then re-saves), so at after_insert the attachment query
 		# is always empty — the accounting-intake email channel had silently ingested
 		# nothing since it shipped (v1.59.0). It fires on the post-attachment save; the
-		# handler's per-file guard makes the email's later saves a no-op.
+		# handler's per-file guard makes the email's later saves a no-op. It skips
+		# captured email, which has no Email Account and would otherwise get through.
 		"on_update": [
 			"erpnext_enhancements.accounting_intake.channels.email_from_communication",
 			# Lead triage (TASK-2026-01473): stamp Lead.custom_first_response_at from the

@@ -60,6 +60,13 @@ def email_from_communication(doc, method=None):
 	# If the email landed in a specific account, only process the intake one.
 	if doc.get("email_account") and doc.email_account != settings.email_account:
 		return
+	# Email logged from Gmail by email capture has no Email Account, so the check above lets it
+	# through. It is correspondence with a customer, never a bill to post: an attached quote or
+	# drawing must not become a Purchase Invoice draft.
+	from erpnext_enhancements.crm_enhancements.email_capture import is_captured
+
+	if is_captured(doc):
+		return
 
 	attachments = frappe.get_all(
 		"File",
