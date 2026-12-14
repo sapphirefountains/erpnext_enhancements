@@ -294,7 +294,7 @@ function vz_required_chip(table, row) {
 // serial_no. Not "" because an empty feature reads as "no tab" in the route and in go().
 const VZ_SITE = "whole-site";
 
-// Apply to all fountains (v1.916.0): the dialog, its body and the message after it, from what
+// Apply to all fountains (v1.917.0): the dialog, its body and the message after it, from what
 // api/maintenance_visit.preview_apply_to_all and apply_to_all answer. The rules (what is copied,
 // what counts as entered, which line is the same line) are the server's alone, in
 // sapphire_maintenance/apply_to_all.py; these only show its answer, every name escaped.
@@ -1071,7 +1071,7 @@ class VisitWizard {
 
 	reset() {
 		this.doc = null;
-		// v1.916.0: may this user change the visit (get_visit_bootstrap's may_edit)? Only the
+		// v1.917.0: may this user change the visit (get_visit_bootstrap's may_edit)? Only the
 		// buttons a reader could not use read it; the server checks every write anyway.
 		this.may_edit = false;
 		this.dashboard = {};
@@ -4240,7 +4240,7 @@ class VisitWizard {
 		return $card;
 	}
 
-	// ----- Apply to all fountains (v1.916.0) -------------------------------------
+	// ----- Apply to all fountains (v1.917.0) -------------------------------------
 	//
 	// The operations manager, 2026-12-14: on a site visit the technician filled every line for
 	// every fountain. Fill one in, then copy its work done to the others in one step. The server

@@ -724,7 +724,7 @@ class VisitReview {
 				return __("{0} wrote: {1}", [who, quoted(event.note)]);
 			case "chemicals":
 				return __("{0} billed the chemicals as: {1}", [who, vr_esc(event.text)]);
-			// Apply to all fountains (v1.916.0): answers copied from one water feature to the others.
+			// Apply to all fountains (v1.917.0): answers copied from one water feature to the others.
 			case "copied":
 				return __("{0} used Apply to all fountains: {1}", [who, vr_esc(event.text)]);
 			case "technician_signed":

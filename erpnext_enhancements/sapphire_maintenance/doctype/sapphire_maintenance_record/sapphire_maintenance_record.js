@@ -120,7 +120,7 @@ function ee_setup_dictation(frm) {
 	}, __("Tools"));
 }
 
-// Apply to all fountains (v1.916.0): the Visit Wizard's button, on the form. Copies the work done
+// Apply to all fountains (v1.917.0): the Visit Wizard's button, on the form. Copies the work done
 // on one water feature of a site visit to the visit's other features; the server decides what is
 // copied and saves the visit (api/maintenance_visit.preview_apply_to_all / apply_to_all, rules in
 // sapphire_maintenance/apply_to_all.py). The water features are the ones the rows are tagged with,
@@ -494,7 +494,7 @@ frappe.ui.form.on("Sapphire Maintenance Record", {
 			frm.add_custom_button(__("Open Visit Wizard"), () => {
 				frappe.set_route("visit-wizard", frm.doc.name);
 			});
-			// v1.916.0: one water feature's work done, copied to the visit's other features. Only for
+			// v1.917.0: one water feature's work done, copied to the visit's other features. Only for
 			// someone who may change this visit: its own permission (docinfo, from the server), not
 			// the doctype's, which a reader of this one visit may hold for others.
 			if (ee_copy_features(frm).length && frappe.perm.has_perm(frm.doctype, 0, "write", frm.doc)) {

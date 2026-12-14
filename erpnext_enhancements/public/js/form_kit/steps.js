@@ -118,9 +118,15 @@ export function missing_by_step(steps, missing) {
 
 // The required fields of `fields` (a step's field defs) that are empty in `values`, editable
 // ones only: the first step checks these before it asks the server to create the record.
-export function missing_required(fields, values) {
+// `required_now(field)`, when given, says whether a field with no static `reqd` is required at this
+// moment by its mandatory_depends_on: the editor evaluates that against the record (editor.js
+// required_now). Without it only `reqd` counts, which until v1.916.0 was all this checked, so an
+// event deal's Water Source and Electricity Source reached the server blank and came back as a
+// refusal instead of this notice.
+export function missing_required(fields, values, required_now) {
 	return (fields || []).filter((field) => {
-		if (!field || is_layout(field) || !field.reqd || field.read_only) return false;
+		if (!field || is_layout(field) || field.read_only) return false;
+		if (!field.reqd && !(typeof required_now === "function" && required_now(field))) return false;
 		const value = (values || {})[field.fieldname];
 		if (Array.isArray(value)) return value.length === 0;
 		return value === null || value === undefined || String(value).trim() === "";

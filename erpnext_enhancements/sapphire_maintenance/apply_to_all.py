@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Apply to all fountains (v1.916.0): one water feature's work done, copied to the others.
+"""Apply to all fountains (v1.917.0): one water feature's work done, copied to the others.
 
 The operations manager, 2026-12-14: on a site visit each water feature has its own checklist,
 and a technician ticked every line on every fountain, which takes a long time at a site with

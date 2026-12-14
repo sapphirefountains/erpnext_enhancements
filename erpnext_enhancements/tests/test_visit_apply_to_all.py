@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Bench-free tests: Apply to all fountains (v1.916.0).
+"""Bench-free tests: Apply to all fountains (v1.917.0).
 
 The operations manager, 2026-12-14: on a site visit each water feature has its own checklist,
 and a technician filled in every line for every fountain. Now they fill in one and copy its

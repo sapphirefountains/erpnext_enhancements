@@ -366,6 +366,31 @@ class ProjectBriefBlocks(ProjectBriefTestCase):
 		self.assertEqual(setup["note"], "Gate code 4412, service lift only")
 		self.assertEqual(setup["format"], "datetime")
 
+	def test_water_and_power_print_after_the_schedule(self):
+		"""v1.916.0: where the crew fills up and plugs in, copied from the event deal."""
+		doc = _project(
+			project_type="Events",
+			custom_water_source="Hose bib behind the north stage",
+			custom_electricity_source="20A outlet on the loading dock; bring 100 ft of cord",
+		)
+		blocks = _blocks(project_brief.brief_sections(doc), "Events")
+		titles = list(blocks)
+
+		self.assertEqual(titles.index("Water & Power"), titles.index("Event Schedule") + 1)
+		rows = {row["label"]: row["value"] for row in blocks["Water & Power"]["rows"]}
+		self.assertEqual(
+			rows,
+			{
+				"Water Source": "Hose bib behind the north stage",
+				"Electricity Source": "20A outlet on the loading dock; bring 100 ft of cord",
+			},
+		)
+
+	def test_water_and_power_print_blank_on_an_empty_events_job(self):
+		"""The Project's own fields: two blank lines to write the outlet onto."""
+		blocks = _blocks(project_brief.brief_sections(_project(project_type="Events")), "Events")
+		self.assertEqual([row["value"] for row in blocks["Water & Power"]["rows"]], [None, None])
+
 	def test_scope_rows_become_bullets(self):
 		doc = _project(
 			project_type="Design",

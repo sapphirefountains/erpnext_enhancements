@@ -20,7 +20,7 @@ it on 2026-11-30), so a review's record is the timeline its decisions already wr
 * ``approve_visit`` adds "Chemicals billed as: …" (``chemical_billing.describe_choices``).
 * The visit's own fields say who signed it and when (technician, client), and each Visit Sign-Off
   Request says when a sign-off link was emailed.
-* **Apply to all fountains** (v1.916.0) leaves an ``Info`` note starting "Applied to all
+* **Apply to all fountains** (v1.917.0) leaves an ``Info`` note starting "Applied to all
   fountains:" (``apply_to_all.TRAIL_PREFIX``): which feature's work was copied to which, and every
   line filled. Shown as a ``copied`` event, so a reviewer can tell copied answers from ones typed
   on each fountain. Only an ``Info`` note counts (the comment box makes a ``Comment``), and
@@ -130,7 +130,7 @@ def timeline(comments, visit=None, requests=(), states=None, names=None):
 			elif text.startswith(CHEMICALS_PREFIX):
 				chemicals.append((comment, text[len(CHEMICALS_PREFIX) :].strip().rstrip(".")))
 		elif comment.get("comment_type") == "Info" and text.startswith(COPIED_PREFIX):
-			# Apply to all fountains (v1.916.0). Written by api/maintenance_visit.apply_to_all, and
+			# Apply to all fountains (v1.917.0). Written by api/maintenance_visit.apply_to_all, and
 			# kept as written by apply_to_all_note.guard_comment, so it is shown as what it says, by
 			# whoever did it.
 			event = _event("copied", comment.get("creation"), comment.get("owner"), names)

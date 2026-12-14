@@ -4934,7 +4934,7 @@ class TestWiring(Base):
 
 	def test_the_guards_are_registered_on_before_validate(self):
 		events = self._hooks("doc_events")
-		# v1.916.0 put Apply to all fountains' note guard beside it, so Comment's is a list now; the
+		# v1.917.0 put Apply to all fountains' note guard beside it, so Comment's is a list now; the
 		# knowledge base's guard is still registered, and still first.
 		comment = events["Comment"]["before_validate"]
 		comment = [comment] if isinstance(comment, str) else comment

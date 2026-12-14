@@ -2423,6 +2423,13 @@ jobs:
       # says is copied must have a home on Project, and it must agree with the copy functions.
       - name: Opportunity to Project copy and Lead warning (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_opportunity_project_copy -v
+      # v1.916.0, Water Source and Electricity Source on event deals (crm_enhancements/event_site.py).
+      # A plain reqd would make ERPNext's Declare Lost and the Project-creation job fail on every old
+      # event deal; a browser condition that drifts from the server rule makes the form ask for what
+      # the server lets through, or the server refuse what the form sent; and a new section placed by
+      # insert_after lands in the Budget tab. Runs the fixture's own eval strings under node. Own stub.
+      - name: Event deal water and power fields (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_event_site_fields -v
       # v1.887.0, the Opportunity's comments and CRM notes copied to its Project's timeline
       # (crm_enhancements/comment_copy.py): by the same author at the same time, never twice, only
       # what a person wrote, and never a reason to refuse a Project. Since the v1.887.0 review also:
@@ -3781,7 +3788,7 @@ jobs:
       # the history is the browser's, and a superseded answer is dropped.
       - name: Visit Review history page script (escaping, routing, Back)
         run: node scripts/test_visit_review_history.js
-      # Apply to all fountains (v1.916.0): one water feature's work done copied to a site visit's
+      # Apply to all fountains (v1.917.0): one water feature's work done copied to a site visit's
       # other features. Guards the copy inventing what nobody checked (a Fail, an N/A, a Yes, a
       # reading, a note or a photo carried to another fountain), overwriting an answer typed on
       # one, a submitted or read-only visit being changed, a save that skips the record's own

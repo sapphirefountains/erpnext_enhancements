@@ -51,9 +51,11 @@ inherits it. The audit report finds the gaps; a person fills them.
 This was asked for as "make industry required", and it is — but the declarative
 form of it would take the QuickBooks sync down, so it is enforced in code instead.
 
-`reqd` and `mandatory_depends_on` are evaluated by `Document._validate_mandatory`
-on **every** save, by **every** caller. Two things break if industry becomes
-mandatory that way:
+`reqd` is evaluated by `Document._validate_mandatory` on **every** save, by
+**every** caller. `mandatory_depends_on` is not evaluated on the server at all
+(at Frappe v16.63.2, `_get_missing_mandatory_fields` reads `reqd` alone): it holds
+only the Desk form, so API and assistant creates would skip it, and the form
+would still hit point 2. Two things break if industry becomes mandatory by `reqd`:
 
 1. **The QuickBooks Online sync.** `quickbooks_online/core/mapping.py` creates
    Customers through `_insert_or_manual_review`, which inserts with

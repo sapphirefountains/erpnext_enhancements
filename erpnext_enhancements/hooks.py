@@ -1679,6 +1679,15 @@ doc_events = {
 			# on purpose). Fills blanks only — never overwrites.
 			"erpnext_enhancements.crm_enhancements.attribution.propagate_to_opportunity",
 			"erpnext_enhancements.crm_enhancements.attribution.enforce_source",
+			# v1.916.0: Water Source and Electricity Source on an event deal (Events value stream).
+			# Their mandatory_depends_on, which Frappe 16 never checks on the server, makes the Desk
+			# form ask on every save and the guided page and quick add ask on create only (their
+			# autosaves check nothing). This refuses only a person's save that OPENS the gap (a new
+			# event deal, Events newly chosen, a value cleared), so status writes, Declare Lost, a
+			# Deleted Document restore and the Project-creation job's save of an old deal that lacks
+			# them still go through. Lost deals and deals with a Project are exempt. Rule:
+			# crm_enhancements/event_site.py.
+			"erpnext_enhancements.crm_enhancements.event_site.require_on_save",
 			# Form kit P2-A: the Requested Start/End Dates and the event schedule (delivery, setup,
 			# event, take down) out of order warn once, never block. See utils/date_pairs.py.
 			"erpnext_enhancements.utils.date_pairs.warn_out_of_order",
@@ -1818,7 +1827,7 @@ doc_events = {
 	# raises for an unrelated row. before_validate runs even under flags.ignore_validate. Not on
 	# on_trash: deleting one is the safe direction. See knowledge_base/references.py.
 	#
-	# Apply to all fountains (v1.916.0): the note the copy leaves on a visit (an Info Comment starting
+	# Apply to all fountains (v1.917.0): the note the copy leaves on a visit (an Info Comment starting
 	# "Applied to all fountains:") is what the Visit Review history shows a reviewer, and frappe lets a
 	# comment's owner rewrite it (update_comment checks the owner, not the type; v16.63.2) -- here that
 	# is the technician who pressed Apply. So adding one by any other way than the endpoint, editing one
@@ -2064,9 +2073,10 @@ doc_events = {
 			# portals (v1.869.0): no new Portal Users row (see the Supplier entry).
 			"erpnext_enhancements.portals.parties.refuse_new_portal_users",
 			"erpnext_enhancements.crm_enhancements.attribution.propagate_to_customer",
-			# WP-5: industry required on commercial accounts. NOT reqd/
-			# mandatory_depends_on, which are evaluated on every save by every
-			# caller -- QBO's mapping.py inserts Customers without
+			# WP-5: industry required on commercial accounts. NOT reqd, which is
+			# evaluated on every save by every caller, and NOT mandatory_depends_on,
+			# which Frappe 16 checks only in the browser (v1.916.0 correction: no
+			# server save ever evaluates it) -- QBO's mapping.py inserts Customers without
 			# ignore_mandatory, so a declarative rule would park every synced
 			# customer in manual review. This hook exempts background jobs, bulk
 			# contexts and callers that set flags.ignore_mandatory, and (v1.905.0)

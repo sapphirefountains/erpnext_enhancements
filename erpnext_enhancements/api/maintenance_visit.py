@@ -3,7 +3,7 @@
 Three whitelisted endpoints drive the technician's guided visit flow:
 :func:`get_visit_bootstrap` (load + first-open template instantiation),
 :func:`save_visit` (step autosave with optimistic locking and a field
-allowlist) and :func:`finish_visit` (workflow-aware finish). Since v1.916.0,
+allowlist) and :func:`finish_visit` (workflow-aware finish). Since v1.917.0,
 :func:`preview_apply_to_all` and :func:`apply_to_all` copy one water feature's work
 done to the visit's other features (``sapphire_maintenance/apply_to_all.py``). Everything reads
 and writes the ordinary **Sapphire Maintenance Record**, so the downstream
@@ -30,7 +30,7 @@ from erpnext_enhancements.sapphire_maintenance.visit_names import current_visit_
 # Imports only frappe, like visit_names.
 from erpnext_enhancements.sapphire_maintenance.item_sizes import size_choices
 
-# Apply to all fountains (v1.916.0): the rules, which import nothing from frappe, and the note.
+# Apply to all fountains (v1.917.0): the rules, which import nothing from frappe, and the note.
 from erpnext_enhancements.sapphire_maintenance import apply_to_all as apply_to_all_rules
 from erpnext_enhancements.sapphire_maintenance import apply_to_all_note
 
@@ -447,7 +447,7 @@ def get_visit_bootstrap(record):
         # v1.712.0: a chemical sold in sizes (1" or 3" tablets) is a size toggle on its line.
         # Never raises.
         "sizes": size_choices(),
-        # v1.916.0: whether this user may change this draft, for the buttons that only a writer
+        # v1.917.0: whether this user may change this draft, for the buttons that only a writer
         # can use (Apply to all fountains). The server checks again on every write.
         "may_edit": bool(doc.docstatus == 0 and frappe.has_permission(doc.doctype, ptype="write", doc=doc)),
     }
@@ -707,7 +707,7 @@ def _feature_labels(doc, serials):
 def preview_apply_to_all(record, source=None):
     """What **Apply to all fountains** would do on this visit, from ``source``. Changes nothing.
 
-    The dialog's content (v1.916.0): every water feature by name, and for each other one how
+    The dialog's content (v1.917.0): every water feature by name, and for each other one how
     many lines would be filled, how many are already answered and left as they were, and which
     required lines would still be blank (readings are never copied). ``source`` defaults to the
     first feature. The rules are in ``sapphire_maintenance/apply_to_all.py``.
@@ -723,7 +723,7 @@ def preview_apply_to_all(record, source=None):
 
 @frappe.whitelist(methods=["POST"])
 def apply_to_all(record, source, targets, modified=None):
-    """Copy the work done on ``source`` to ``targets``, the visit's other water features (v1.916.0).
+    """Copy the work done on ``source`` to ``targets``, the visit's other water features (v1.917.0).
 
     The operations manager, 2026-12-14: a technician fills in one fountain and marks the same
     work complete on the rest in one step. Only lines nothing was entered on are filled, and

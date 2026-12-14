@@ -21,7 +21,7 @@
   },
   "custom_value_stream": {
    "hint": "Every value stream this job involves; pick as many as apply",
-   "help": "Design, Build, Service and Events each add their own scope page (Events also adds an event schedule); Products and Delivery do not. The streams show as tags, copy onto the Project, and the first of Design, Build, Service, Events sets the Project Type."
+   "help": "Design, Build, Service and Events each add their own scope page (Events also adds an event schedule and asks where the crew gets water and power); Products and Delivery do not. The streams show as tags, copy onto the Project, and the first of Design, Build, Service, Events sets the Project Type."
   },
   "opportunity_owner": {
    "hint": "The salesperson (Account Executive) responsible for this deal",
@@ -142,6 +142,14 @@
   "custom_take_down_date_time_notes": {
    "hint": "Tear-down and removal logistics",
    "help": "Copied onto the Project with the take-down time."
+  },
+  "custom_water_source": {
+   "hint": "Where the crew fills the fountain: the tap or hose bib, and how far from the fountain",
+   "help": "The event crew reads this on the project to know where to fill up. Name the tap or hose bib, where it is and how far it is from the fountain. If the venue has not said yet, write who to ask. Required on an event opportunity until it is lost or has a project, and copied to the project."
+  },
+  "custom_electricity_source": {
+   "hint": "Where the crew plugs in: the outlet or panel, its amps, and how much cord to bring",
+   "help": "The event crew reads this on the project to know where to plug in the pump and lights. Name the outlet or panel, its amps if you know them, where it is and how much cord to bring. If the venue has not said yet, write who to ask. Required on an event opportunity until it is lost or has a project, and copied to the project."
   },
   "opportunity_amount": {
    "hint": "What we expect to charge the customer for this job",

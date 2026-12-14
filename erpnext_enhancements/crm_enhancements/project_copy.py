@@ -44,6 +44,10 @@ DIRECT = {
 	"custom_setup_date_time_notes": "custom_setup_date_time_notes",
 	"custom_event_date_time_notes": "custom_event_date_time_notes",
 	"custom_take_down_date_time_notes": "custom_take_down_date_time_notes",
+	# v1.916.0: where the event crew fills the fountain and plugs in (crm_enhancements/event_site.py).
+	# Required on an event deal until it has a Project, so this copy is how the crew gets them.
+	"custom_water_source": "custom_water_source",
+	"custom_electricity_source": "custom_electricity_source",
 	"opportunity_amount": "custom_project_dollar_amount",
 	# custom_estimated_cost -> custom_project_cost was copied until v1.799.1: the source is
 	# hidden (UI field audit; 2 of 855 deals ever held one).
@@ -222,6 +226,8 @@ INVENTORY = {
 	"custom_event_date_time_notes": (COPIED, "custom_event_date_time_notes"),
 	"custom_take_down_date_time": (COPIED, "custom_take_down_date_time"),
 	"custom_take_down_date_time_notes": (COPIED, "custom_take_down_date_time_notes"),
+	"custom_water_source": (COPIED, "custom_water_source"),
+	"custom_electricity_source": (COPIED, "custom_electricity_source"),
 	"custom_description": (COPIED, "notes"),
 	"custom_drive_folder_id": (DERIVED, "The creator's Drive step renames this folder into the Project's, so its files carry over."),
 	"custom_drive_folder_missing": (LEFT_OUT, "The Drive step's own flag."),
