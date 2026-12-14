@@ -1679,6 +1679,13 @@ doc_events = {
 			# on purpose). Fills blanks only — never overwrites.
 			"erpnext_enhancements.crm_enhancements.attribution.propagate_to_opportunity",
 			"erpnext_enhancements.crm_enhancements.attribution.enforce_source",
+			# v1.916.0: Water Source and Electricity Source on an event deal (Events value stream).
+			# The form and the guided page require them by mandatory_depends_on, which Frappe 16
+			# never checks on the server; this refuses only a person's save that OPENS the gap (a new
+			# event deal, Events newly chosen, a value cleared), so status writes, Declare Lost and
+			# the Project-creation job's save of an old deal that lacks them still go through. Lost
+			# deals and deals with a Project are exempt. Rule: crm_enhancements/event_site.py.
+			"erpnext_enhancements.crm_enhancements.event_site.require_on_save",
 			# Form kit P2-A: the Requested Start/End Dates and the event schedule (delivery, setup,
 			# event, take down) out of order warn once, never block. See utils/date_pairs.py.
 			"erpnext_enhancements.utils.date_pairs.warn_out_of_order",

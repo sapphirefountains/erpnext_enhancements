@@ -166,6 +166,11 @@ CONFIG = {
 			# require_lead_source_on_opportunity (crm_enhancements.attribution.enforce_source),
 			# so it is asked for here rather than failing the insert.
 			"custom_lead_source",
+			# v1.916.0: required on a NEW event deal (crm_enhancements/event_site.require_on_save), so
+			# asked here too. Their own depends_on shows them only once Events is among the value
+			# streams, and their mandatory_depends_on makes the page ask, as the Desk form does.
+			"custom_water_source",
+			"custom_electricity_source",
 		],
 		# Required fields with no static default that the new record still fills itself.
 		"filled_on_create": {
@@ -205,7 +210,16 @@ CONFIG = {
 	# Attribution Settings require it (crm_enhancements.attribution.enforce_source would refuse
 	# every quick add otherwise). The Desk never reads that Settings Single; get_flow asks.
 	"quick": {
-		"fields": ["party_name", "custom_opportunity_name", STREAMS_FIELD, "custom_opportunity_summary"],
+		# The last two show only for an event deal (their depends_on), which the server refuses
+		# to create without them (v1.916.0, crm_enhancements/event_site.py).
+		"fields": [
+			"party_name",
+			"custom_opportunity_name",
+			STREAMS_FIELD,
+			"custom_opportunity_summary",
+			"custom_water_source",
+			"custom_electricity_source",
+		],
 		"when": {
 			"custom_lead_source": "erpnext_enhancements.crm_enhancements.attribution.lead_source_required",
 		},
@@ -370,7 +384,9 @@ CONFIG = {
 			"intro": (
 				"Delivery, setup, the event itself and take-down, in that order, each with its own " "notes."
 			),
-			"sections": ["custom_rent"],
+			# custom_event_site_section holds Water Source and Electricity Source, which step 1 asks
+			# for (they are create fields), so on this step the section is empty and drops out.
+			"sections": ["custom_rent", "custom_event_site_section"],
 			"applies": _stream("Events"),
 		},
 		{

@@ -631,7 +631,8 @@ def _service_blocks(doc):
 
 
 def _events_blocks(doc):
-	"""Events: the four times that run the job, then the rental terms and kit.
+	"""Events: the four times that run the job, where the crew fills up and plugs in, then the
+	rental terms and kit.
 
 	Delivery / Setup / Event / Take Down each carry their own notes field, and
 	that is where the crew-facing detail lives ("gate code 4412", "load in through
@@ -669,6 +670,18 @@ def _events_blocks(doc):
 					"datetime",
 					note=doc.get("custom_take_down_date_time_notes"),
 				),
+			],
+		)
+	)
+	# v1.916.0: where the crew fills the fountain and plugs in, required on the event deal and
+	# copied to the Project (crm_enhancements/event_site.py). The Project's own fields, so the
+	# block stays fillable: a blank line is where somebody writes the outlet on the sheet.
+	blocks.append(
+		_fields_block(
+			"Water & Power",
+			[
+				_row("Water Source", doc.get("custom_water_source")),
+				_row("Electricity Source", doc.get("custom_electricity_source")),
 			],
 		)
 	)

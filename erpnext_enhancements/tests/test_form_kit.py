@@ -1003,6 +1003,10 @@ class TestSteps(unittest.TestCase):
                 "custom_value_stream",
                 "opportunity_owner",
                 "custom_lead_source",
+                # v1.916.0: required on a new event deal (crm_enhancements/event_site.py); shown
+                # only once Events is chosen, by their own depends_on.
+                "custom_water_source",
+                "custom_electricity_source",
             },
         )
         self.assertEqual(basics["create"], 1)

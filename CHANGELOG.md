@@ -7,6 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.916.0] - 2026-12-14
+
+### Added
+
+- **Water Source and Electricity Source on event Opportunities, copied to the Project.** The
+  operations manager asked on 2026-12-14 for event deals to say, from the day they are sold, where
+  the event crew fills the fountain and where it plugs in. An event deal is one whose Value Stream
+  includes **Events**, the same test that already shows the form's Events Scope and Events Schedule.
+  - **On the Opportunity**, a new section, **Water & Power at the Event**, sits right after the
+    Events Schedule on the Schedule tab and shows only on an event deal. Both fields are Small Text,
+    so a salesperson can write a sentence ("20A outlet on the loading dock; bring 100 ft of cord"),
+    with help text that says what the crew needs and to write who to ask when the venue has not said.
+  - **On the Project**, the same two fields in the same place, shown for an Events job (by Project
+    Type or Value Stream) or whenever one holds a value. They are copied once, when the Project is
+    made from the deal (`crm_enhancements/project_copy.DIRECT`), and the project manager corrects
+    them on the Project after that, like the event dates.
+  - **On the printed Project Brief**, a **Water & Power** block in the Events section, right after
+    the Event Schedule. It prints blank lines on a job nobody has filled in, so the outlet can be
+    written on the sheet.
+  - **In the guided page**, step 1 asks for both once Events is chosen, and so does the board's
+    quick add, because the server refuses a new event deal without them.
+
+### How they are required (`crm_enhancements/event_site.py`)
+
+- **Required while the deal is an event deal, is not Lost and has no Project yet.** A Lost deal never
+  reaches a crew, and once the Project exists the crew reads the Project's own copy.
+- **Not a plain `reqd`, on purpose.** A `reqd` is checked on every save, and several saves of an event
+  deal are not a person filling in the form: ERPNext's Declare Lost saves the whole document, the
+  Project-creation job saves the deal to link it back, and the Closed Won popup's "No" saves it too.
+  Every existing event deal lacks both fields, so each of those would have failed.
+- **In the browser** the fields carry `mandatory_depends_on`, so the Desk form and the guided page
+  refuse to save an event deal without them, new or old. Frappe 16.63 checks `mandatory_depends_on`
+  only in the browser (`Document._get_missing_mandatory_fields` reads `reqd` alone; checked at the
+  v16.63.2 tag, prod's version).
+- **On the server** a new `Opportunity.validate` hook refuses only a save that *opens* the gap: a
+  new event deal without them, a deal that becomes an event deal in that save, or a value cleared
+  in that save. An old deal that already lacks them can still change stage on the board, be
+  declared Lost, and be linked to its Project. Server code acting on its own authority
+  (`ignore_permissions`, such as the fountain-move conversion), a save with `ignore_mandatory`, and
+  imports, migrate and patches are exempt. ERPNext's Quotation and Sales Order status writes use
+  `db_set` and never reach `validate`.
+- **On production (2026-12-14, read-only):** 868 Opportunities, 62 of them event deals (36 Lost,
+  21 Closed Won of which 20 have a Project, 3 Needs Analysis, 2 Negotiation/Review). So **6 existing
+  deals** ask for both on their next edit in the form: the 5 open ones and the 1 Closed Won deal
+  still without a Project. The other 56 are never asked.
+- `tests/test_event_site_fields.py` (new CI step) holds the rule to its cases, runs the fixtures' own
+  `eval:` strings under node against the same cases as the Python rule, and checks the placement.
+
+### Deploy notes
+
+- **No patch and no backfill.** The fields are new, so no Opportunity holds a value to copy to an
+  existing Project; the 3 open Events jobs get two blank fields for the project manager to fill.
+- **Placed by `field_order`, not `insert_after` alone.** On Opportunity the Events Schedule is the
+  last section before the Budget tab, and Frappe 16's `Meta.sort_fields` walks a new Section Break
+  past a Tab Break, which would have put the section at the top of the Budget tab. The Opportunity
+  and Project `field_order` Property Setters list the four new fields after
+  `custom_take_down_date_time_notes`.
+
 ## [1.915.0] - 2026-12-14
 
 ### Added

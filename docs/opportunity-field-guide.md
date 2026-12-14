@@ -29,6 +29,7 @@ while the caller is still on the phone — no paper, no memory.
 | **{Build/Design/Service/Rent} Customer Requests** | Account Executive | The customer's ask, **in their own words**, as the request comes in. One row per ask, or everything in one row — both fine. **Don't break it down**; that's not Sales' job. |
 | **{Build/Design/Service/Rent} Deliverables** | PM / Design | The internal breakdown of what we'll actually deliver, translated from the Customer Requests (Step 6). Never filled in by Sales. |
 | **Scope / Schedule / Budget Rank** | Account Executive | Required (1/2/3 each) before the status can become Closed Won — enforced by the system. |
+| **Water Source / Electricity Source** | Account Executive | Event deals only (Value Stream **Events**): where the crew fills the fountain and where it plugs in, e.g. *"Hose bib behind the north stage"*, *"20A outlet on the loading dock; bring 100 ft of cord"*. If the venue has not said yet, write who to ask. Required until the deal is Lost or has a Project, and copied to the Project (v1.916.0). |
 | **Comments** | Anyone | Things that *happen*: "just got off a call, they asked about X", a pasted email, "gate code is 4471". If it changes what we're delivering, it must ALSO be reflected in Requests/Deliverables — a comment is a record, not a spec. |
 
 The rule of thumb from the meeting: **requests are the customer's words, deliverables
