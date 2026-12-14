@@ -1726,10 +1726,12 @@ class TestRoom(unittest.TestCase):
 			calls.append(doctype)
 			return {"Claude Chat Link": links, "User": enabled}[doctype]
 
+		# What chat.bot reads (no accessSettings, ever), then what chat.app.spaces reads, which decides.
 		space = {"name": "spaces/AAA", "accessSettings": {"accessState": "PRIVATE"}}
-		saved = m.chat_api.list_members, m.chat_api.get_space, frappe_stub.get_all
+		saved = m.chat_api.list_members, m.chat_api.get_space, m.chat_api.get_space_access, frappe_stub.get_all
 		m.chat_api.list_members = lambda space: people
-		m.chat_api.get_space = lambda name: space
+		m.chat_api.get_space = lambda name: {"name": "spaces/AAA", "spaceType": "SPACE"}
+		m.chat_api.get_space_access = lambda name: space
 		frappe_stub.get_all = get_all
 		try:
 			self.assertEqual(
@@ -1743,7 +1745,7 @@ class TestRoom(unittest.TestCase):
 			del links[1]
 			self.assertIn("1 people", m.room.space_members(self._space_doc())[1])
 		finally:
-			m.chat_api.list_members, m.chat_api.get_space, frappe_stub.get_all = saved
+			m.chat_api.list_members, m.chat_api.get_space, m.chat_api.get_space_access, frappe_stub.get_all = saved
 		# A group chat has no access settings, and only its members read it.
 		self.assertIsNone(m.room.space_problem({"name": "spaces/AAA", "spaceType": "GROUP_CHAT"}))
 		# A space must say PRIVATE: one that says nothing is answered privately.
@@ -1751,6 +1753,97 @@ class TestRoom(unittest.TestCase):
 			with self.subTest(space=space):
 				self.assertIn("did not say", m.room.space_problem(space))
 		self.assertIn("could not be read", m.room.space_problem({}))
+
+	def _two_reads(self, bot_read, access_read):
+		"""The space read twice, as the rule reads it: ``bot_read`` from chat.bot, then ``access_read`` from
+		chat.app.spaces (an exception is raised), with everyone in it linked. Returns the reads made."""
+		reads = []
+
+		def get_space(name):
+			reads.append(("chat.bot", name))
+			return bot_read
+
+		def get_space_access(name):
+			reads.append(("chat.app.spaces", name))
+			if isinstance(access_read, BaseException):
+				raise access_read
+			return access_read
+
+		def get_all(doctype, **kw):
+			return {
+				"Claude Chat Link": [_Dict(chat_user="users/7", user="sam@example.com")],
+				"User": [_Dict(name="sam@example.com")],
+			}[doctype]
+
+		saved = m.chat_api.get_space, m.chat_api.get_space_access, m.chat_api.list_members, frappe_stub.get_all
+
+		def restore():
+			m.chat_api.get_space, m.chat_api.get_space_access, m.chat_api.list_members, frappe_stub.get_all = saved
+
+		self.addCleanup(restore)
+		m.chat_api.get_space, m.chat_api.get_space_access = get_space, get_space_access
+		m.chat_api.list_members = lambda space: [
+			{"member": {"name": "users/42", "type": "HUMAN"}},
+			{"member": {"name": "users/7", "type": "HUMAN"}},
+		]
+		frappe_stub.get_all = get_all
+		return reads
+
+	def test_a_named_space_google_calls_private_under_chat_app_spaces_is_answered_in_the_thread(self):
+		# spaces.get: accessSettings "is only populated when using the chat.app.spaces scope", so the chat.bot
+		# read (the app's own) never says, and production answered every named space privately until v1.919.0.
+		bot = {"name": "spaces/AAA", "spaceType": "SPACE"}
+		access = {"name": "spaces/AAA", "spaceType": "SPACE", "accessSettings": {"accessState": "PRIVATE"}}
+		reads = self._two_reads(bot, access)
+		self.assertEqual(m.room.space_members(self._space_doc()), (["sam@example.com"], None))
+		self.assertEqual(reads, [("chat.bot", "spaces/AAA"), ("chat.app.spaces", "spaces/AAA")])
+		# End to end: an answer that drew on no record goes in the thread.
+		self.assertEqual(m.room.check(self._space_doc(), set(), []), (m.constants.IN_THREAD, ""))
+
+	def test_a_named_space_that_is_discoverable_or_says_nothing_under_chat_app_spaces_is_private(self):
+		# The chat.bot read says PRIVATE here, which Google never sends; it must not decide anything.
+		bot = {"name": "spaces/AAA", "spaceType": "SPACE", "accessSettings": {"accessState": "PRIVATE"}}
+		for access, words in (
+			({"name": "spaces/AAA", "spaceType": "SPACE", "accessSettings": {"accessState": "DISCOVERABLE"}}, "outside the space"),
+			({"name": "spaces/AAA", "spaceType": "SPACE"}, "did not say"),
+			({"name": "spaces/AAA", "accessSettings": {"accessState": "ACCESS_STATE_UNSPECIFIED"}}, "did not say"),
+			({}, "could not be read"),
+		):
+			with self.subTest(access=access):
+				self._two_reads(bot, access)
+				people, problem = m.room.space_members(self._space_doc())
+				self.assertEqual(people, [])
+				self.assertIn(words, problem)
+				self.assertEqual(m.room.check(self._space_doc(), set(), []), (m.constants.PRIVATELY, problem))
+
+	def test_when_the_chat_app_spaces_read_fails_the_answer_is_private_and_says_why(self):
+		bot = {"name": "spaces/AAA", "spaceType": "SPACE"}
+		error = m.chat_api.ChatAPIError
+		refused = "PERMISSION_DENIED The administrator must grant the app the required OAuth authorization scope for this action."
+		for raised, words in (
+			(error(403, refused), "admin has not approved the chat.app.spaces scope"),
+			(error(403, "PERMISSION_DENIED something else"), "has a Google Workspace admin approved the scope"),
+			(error(m.constants.SPACES_TOKEN_REFUSED, "x"), "issued no chat.app.spaces token"),
+			(error(m.constants.NO_SERVICE_KEY, "x"), "no service account key is stored"),
+			(error("settings", "the pasted key is not a service account key"), "could not be used"),
+			(error(500, "INTERNAL"), "failed (500)"),
+			(ConnectionError("down"), "failed (ConnectionError)"),
+		):
+			with self.subTest(raised=raised):
+				self._two_reads(bot, raised)
+				people, problem = m.room.space_members(self._space_doc())
+				self.assertEqual(people, [])
+				self.assertIn(words, problem)
+				self.assertIn("did not say whether the space is private", problem)
+				self.assertLessEqual(len(problem), 500)  # what the request's room_reason keeps
+				self.assertEqual(m.room.check(self._space_doc(), set(), []), (m.constants.PRIVATELY, problem))
+
+	def test_a_group_chat_or_direct_message_needs_no_chat_app_spaces_read(self):
+		for kind in ("GROUP_CHAT", "DIRECT_MESSAGE"):
+			with self.subTest(kind=kind):
+				reads = self._two_reads({"name": "spaces/AAA", "spaceType": kind}, AssertionError("never read"))
+				self.assertEqual(m.room.space_members(self._space_doc()), (["sam@example.com"], None))
+				self.assertEqual(reads, [("chat.bot", "spaces/AAA")])
 
 	def test_each_person_is_checked_signed_in_as_themselves(self):
 		"""A permission hook that reads the session instead of the user it is handed, as the KPI Snapshot
@@ -2697,6 +2790,195 @@ class TestChatApiPrivately(unittest.TestCase):
 	def test_answers_mention_nobody(self):
 		self.assertEqual(m.formatting.to_chat_text("Hi <users/all> and <users/123|Sam>"), "Hi @someone and @someone")
 		self.assertEqual(m.formatting.checklist([], public=True), "_Working on it…_")
+
+
+class TestSpacePrivacyScope(unittest.TestCase):
+	"""The chat.app.spaces token (v1.919.0): Google gives a named space's accessSettings only to that
+	scope, app authentication with a Workspace admin's approval. It comes from the stored key alone, is
+	cached apart from the chat.bot token, is used for the space read only, and Test connection says
+	whether Google accepts it, posting nothing."""
+
+	# A fake key: _token_from_key is replaced in setUp, so no test needs anything shaped like a real one.
+	KEY_INFO = {
+		"type": "service_account",
+		"project_id": "example-project",
+		"private_key": "FAKE-DO-NOT-USE",
+		"client_email": "chat-poster@example-project.iam.gserviceaccount.com",
+	}
+	KEY = json.dumps(KEY_INFO)
+	BOT, SPACES = "token-for-chat.bot", "token-for-chat.app.spaces"
+
+	def setUp(self):
+		requests = sys.modules["requests"]
+		saved = (m.chat_api._token_from_key, m.chat_api._token_keyless, getattr(requests, "request", None))
+		self.scopes = []
+
+		def token_from_key(info, scope=m.constants.CHAT_BOT_SCOPE):
+			self.scopes.append(scope)
+			return "token-for-" + scope.rsplit("/", 1)[-1], 3600
+
+		def keyless():
+			raise m.chat_api.ChatAPIError("keyless", "the metadata server refused the chat.bot scope (403)")
+
+		m.chat_api._token_from_key, m.chat_api._token_keyless = token_from_key, keyless
+		frappe_stub.passwords["service_account_key"] = self.KEY
+		self.calls, self.every_call = [], []
+		self.answer = lambda method, path, token: (200, {})
+
+		def request(method, url, params=None, json=None, headers=None, timeout=None):
+			token = headers["Authorization"].split(" ", 1)[1]
+			path = url[len(m.constants.CHAT_API) :]
+			self.calls.append((method, path, token))
+			self.every_call.append(method)
+			status, body = self.answer(method, path, token)
+			return types.SimpleNamespace(status_code=status, json=lambda: body, text="")
+
+		requests.request = request
+
+		def restore():
+			m.chat_api._token_from_key, m.chat_api._token_keyless, requests.request = saved
+			frappe_stub.passwords.pop("service_account_key", None)
+			for key in (m.chat_api.TOKEN_CACHE_KEY, m.chat_api.SPACES_TOKEN_CACHE_KEY):
+				frappe_stub.cache.delete_value(key)
+			baseline_tables()
+
+		self.addCleanup(restore)
+
+	def test_the_space_read_uses_chat_app_spaces_and_a_cache_of_its_own(self):
+		space = {"name": "spaces/AAA", "spaceType": "SPACE", "accessSettings": {"accessState": "PRIVATE"}}
+		self.answer = lambda method, path, token: (200, space if token == self.SPACES else {"name": path})
+		self.assertEqual(m.chat_api.get_space_access("spaces/AAA"), space)
+		self.assertEqual(self.calls, [("GET", "spaces/AAA", self.SPACES)])
+		self.assertEqual(self.scopes, [m.constants.CHAT_APP_SPACES_SCOPE])
+		self.assertEqual(frappe_stub.cache.get_value(m.chat_api.SPACES_TOKEN_CACHE_KEY), self.SPACES)
+		self.assertIsNone(frappe_stub.cache.get_value(m.chat_api.TOKEN_CACHE_KEY))
+		# Everything else stays on chat.bot, from its own cache; the space token is not asked for again.
+		m.chat_api.get_space("spaces/AAA")
+		m.chat_api.get_space_access("spaces/AAA")
+		self.assertEqual([c[2] for c in self.calls], [self.SPACES, self.BOT, self.SPACES])
+		self.assertEqual(self.scopes, [m.constants.CHAT_APP_SPACES_SCOPE, m.constants.CHAT_BOT_SCOPE])
+		self.assertNotEqual(m.chat_api.SPACES_TOKEN_CACHE_KEY, m.chat_api.TOKEN_CACHE_KEY)
+
+	def test_a_401_drops_only_the_token_that_was_refused(self):
+		frappe_stub.cache.set_value(m.chat_api.TOKEN_CACHE_KEY, json.dumps({"token": "bot-old", "source": "key"}))
+		frappe_stub.cache.set_value(m.chat_api.SPACES_TOKEN_CACHE_KEY, "spaces-old")
+		self.answer = lambda method, path, token: (401, {}) if token == "spaces-old" else (200, {"name": path})
+		m.chat_api.get_space_access("spaces/AAA")
+		self.assertEqual([c[2] for c in self.calls], ["spaces-old", self.SPACES])
+		self.assertIn("bot-old", frappe_stub.cache.get_value(m.chat_api.TOKEN_CACHE_KEY))
+
+	def test_no_key_means_no_space_read_and_no_keyless_try(self):
+		frappe_stub.passwords.pop("service_account_key")
+		with self.assertRaises(m.chat_api.ChatAPIError) as caught:
+			m.chat_api.get_space_access("spaces/AAA")
+		self.assertEqual(caught.exception.status, m.constants.NO_SERVICE_KEY)
+		self.assertEqual((self.calls, self.scopes), ([], []))
+
+	def test_a_token_google_will_not_issue_is_refused_with_its_own_status(self):
+		def refuse(info, scope=None):
+			raise RuntimeError("unauthorized_client")
+
+		m.chat_api._token_from_key = refuse
+		with self.assertRaises(m.chat_api.ChatAPIError) as caught:
+			m.chat_api.get_space_access("spaces/AAA")
+		self.assertEqual(caught.exception.status, m.constants.SPACES_TOKEN_REFUSED)
+		self.assertEqual(self.calls, [])
+		self.assertIsNone(frappe_stub.cache.get_value(m.chat_api.SPACES_TOKEN_CACHE_KEY))
+
+	def test_storing_a_key_forgets_both_tokens(self):
+		frappe_stub.cache.set_value(m.chat_api.TOKEN_CACHE_KEY, json.dumps({"token": "bot-old", "source": "key"}))
+		frappe_stub.cache.set_value(m.chat_api.SPACES_TOKEN_CACHE_KEY, "spaces-old")
+		saved = frappe_stub.db.commit
+		stored = {}
+		frappe_stub.only_for = lambda roles, *a, **k: None
+		frappe_stub.get_single = lambda doctype: types.SimpleNamespace(
+			set=lambda field, value: stored.__setitem__(field, value), save=lambda **kw: None
+		)
+		# set_service_account_key refuses a key with no PEM header, so this fake gets one at run time, from
+		# fragments, as scripts/check_no_committed_secrets.py asks of PEM-shaped test data.
+		pem = "-----BEGIN " + "PRIVATE KEY-----\nFAKE-DO-NOT-USE\n-----END " + "PRIVATE KEY-----\n"
+		key = json.dumps(dict(self.KEY_INFO, private_key=pem))
+		try:
+			result = m.settings.set_service_account_key(key)
+		finally:
+			del frappe_stub.only_for, frappe_stub.get_single
+			frappe_stub.db.commit = saved
+		self.assertEqual(result, {"client_email": "chat-poster@example-project.iam.gserviceaccount.com"})
+		self.assertEqual(stored, {"service_account_key": key})
+		self.assertIsNone(frappe_stub.cache.get_value(m.chat_api.TOKEN_CACHE_KEY))
+		self.assertIsNone(frappe_stub.cache.get_value(m.chat_api.SPACES_TOKEN_CACHE_KEY))
+
+	def _test_connection(self):
+		saved = m.auth.gateway_problem
+		m.auth.gateway_problem = lambda: None
+		frappe_stub.only_for = lambda roles, *a, **k: None
+		try:
+			return {row["check"]: row for row in m.settings.test_connection()}
+		finally:
+			m.auth.gateway_problem = saved
+			del frappe_stub.only_for
+
+	def test_test_connection_says_whether_the_space_privacy_check_can_run_and_posts_nothing(self):
+		private = {"name": "spaces/AAA", "spaceType": "SPACE", "accessSettings": {"accessState": "PRIVATE"}}
+		refused = {
+			"error": {
+				"status": "PERMISSION_DENIED",
+				"message": "The administrator must grant the app the required OAuth authorization scope for this action.",
+			}
+		}
+
+		def google(approved):
+			def answer(method, path, token):
+				if path == "spaces":
+					return 200, {"spaces": []}
+				if token == self.SPACES:
+					return (200, private) if approved else (403, refused)
+				return 200, {"name": path, "spaceType": "SPACE"}
+
+			return answer
+
+		self.answer = google(approved=True)
+		line = self._test_connection()["Space privacy check"]
+		self.assertTrue(line["ok"])
+		self.assertIn("spaces/AAA is private", line["detail"])
+		self.assertIn(("GET", "spaces/AAA", self.SPACES), self.calls)
+
+		self.calls.clear()
+		self.answer = google(approved=False)
+		lines = self._test_connection()
+		line = lines["Space privacy check"]
+		self.assertFalse(line["ok"])
+		self.assertIn("has not approved the chat.app.spaces scope", line["detail"])
+		self.assertIn("setup step 11", line["detail"])
+		self.assertTrue(lines["Posting to Google Chat"]["ok"])  # chat.bot is not affected
+
+		# With no space ticked, the first named space the app is in (never a direct message).
+		self.calls.clear()
+		frappe_stub.settings["spaces"] = []
+		listed = [{"name": "spaces/DM", "spaceType": "DIRECT_MESSAGE"}, {"name": "spaces/BBB", "spaceType": "SPACE"}]
+		self.answer = lambda method, path, token: (
+			(200, {"spaces": listed}) if path == "spaces" else (200, dict(private, name=path))
+		)
+		self.assertIn("spaces/BBB is private", self._test_connection()["Space privacy check"]["detail"])
+		self.assertIn(("GET", "spaces/BBB", self.SPACES), self.calls)
+		self.assertNotIn("spaces/DM", [c[1] for c in self.calls])
+
+		# Without a key it cannot run at all, and says so.
+		self.calls.clear()
+		frappe_stub.passwords.pop("service_account_key")
+		line = self._test_connection()["Space privacy check"]
+		self.assertFalse(line["ok"])
+		self.assertIn("No service account key is stored", line["detail"])
+
+		# Every call Test connection made, in every case above, was a read.
+		self.assertEqual(set(self.every_call), {"GET"})
+		self.assertIn("11. **Approve the space privacy check", _read("claude_chat/README.md"))
+
+	def test_test_connection_posts_nothing_in_any_case(self):
+		self.answer = lambda method, path, token: (200, {"spaces": [], "name": path})
+		self._test_connection()
+		self.assertTrue(self.calls)
+		self.assertEqual({c[0] for c in self.calls}, {"GET"})
 
 
 def _read(path):

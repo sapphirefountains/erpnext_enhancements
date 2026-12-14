@@ -208,6 +208,8 @@ def test_connection():
 		else _("None ticked, so Claude answers in direct messages only and posts nothing in any space."),
 	)
 
+	add("Space privacy check", *space_privacy_check(settings))
+
 	add(
 		"Event check",
 		bool(settings.google_project_number)
@@ -217,6 +219,57 @@ def test_connection():
 		else _("Set the Google Cloud project number."),
 	)
 	return results
+
+
+def space_privacy_check(settings):
+	"""Whether the room rule can tell that a named space is private: ``(ok, detail)`` for **Test
+	connection**. Reads one space with the ``chat.app.spaces`` token, the first ticked space or else the
+	first named space the app is in; posts nothing. Google refuses that scope until a Google Workspace admin
+	approves it (README, setup step 11), and only when a call uses it, so the read is the test."""
+	from erpnext_enhancements.claude_chat import chat_api, room
+
+	fallback = _(
+		" Until it works, every answer in a named space goes to the asker privately. Group chats and direct "
+		"messages are not affected. See setup step 11 of claude_chat/README.md."
+	)
+	try:
+		chat_api.spaces_token(force=True)
+		space = next(iter(sorted(settings.spaces)), None)
+		if not space:
+			listed = chat_api.list_spaces(page_size=100).get("spaces") or []
+			space = next((s.get("name") for s in listed if s.get("spaceType") == "SPACE"), None)
+		if not space:
+			return False, _(
+				"Not known yet: a chat.app.spaces token was issued, but the app is in no named space to try it "
+				"on, and Google refuses a scope the admin has not approved only when it is used. Add the app to "
+				"a space and press Test connection again."
+			)
+		read = chat_api.get_space_access(space)
+	except Exception as e:
+		reason = room.privacy_read_problem(e)
+		return False, reason[:1].upper() + reason[1:] + "." + fallback
+	if not isinstance(read, dict):
+		read = {}
+	state = (read.get("accessSettings") or {}).get("accessState") or ""
+	if read.get("spaceType") in ("GROUP_CHAT", "DIRECT_MESSAGE"):
+		return True, _(
+			"Works: Google accepted the chat.app.spaces scope for {0}, a group chat, which has no access "
+			"settings."
+		).format(space)
+	if state == "PRIVATE":
+		return True, _(
+			"Works: Google says {0} is private, so answers there can go in the thread when everyone in it may "
+			"read them."
+		).format(space)
+	if state == "DISCOVERABLE":
+		return True, _(
+			"Works: Google says people outside {0} can find it, so answers there always go to the asker "
+			"privately."
+		).format(space)
+	return False, _(
+		"Google accepted the chat.app.spaces scope but did not say whether {0} is private, so answers "
+		"there still go to the asker privately."
+	).format(space)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -286,5 +339,7 @@ def set_service_account_key(key_json=None):
 	doc.set("service_account_key", raw)
 	doc.save(ignore_permissions=True)
 	frappe.db.commit()
-	frappe.cache.delete_value("claude_chat_app_token")
+	from erpnext_enhancements.claude_chat import chat_api
+
+	chat_api.forget_tokens()  # the chat.bot token and the chat.app.spaces one, both from the old key
 	return {"client_email": info.get("client_email")}
