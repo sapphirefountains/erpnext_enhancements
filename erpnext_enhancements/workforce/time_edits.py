@@ -33,10 +33,18 @@ was never edited this way, which includes every row that existed before the fiel
 and blank counts toward payroll as it always has. ``Sent Back`` restores nothing: the
 interval stays out until it is edited again (``Waiting`` once more) or approved.
 
-Only the edit endpoints and ``guard_direct_save`` call ``record_edit``. The guard runs in
-``JobInterval.validate`` and holds a save made on the Desk form, or through the REST
-resource, to the same rule. A clock-out, the sweeper's auto-close and an approved Time
-Correction Request are not hand edits and leave the state alone.
+Only the edit endpoints, ``guard_direct_save`` and a late clock-out from the Kremio app
+call ``record_edit``. The guard runs in ``JobInterval.validate`` and holds a save made on
+the Desk form, or through the REST resource, to the same rule. A clock-out, the sweeper's
+auto-close and an approved Time Correction Request are not hand edits and leave the state
+alone.
+
+One edit is undone when it is sent back (v1.913.0). A clock-out from the Kremio app that
+reached the site after the auto-close had ended the interval replaces the auto-close's
+guessed end, waiting (``workforce/time_clock._replace_auto_close_end``). The interval
+counted toward payroll with the guessed end before, so sending that edit back puts the
+guessed end back and the interval counts again, as it did (:func:`is_auto_close_replacement`,
+:func:`_keep_auto_close_end`). Approving it is an ordinary approval: the app's time stays.
 """
 
 import frappe
@@ -310,11 +318,17 @@ def approve_time_edit(interval, note=None):
 @frappe.whitelist(methods=["POST"])
 def send_back_time_edit(interval, note=None):
 	"""Send a waiting edit back. Restores nothing: the interval stays out of payroll
-	and off the Timesheet, and the employee is told."""
+	and off the Timesheet, and the employee is told.
+
+	The one exception is a late clock-out from the Kremio app that replaced the
+	auto-close's end (:func:`is_auto_close_replacement`): sending it back puts that end
+	back, and the interval counts again (:func:`_keep_auto_close_end`)."""
 	doc = frappe.get_doc("Job Interval", interval)
 	_require_decider(doc)
 	if state(doc) != WAITING:
 		frappe.throw(_("{0} is not waiting for approval.").format(doc.name))
+	if is_auto_close_replacement(doc):
+		return _keep_auto_close_end(doc, note)
 
 	doc.edit_approval = SENT_BACK
 	_stamp_review(doc, note)
@@ -322,6 +336,65 @@ def send_back_time_edit(interval, note=None):
 	# Takes off any line the interval still has, and writes none while it is held.
 	_resync(doc)
 	notify_sent_back(doc)
+	return {"status": doc.edit_approval, "interval": doc.name}
+
+
+#: Cleared when the auto-close's end is put back: only a clock-out writes them, and the
+#: auto-close never does, so the interval had none before the app's clock-out arrived.
+_END_ANCHOR_FIELDS = ("end_latitude", "end_longitude", "end_accuracy", "end_distance_m", "offsite_end")
+
+
+def is_auto_close_replacement(doc):
+	"""Is ``doc``'s waiting edit exactly a late clock-out from the Kremio app replacing the
+	auto-close's end, with nothing changed since?
+
+	Waiting, with a ``late_clock_out`` that is the current end, an ``auto_close_end`` that is
+	the end before the edit, and the start unchanged by it. A further edit while it waited
+	moves one of those, and the edit is then sent back like any other."""
+	auto_close_end = doc.get("auto_close_end")
+	late = doc.get("late_clock_out")
+	before_start = doc.get("edit_previous_start")
+	before_end = doc.get("edit_previous_end")
+	if state(doc) != WAITING or not (auto_close_end and late and before_start and before_end):
+		return False
+	if not (doc.get("start_time") and doc.get("end_time")):
+		return False
+	return (
+		get_datetime(doc.end_time) == get_datetime(late)
+		and get_datetime(before_end) == get_datetime(auto_close_end)
+		and get_datetime(before_start) == get_datetime(doc.start_time)
+	)
+
+
+def _restamp_health(doc):
+	from erpnext_enhancements.api.time_kiosk import _stamp_tracking_health
+
+	_stamp_tracking_health(doc)
+
+
+def _keep_auto_close_end(doc, note):
+	"""Send back a late clock-out that replaced the auto-close's end: the end goes back to
+	``auto_close_end``, the phone's end anchor is cleared, and the interval counts again.
+
+	The state becomes ``Approved``, not ``Sent Back``: what counts now is the end the
+	interval counted with before the app's clock-out arrived, which nobody has to approve
+	again. The reviewer, the time and the note are kept as for any decision, and the note
+	says the app's clock-out was not approved. ``late_clock_out`` stays as the record, so
+	the same clock-out delivered again changes nothing. Should a later interval now overlap
+	the restored end, ``JobInterval.validate`` refuses the save, as it refuses any edit.
+	"""
+	doc.end_time = doc.auto_close_end
+	for field in _END_ANCHOR_FIELDS:
+		setattr(doc, field, None)
+	doc.edit_approval = APPROVED
+	kept = _("The app's clock-out was not approved: the auto-close's end stays.")
+	_stamp_review(doc, f"{kept}\n{(note or '').strip()}".strip())
+	if (doc.get("sync_status") or "") == HELD_SYNC_STATUS:
+		doc.sync_status = "Pending"
+	_restamp_health(doc)
+	doc.save(ignore_permissions=True)
+	_resync(doc)
+	notify_auto_close_end_kept(doc)
 	return {"status": doc.edit_approval, "interval": doc.name}
 
 
@@ -377,6 +450,46 @@ def notify_sent_back(doc):
 			recipients=[row.email],
 			subject=_("Time entry {0}: sent back").format(doc.name),
 			message=email_style.wrap(body, title=_("Time entry sent back"), eyebrow=_("Time Kiosk")),
+			reference_doctype="Job Interval",
+			reference_name=doc.name,
+		)
+		return True
+	except Exception:
+		frappe.log_error(title=f"Time edit email failed: {getattr(doc, 'name', '')}")
+		return False
+
+
+def notify_auto_close_end_kept(doc):
+	"""Tell the employee their app's clock-out was sent back and the auto-close's end
+	stays. Never raises."""
+	from erpnext_enhancements import email_style
+
+	try:
+		user = frappe.db.get_value("Employee", doc.employee, "user_id")
+		if not user:
+			return False
+		row = frappe.db.get_value("User", user, ["email", "enabled"], as_dict=True)
+		if not row or not row.enabled or not row.email:
+			return False
+		body = email_style.callout(
+			_(
+				"The clock-out your app sent for {0} was not approved. The end the auto-close chose stays,"
+				" and the entry counts toward payroll with it."
+			).format(doc.name),
+			"warning",
+		) + email_style.kv([
+			(_("Entry"), doc.name),
+			(_("Start"), _fmt(doc.start_time)),
+			(_("End"), _fmt(doc.end_time)),
+			(_("Your app's clock-out"), _fmt(doc.get("late_clock_out"))),
+		])
+		if doc.edit_review_note:
+			body += email_style.p(_("Note from the reviewer:")) + email_style.prose(doc.edit_review_note)
+		body += email_style.note(_("If the end is wrong, file a correction request from My Day in the Time Kiosk."))
+		frappe.sendmail(
+			recipients=[row.email],
+			subject=_("Time entry {0}: app clock-out not approved").format(doc.name),
+			message=email_style.wrap(body, title=_("App clock-out not approved"), eyebrow=_("Time Kiosk")),
 			reference_doctype="Job Interval",
 			reference_name=doc.name,
 		)

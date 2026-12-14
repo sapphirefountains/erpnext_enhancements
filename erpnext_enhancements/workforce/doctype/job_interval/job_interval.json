@@ -56,6 +56,8 @@
   "auto_close_section",
   "auto_closed",
   "auto_close_reason",
+  "auto_close_end",
+  "late_clock_out",
   "manual_start",
   "manual_start_reason",
   "opened_via",
@@ -440,6 +442,24 @@
    "read_only": 1
   },
   {
+   "depends_on": "auto_closed",
+   "description": "The end time the auto-close wrote (v1.913.0). While the End Time still equals it, nobody has changed the end since. No default on purpose: an interval auto-closed before v1.913.0 has none, so a late clock-out from the Kremio app never replaces its end.",
+   "fieldname": "auto_close_end",
+   "fieldtype": "Datetime",
+   "label": "Auto-close End",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "depends_on": "late_clock_out",
+   "description": "A clock-out from the Kremio app that reached the site after the auto-close had ended this interval (v1.913.0). It replaced the end, held for approval: approving keeps it, sending it back puts the Auto-close End back. Kept as the record either way.",
+   "fieldname": "late_clock_out",
+   "fieldtype": "Datetime",
+   "label": "Late Clock-out (Kremio)",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
    "default": "0",
    "fieldname": "manual_start",
    "fieldtype": "Check",
@@ -687,7 +707,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-11 12:00:00.000000",
+ "modified": "2026-12-14 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Workforce",
  "name": "Job Interval",

@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Sapphire's time clock provider for Kremio (v1.912.0): an adapter, nothing more.
+"""Sapphire's time clock provider for Kremio (v1.912.0; ``auto_close_end`` v1.913.0): an adapter, nothing more.
 
 Kremio Connect's time clock (its ``docs/TIMECLOCK.md``, protocol "1") asks a site app for one
 provider class, named in ``hooks.py``::
@@ -19,8 +19,13 @@ nothing else in the app imports this module. Only Kremio Connect's provider load
 ``kremio_time_clock`` hook, so a site without it installs, migrates and runs exactly as before.
 ``kremio_connect`` is not in ``required_apps`` and must not be.
 
-Features offered: ``pause``, ``switch``, ``summary`` and ``photos`` (the pilot's T1). The My Day,
-edits, corrections, photos tab, trail and visits features (T2, T3) are not offered yet.
+Features offered: ``pause``, ``switch``, ``summary`` and ``photos`` (the pilot's T1), and
+``auto_close_end`` (v1.913.0), which needs no method. With it, Kremio Connect checks a clock-out's
+order only against its own log for the person and leaves the rest to the provider, so a late
+clock-out can replace the auto-close's guessed end (``workforce/time_clock._late_clock_out``). Only a
+Kremio Connect that knows the feature does that (0.12.0, kremio-connect#44 at ``924e14e``); an older
+one ignores it and still refuses such a clock-out, as before. The My Day, edits, corrections,
+photos tab, trail and visits features (T2, T3) are not offered yet.
 """
 
 from erpnext_enhancements.workforce import time_clock
@@ -64,7 +69,7 @@ class SapphireTimeClock(TimeClockProvider):
 
 	title = "Sapphire Time Clock"
 	protocol = "1"
-	features = frozenset({"pause", "switch", "summary", "photos"})
+	features = frozenset({"pause", "switch", "summary", "photos", "auto_close_end"})
 
 	# --- Required ---------------------------------------------------------------------
 
