@@ -90,6 +90,21 @@ class JobInterval(Document):
 
 			costing.stamp_cost(self)
 
+	def before_save(self):
+		"""Keep the Kremio sign-out flag (v1.920.0) on a save of a stale copy.
+
+		``workforce/kremio_sign_out.py`` sets the flag with ``db.set_value`` and leaves ``modified``
+		alone, so it can never make a clock-out that loaded the interval a moment earlier fail as
+		"modified after you have opened it". The price is that such a copy, or a form left open, saves
+		without complaint. Nothing ever clears the flag, so a save that would is always one of those,
+		and the stored values win."""
+		if self.is_new() or self.get("kremio_signed_out"):
+			return
+		before = self.get_doc_before_save()
+		if before is not None and before.get("kremio_signed_out"):
+			for field in ("kremio_signed_out", "kremio_signed_out_at", "kremio_sign_out_note"):
+				self.set(field, before.get(field))
+
 	def on_update(self):
 		"""A direct save that changed whether the interval's hand edit is held
 		(``time_edits.guard_direct_save``): its Timesheet line follows, none while it is

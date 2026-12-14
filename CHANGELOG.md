@@ -7,6 +7,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.920.0] - 2026-12-14
+
+A person who signs out of the Kremio app while still clocked in on this site is now flagged for review
+at once, and they and their supervisor are emailed. Before, the open interval stayed open with nothing to
+say so until the hourly auto-close ended it 14 hours after the clock-in. Nothing is clocked out: the
+sign-out says nothing about when the person stopped working. MINOR: a new flag on Job Interval, a new
+email and a new Kremio provider feature. Schema only: no patch writes data on migrate.
+
+### Added
+
+- **A Kremio sign-in that ends while its owner is clocked in flags the open interval**
+  (`workforce/kremio_sign_out.py`). Kremio Connect 0.13.0 tells the time clock provider when a person's
+  Kremio sign-in ends. That is a sign-out in the app, or an admin revoking or deleting the sign-in in the
+  desk. The provider (`kremio_actions/time_clock.py`, feature `sign_in_ended`) then:
+  - **Flags each of the person's Open or Paused Job Intervals.** It sets `kremio_signed_out`,
+    `kremio_signed_out_at` and `kremio_sign_out_note`, and nothing else. It never writes `end_time` or
+    `status`, and it never calls `save()`, so none of the clock-out's rules run. The clock-out, the
+    auto-close and a manager still decide the end. The interval is re-read under a row lock first, so
+    one clocked out a moment earlier is left alone.
+  - **Leaves `modified` alone** (`db.set_value(..., update_modified=False)`). A clock-out that loaded
+    the interval a moment before can therefore never fail as "modified after you have opened it".
+    The cost: a copy loaded before the flag was set, such as a form left open, would save the flag back
+    to 0. `JobInterval.before_save` prevents that by putting the stored flag back. Nothing else ever
+    clears it.
+  - **Flags once per interval.** An interval that is already flagged is skipped, with no second email.
+    The first sign-out is the one worth looking at.
+  - **Still flags when another sign-in is live, and says so.** Kremio Connect's `signed_in_elsewhere`
+    reports another recent Kremio sign-in, such as a second phone. It is a hint, not proof:
+    - it misses a phone that has been idle for an hour;
+    - for a minute after a refresh, it counts the same phone's previous token.
+
+    A phone that is still signed in can clock the person out the normal way, so the flag is cheap
+    either way. The note and the email say which case it was.
+  - **Emails the person and their `reports_to`,** built like the auto-close's email and referencing
+    the interval. A failure to send is logged (`Kremio sign-out email: <interval>`) and the flag stays.
+- **The flag shows up where the auto-close's does:**
+  - the supervisor digest, in a "Signed out of Kremio while clocked in" section;
+  - My Day, as an amber "Signed out of Kremio" badge plus a line in the interval's detail;
+  - the Job Interval form, as a banner with the note.
+
+### Changed
+
+- **`sweeper.notify_recipients(employee)`** is the auto-close email's recipient rule, lifted out of
+  `_notify` unchanged so the sign-out email reuses it. The rule: the person and their supervisor,
+  enabled users with an email only, each once.
+
+### Notes
+
+- **Inert until Kremio Connect 0.13.0 is installed.** The adapter declares `sign_in_ended` only to a
+  Kremio Connect whose `FEATURE_METHODS` knows it. An older one would log "unknown feature" to the
+  Error Log once a day. Kremio Connect is not installed on prod yet.
+- **The callback runs inside the sign-out request, as whoever made it.** For the app's own sign-out
+  that is Guest. So the person comes from the token, not the session. Every write is a raw
+  `db.set_value`, `get_all` or `sendmail`, and nothing is committed: Kremio Connect owns the transaction
+  and undoes this module's writes in a savepoint if it raises.
+- **Before the migrate it does nothing.** The flag, the digest and My Day all check `has_column`
+  first, inside a `try`, because `has_column` raises on an unknown table.
+- **Schema.** `kremio_signed_out` is a Check with default `0`. The ALTER writes 0 into every existing
+  row, which is correct, since no interval was flagged before. The time and the note have no default.
+  No patch.
+- **Tests:**
+  - `tests/test_kremio_sign_out.py` (new, own CI step, 22 tests);
+  - `test_kremio_time_clock.py`: the feature is offered only to a Kremio Connect that knows it, the
+    ending reaches the flag as plain values, and the new fields need no backfill;
+  - `test_workforce_sweeper.py`: `notify_recipients`.
+
 ## [1.919.1] - 2026-12-14
 
 Docs only. What approving the Chat app's `chat.app.spaces` scope on prod on 2026-12-14 showed, written

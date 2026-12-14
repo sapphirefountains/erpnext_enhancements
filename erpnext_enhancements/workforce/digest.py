@@ -8,6 +8,7 @@ HR Manager gets the whole company. Content is YESTERDAY (site date):
 
 * hours per person — Completed intervals, net of pauses;
 * intervals the sweeper auto-closed (the hours are an estimate);
+* intervals whose Kremio sign-in ended while they were open (``kremio_signed_out``, v1.920.0);
 * intervals whose tracking health is ``Gaps`` or ``None`` (the phone was not reporting);
 * off-site clock-ins (``offsite_start``);
 * the team's Time Correction Requests still ``Requested`` — whatever day they are about.
@@ -98,13 +99,24 @@ def _recipients(employees):
 
 def _intervals_for(day):
 	start, end = f"{day} 00:00:00", f"{day} 23:59:59.999999"
+	fields = ["name", "employee", "project", "start_time", "end_time", "status", "total_paused_seconds",
+	          "auto_closed", "tracking_health", "tracking_coverage_pct", "offsite_start", "start_distance_m"]
+	if _has_column("Job Interval", "kremio_signed_out"):
+		fields += ["kremio_signed_out", "kremio_signed_out_at"]
 	return frappe.get_all(
 		"Job Interval",
 		filters={"start_time": ["between", [start, end]]},
-		fields=["name", "employee", "project", "start_time", "end_time", "status", "total_paused_seconds",
-		        "auto_closed", "tracking_health", "tracking_coverage_pct", "offsite_start", "start_distance_m"],
+		fields=fields,
 		order_by="employee asc, start_time asc",
 	)
+
+
+def _has_column(doctype, column):
+	"""``has_column`` RAISES on an unknown table, hence the try."""
+	try:
+		return bool(frappe.db.has_column(doctype, column))
+	except Exception:
+		return False
 
 
 def _pending_requests():
@@ -149,6 +161,7 @@ def _send_one(user, day, intervals, requests, employees):
 	for i in intervals:
 		hours[i.employee] = hours.get(i.employee, 0.0) + _net_hours(i)
 	auto_closed = [i for i in intervals if cint(i.auto_closed)]
+	signed_out = [i for i in intervals if cint(i.get("kremio_signed_out"))]
 	gaps = [i for i in intervals if i.tracking_health in ("Gaps", "None")]
 	offsite = [i for i in intervals if cint(i.offsite_start)]
 	still_open = [i for i in intervals if i.status in ("Open", "Paused")]
@@ -189,6 +202,21 @@ def _send_one(user, day, intervals, requests, employees):
 				[name_of(i.employee), project_titles.get(i.project) or i.project,
 				 frappe.utils.format_datetime(i.start_time), frappe.utils.format_datetime(i.end_time)]
 				for i in auto_closed
+			],
+		)
+
+	if signed_out:
+		body += email_style.h(_("Signed out of Kremio while clocked in"))
+		body += email_style.p(
+			_("The sign-out changed nothing on these. Check that each end time is right.")
+		)
+		body += email_style.table(
+			[_("Employee"), _("Project"), _("Started"), _("Signed out"), _("Ended")],
+			[
+				[name_of(i.employee), project_titles.get(i.project) or i.project,
+				 frappe.utils.format_datetime(i.start_time), frappe.utils.format_datetime(i.kremio_signed_out_at),
+				 frappe.utils.format_datetime(i.end_time) if i.end_time else _("Still open")]
+				for i in signed_out
 			],
 		)
 

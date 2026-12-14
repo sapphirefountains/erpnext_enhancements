@@ -174,19 +174,26 @@ def _close_one(name, limit_hours, now, settings):
 # ------------------------------------------------------------------ email
 
 
+def notify_recipients(employee):
+	"""The email of ``employee``'s user and of their ``reports_to``'s user, enabled users only, each
+	once. Also used by ``kremio_sign_out``, which tells the same two people about a sign-out."""
+	recipients = []
+	user = frappe.db.get_value("Employee", employee, "user_id")
+	supervisor = frappe.db.get_value("Employee", employee, "reports_to")
+	supervisor_user = frappe.db.get_value("Employee", supervisor, "user_id") if supervisor else None
+	for candidate in (user, supervisor_user):
+		if not candidate:
+			continue
+		row = frappe.db.get_value("User", candidate, ["email", "enabled"], as_dict=True)
+		if row and row.enabled and row.email and row.email not in recipients:
+			recipients.append(row.email)
+	return recipients
+
+
 def _notify(doc, limit_hours):
 	"""Tell the employee and their supervisor. Never raises."""
 	try:
-		recipients = []
-		user = frappe.db.get_value("Employee", doc.employee, "user_id")
-		supervisor = frappe.db.get_value("Employee", doc.employee, "reports_to")
-		supervisor_user = frappe.db.get_value("Employee", supervisor, "user_id") if supervisor else None
-		for candidate in (user, supervisor_user):
-			if not candidate:
-				continue
-			row = frappe.db.get_value("User", candidate, ["email", "enabled"], as_dict=True)
-			if row and row.enabled and row.email and row.email not in recipients:
-				recipients.append(row.email)
+		recipients = notify_recipients(doc.employee)
 		if not recipients:
 			return
 

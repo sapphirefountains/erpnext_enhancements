@@ -64,6 +64,10 @@
   "closed_via",
   "closed_requested_by",
   "unanchored_close",
+  "kremio_sign_out_section",
+  "kremio_signed_out",
+  "kremio_signed_out_at",
+  "kremio_sign_out_note",
   "correction_section",
   "corrected",
   "correction_request",
@@ -498,6 +502,39 @@
   },
   {
    "collapsible": 1,
+   "collapsible_depends_on": "kremio_signed_out",
+   "fieldname": "kremio_sign_out_section",
+   "fieldtype": "Section Break",
+   "label": "Kremio Sign-out"
+  },
+  {
+   "default": "0",
+   "description": "The person's Kremio sign-in on this site ended (signed out in the app, or revoked or deleted in the desk) while this interval was still open (v1.920.0). Nothing else was changed: the end and the status are still the clock-out's, the auto-close's or a manager's to set. Check whether they were still working.",
+   "fieldname": "kremio_signed_out",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Signed Out of Kremio While Clocked In",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "depends_on": "kremio_signed_out",
+   "fieldname": "kremio_signed_out_at",
+   "fieldtype": "Datetime",
+   "label": "Kremio Sign-out At",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "depends_on": "kremio_signed_out",
+   "fieldname": "kremio_sign_out_note",
+   "fieldtype": "Small Text",
+   "label": "Kremio Sign-out Note",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
    "collapsible_depends_on": "corrected",
    "fieldname": "correction_section",
    "fieldtype": "Section Break",
@@ -707,7 +744,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-14 18:00:00.000000",
+ "modified": "2026-12-14 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Workforce",
  "name": "Job Interval",

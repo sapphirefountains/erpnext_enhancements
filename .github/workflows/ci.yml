@@ -4091,6 +4091,14 @@ jobs:
       # `kremio_connect` in setUpModule, so its own step. unittest classes, not pytest functions.
       - name: Kremio time clock provider (decision D, outside_interval, self only, optional import)
         run: python -m unittest erpnext_enhancements.tests.test_kremio_time_clock -v
+      # Its own step: its own `frappe`, time_clock, sweeper and email_style stand-ins. A Kremio
+      # sign-in that ends while its owner is clocked in flags the open interval and emails the
+      # person and their supervisor -- and must never write an end, a status or a new `modified`,
+      # or a sign-out would clock somebody out (or make their real clock-out fail) without anyone
+      # deciding it. Also: once per interval, a stale copy can't save the flag away, and the
+      # digest and My Day ask for the column only once it exists. unittest classes.
+      - name: Kremio sign-out while clocked in (flag only, once, never an end)
+        run: python -m unittest erpnext_enhancements.tests.test_kremio_sign_out -v
       # Kremio's MCP stays off (v1.914.0): kremio_actions/mcp_guard.py. FAC is this site's MCP
       # server and its AI Pending Action gate approves every change; Kremio Connect's own MCP
       # would let an assistant act without it. What it holds: a 404 for every spelling of a call

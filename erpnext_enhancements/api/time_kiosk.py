@@ -1723,6 +1723,15 @@ def _titles(doctype, names, field):
     return dict(frappe.get_all(doctype, filters={"name": ["in", names]}, fields=["name", field], as_list=True))
 
 
+def _has_kremio_sign_out_flag():
+    """Whether Job Interval has the Kremio sign-out flag yet (v1.920.0): not in the minutes between a
+    deploy's code and its migrate. ``has_column`` RAISES on an unknown table, hence the try."""
+    try:
+        return bool(frappe.db.has_column("Job Interval", "kremio_signed_out"))
+    except Exception:
+        return False
+
+
 def _require_session_employee():
     employee = _session_employee()
     if not employee:
@@ -1746,13 +1755,16 @@ def get_my_day(date=None):
     day, start_of_day, end_of_day = _day_bounds(date)
     now = now_datetime()
 
+    fields = ["name", "project", "task", "time_category", "start_time", "end_time", "status",
+              "total_paused_seconds", "last_pause_time", "tracking_health", "tracking_coverage_pct",
+              "offsite_start", "auto_closed", "corrected", "planned_break_minutes", "manual_start",
+              "manual_start_reason", "time_edit_reason", "edit_approval", "edit_review_note"]
+    if _has_kremio_sign_out_flag():
+        fields.append("kremio_signed_out")
     rows = frappe.get_all(
         "Job Interval",
         filters={"employee": employee, "start_time": ["between", [start_of_day, end_of_day]]},
-        fields=["name", "project", "task", "time_category", "start_time", "end_time", "status",
-                "total_paused_seconds", "last_pause_time", "tracking_health", "tracking_coverage_pct",
-                "offsite_start", "auto_closed", "corrected", "planned_break_minutes", "manual_start",
-                "manual_start_reason", "time_edit_reason", "edit_approval", "edit_review_note"],
+        fields=fields,
         order_by="start_time asc",
     )
     project_titles = _titles("Project", [r.project for r in rows], "project_name")
@@ -1794,6 +1806,8 @@ def get_my_day(date=None):
             "editable": not bool(timesheet_lock.submitted_timesheet_for(r.name)) and r.status in ("Open", "Paused", "Completed"),
             "corrected": cint(r.corrected),
             "planned_break_minutes": r.planned_break_minutes,
+            # Signed out of the Kremio app while still clocked in (v1.920.0): nothing was changed.
+            "kremio_signed_out": cint(r.get("kremio_signed_out")),
         })
 
     pending = 0
