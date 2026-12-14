@@ -552,7 +552,7 @@ def _settings_controller(frappe):
 	namespace = _cut(
 		SETTINGS_PY,
 		("DEFAULTS", "tracking_state", "record_tracking_change"),
-		{"frappe": frappe, "cint": _cint, "now_datetime": lambda: STATE["now"]},
+		{"frappe": frappe},
 	)
 	for name in ("DEFAULTS", "tracking_state", "record_tracking_change"):
 		setattr(module, name, namespace[name])

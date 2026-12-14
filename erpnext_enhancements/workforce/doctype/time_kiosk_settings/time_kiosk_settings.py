@@ -29,7 +29,6 @@ clock can tell what was in force when each point was recorded (``time_clock.trac
 
 import frappe
 from frappe.model.document import Document
-from frappe.utils import cint, now_datetime
 
 # Defaults used when the Single doc has never been saved or a field is blank.
 # Kept in sync with the field defaults in time_kiosk_settings.json so the client
@@ -102,7 +101,7 @@ def tracking_state(doc):
 	version = get("tracking_policy_version")
 	enabled = DEFAULTS["enable_tracking"] if enabled in (None, "") else enabled
 	version = DEFAULTS["tracking_policy_version"] if version in (None, "") else version
-	return bool(cint(enabled)), str(version)
+	return bool(frappe.utils.cint(enabled)), str(version)
 
 
 def record_tracking_change(before, after):
@@ -118,7 +117,7 @@ def record_tracking_change(before, after):
 	row = frappe.get_doc(
 		{
 			"doctype": "Tracking Setting Change",
-			"changed_at": now_datetime(),
+			"changed_at": frappe.utils.now_datetime(),
 			"changed_by": frappe.session.user,
 			"enable_tracking": 1 if new[0] else 0,
 			"tracking_policy_version": new[1],
