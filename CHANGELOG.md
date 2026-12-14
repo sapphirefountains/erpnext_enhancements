@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.909.1] - 2026-12-14
+
+### Fixed
+
+- **Records with a blank assignment list can be merged again.** Merging duplicate Accounts on
+  2026-12-14 failed for 19 of 46 pairs. Each failed merge rolled back and left an "Action Failed"
+  comment on the record. The cause is a value, not the merge:
+  - `_assign` is the JSON list of users a record is assigned to. A record that was never assigned
+    holds NULL, and one whose assignments were closed holds `[]`.
+  - About 1,400 production rows hold an empty string instead: 600 Customers, 753 Tasks, 45
+    Opportunities, 30 Projects, 4 Contacts and 1 Lead. Old imports wrote them between 2025-07 and
+    2026-07.
+  - A merge calls frappe's `rename_doc.update_assignments`, which reads `_assign` on **both** records
+    through `frappe.parse_json`. In Frappe 16 that is `orjson.loads`, which raises on `''`. So any merge
+    that touches one of these records fails, whichever side it is on.
+  - Read at frappe v16.63.2, the version production runs.
+
+  The new patch `clear_blank_assign_json` sets those values to NULL on every `tab*` table that has the
+  column. NULL and `''` mean the same thing to every reader (no one is assigned), so nothing visible
+  changes. It runs one bound `UPDATE` per table, with no hooks and no `doc.save`, so `modified` does not
+  move. **It writes production data on migrate.** Each table is wrapped, so it cannot raise, and a second
+  run finds nothing. New bench-free suite `test_clear_blank_assign_json`, with its own CI step.
+
 ## [1.909.0] - 2026-12-11
 
 ### Added
