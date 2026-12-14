@@ -3,6 +3,10 @@
 		"caller": "Triton call gateway",
 		"check": "API key (token scheme, no longer Guest)"
 	},
+	"erpnext_enhancements.api.email_capture.addon": {
+		"caller": "Gmail add-on (gmail_addon/), customer email capture",
+		"check": "Google ID token: signature, expiry, add-on client ID audience, Workspace hd, enabled System User; POST only, rate limit"
+	},
 	"erpnext_enhancements.api.telephony.append_call_transcript": {
 		"caller": "Triton call gateway",
 		"check": "API key (token scheme, no longer Guest)"
