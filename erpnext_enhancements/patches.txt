@@ -1821,3 +1821,9 @@ erpnext_enhancements.patches.estimate_template_activity_codes
 # existing value keeps its name (Hotel folds into Hospitality later, through reviewed cards). Writes no Customer row.
 # Each insert wrapped; cannot raise; safe twice.
 erpnext_enhancements.patches.seed_account_industry_types
+# v1.909.1 -- merges: sets `_assign` to NULL where it is an empty string, on every tab* table that has the column
+# (about 1,400 rows on production on 2026-12-14, from old imports). frappe's merge parses `_assign` with orjson,
+# which raises on '', so the merge job rolled back. One UPDATE per table, no hooks, `modified` untouched; NULL and ''
+# both mean "no one assigned". Writes production data: needs the operations manager's OK before merge.
+# Each table wrapped; cannot raise; safe twice.
+erpnext_enhancements.patches.clear_blank_assign_json

@@ -1618,6 +1618,12 @@ jobs:
       # Own step: it installs its own frappe stub.
       - name: Orphaned import addresses are deleted or linked only by rule
         run: python -m unittest erpnext_enhancements.tests.test_address_orphan_cleanup -v
+      # Blank `_assign` (v1.909.1): RUNS the patch that sets an empty-string `_assign` to NULL
+      # against a stub -- only tab* tables, only blank rows, a bound parameter, `modified` never
+      # touched, one failing table logged while the rest run -- and checks it is registered.
+      # unittest-style. Own step: it installs its own frappe stub.
+      - name: Blank assignment lists are cleared so records can be merged
+        run: python -m unittest erpnext_enhancements.tests.test_clear_blank_assign_json -v
       # RUNS the roster's print guard rather than reading it, and that distinction is
       # the whole reason this step exists. The previous defect on this report was a
       # print template that had never once been rendered: a double brace inside an HTML
