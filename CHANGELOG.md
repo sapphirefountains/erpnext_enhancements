@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.914.0] - 2026-12-14
+
+### Security
+
+- **Kremio Connect's MCP server stays off on this site, enforced in code.** The operations
+  manager's standing rule: Frappe Assistant Core (FAC) is this site's MCP server, and every change
+  an assistant makes through it waits for approval as an AI Pending Action. Kremio Connect, the
+  server half of Infinary's Kremio phone app, ships an MCP server of its own
+  (`/api/method/kremio_connect.mcp.handle`), and an assistant connected to it would act without
+  that approval. Kremio Connect is not installed here yet; it will be, pinned to v0.12.0
+  (kremio-connect `924e14e`). The new `kremio_actions/mcp_guard.py` is inert until then and live
+  from the moment it is installed. It imports nothing from Kremio Connect. Two layers:
+  - **Kremio Settings refusal** (`doc_events["Kremio Settings"]["validate"]`). A save that sets
+    `enable_mcp`, `mcp_allow_commit`, `mcp_allow_admin_tools` or `mcp_allow_method_tools` to 1
+    (names checked in Kremio Settings' JSON at `924e14e`) is refused. The message says why, in
+    plain words, and names the key that lifts it. A doc_event for a DocType a site does not have
+    is never consulted: frappe v16.63.2's `Document.run_method` takes handlers from
+    `doc_events.get(self.doctype, {})`.
+    - **Install, migrate and patch store the switches off instead of refusing.** Kremio's own
+      `after_install` and `after_migrate` (`install.ensure_settings`) save Kremio Settings with
+      every never-stored default, and `enable_mcp` defaults to **1**. A refusal there would have
+      aborted `bench install-app`, and the deploy on any later migrate that saves the settings.
+      So while `frappe.flags.in_install`, `in_migrate` or `in_patch` is set, the switches that are
+      on are set to 0 on the document and the save goes on. The first value of `enable_mcp`
+      stored on this site is 0.
+  - **Request guard** (`before_request`). A settings refusal is not enough on its own.
+    `frappe.db.set_single_value` skips validate, and Kremio reads a switch with no `tabSingles`
+    row as **on** (`settings.is_channel_enabled`). So any request that would run a whitelisted
+    function under `kremio_connect.mcp` gets a JSON 404 before frappe dispatches it, whatever the
+    settings say. The package holds two: the MCP endpoint, and `oauth_compat.register_client` by
+    its own name. Same shape as `oauth_registration.guard_registration`: a raised werkzeug
+    `HTTPException`, which frappe v16's `application` sends as it is. It catches:
+    - `/api/method/<m>`, `/api/v1/method/<m>` and `/api/v2/method/<m>`, with the name in any
+      segment after `method`. That covers v1's `<m>/anything`, since v1 keeps only the part
+      before the first slash, and v2's `/method/<doctype>/<m>`.
+    - `cmd` in the query string, a form body or a JSON body, on any path. frappe v16 dispatches
+      `cmd` before it looks at the path (`app.py`, read at v16.63.2).
+    - `query`, which `search_link` and `search_widget` call by name as a custom query.
+    - Each name is checked after percent-decoding, NFKC and case-folding, with blank parts
+      dropped. So `kremio_connect.mcpx` passes and `kremio_connect.mcp.handle` does not.
+    - Every other request returns after a string test and never raises.
+  - **Deliberately not refused:** `frappe.integrations.oauth2.register_client`. Kremio's
+    `override_whitelisted_methods` points it at `mcp.oauth_compat.register_client`. That is OAuth
+    client registration, not the MCP server. Refusing it would take frappe's registration
+    endpoint away once Kremio is installed, and the OAuth registration guard still judges it.
+  - **Kill switch:** site config `allow_kremio_mcp`, read with `frappe.conf.get`. When it is
+    truthy, it lifts both layers, for a deliberate future change:
+    `bench --site <site> set-config -p allow_kremio_mcp 1`. The strings `"0"`, `"false"`, `"no"`,
+    `"off"` and `""` count as off, because `set-config` without `-p` stores a string, and a
+    stored `"0"` must not lift the guard. If the key cannot be read on a matching request, the
+    request is refused.
+  - Tests: `tests/test_kremio_mcp_guard.py`, bench-free, in its own CI step.
+
 ## [1.913.0] - 2026-12-14
 
 ### Added
