@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.913.1] - 2026-12-14
+
+### Fixed
+
+- **A late Kremio clock-out for an auto-closed interval on a submitted day gets a clock refusal
+  again, not an error** (a follow-up to v1.913.0 from the Sapphire Manager's review). v1.913.0 lets
+  a held clock-out replace the auto-close's guessed end. On a day whose Timesheet is already
+  submitted, the replacement refused, as a manager's edit there is refused, through
+  `timesheet_lock.assert_not_locked`. That raised `frappe.ValidationError` out of the provider's
+  `clock()`. Kremio Connect's `run_clock` doesn't catch it, so its runner rolled the event back and
+  answered a generic `validation_error` instead of a clock refusal with a reason. The phone did
+  not retry it: the Kremio app refuses a `validation_error` for good and its queue moves on. But
+  the person saw the manager-facing Timesheet message under a generic reason. So this is a fix to
+  what the person is told, not to reliability. Before v1.913.0 the same clock-out got a clock
+  refusal. `event_out_of_order` is also what Kremio Connect's contract asks of a provider for any
+  clock-out before `last_event_ms` that it doesn't take (`TIMECLOCK.md` section 9,
+  kremio-connect#44 at `924e14e`).
+  - `workforce/time_clock._auto_close_verdict` now declines an interval whose hours are on a
+    submitted Timesheet (`timesheet_lock.submitted_timesheet_for`). `clock()` then goes on as for
+    any other clock-out, and `check_event_time` refuses it `event_out_of_order`: the guessed end
+    counts in `last_event_ms` and is later than the phone's time by definition. Nothing changes on
+    the interval, and the person or a manager fixes the time with a correction once the Timesheet
+    is canceled or amended, as before v1.913.0.
+  - It is the verdict's last check, and the only read it adds. It comes after the repeated-delivery
+    check, so a repeated delivery of a clock-out already applied still gets its first answer
+    after the day is approved and submitted. That delivery changes nothing, so the lock has
+    nothing to refuse.
+  - `_replace_auto_close_end` keeps `assert_not_locked`, for a Timesheet submitted in the moment
+    between the verdict and the save.
+  - **The ordinary clock-out has no such case.** The Stop path's `assert_not_locked` (in
+    `JobInterval.validate`) refuses only an interval with a line on a submitted Timesheet. An Open
+    or Paused interval has none, because `sync_interval_to_timesheet` writes a line only once the
+    interval is Completed, and `approval.approve_day` refuses a day with intervals still open or
+    paused. One opened after the approval gets a new Draft Timesheet when it stops.
+  - Tests: two new and one changed in `test_kremio_time_clock` (144). The day-lock test now expects
+    `event_out_of_order`, also with `interval_id` and with `review_required`. A repeated delivery
+    after the day is submitted keeps its first answer. The replacement's own check still refuses
+    before anything changes. Five mutations, all caught: the check dropped from the verdict, moved
+    before the replay check, keyed on the employee, and the replacement's check dropped or moved
+    after the change.
+
 ## [1.913.0] - 2026-12-14
 
 ### Added

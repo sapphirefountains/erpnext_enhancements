@@ -1383,20 +1383,54 @@ class LateClockOutAfterAutoClose(unittest.TestCase):
 
 	# ---- the day lock
 
-	def test_a_day_on_a_submitted_timesheet_is_refused_like_a_managers_edit(self):
+	def test_a_day_on_a_submitted_timesheet_is_refused_event_out_of_order(self):
+		# Refused like a manager's edit, but as the clock refusal the contract asks for, never as a
+		# frappe.ValidationError, which Kremio Connect would answer as a generic validation_error.
 		row = _auto_closed()
 		STATE["timesheet_lines"][INTERVAL] = {"parent": "TS-0001", "docstatus": 1}
-		with self.assertRaises(FRAPPE.ValidationError) as caught:
-			TC.clock(USER, "out", self.event())
-		self.assertIn("already on submitted Timesheet TS-0001", str(caught.exception))
+		self.assertEqual(self.refused(self.event()), "event_out_of_order")
 		self.assertUntouched(row)
 		self.assertIsNone(row["time_edit_reason"])
+		self.assertEqual(row["edit_approval"], None)
+		# The same with the interval named, and for a clock-out held only by review_required.
+		for event in (
+			self.event(interval_id=INTERVAL),
+			self.event(online=True, received=PHONE_OUT, review=True),
+		):
+			with self.subTest(event=event):
+				self.assertEqual(self.refused(event), "event_out_of_order")
+				self.assertUntouched(row)
 		# A Draft Timesheet is not a lock: the resync moves its line.
 		_reset()
 		row = _auto_closed()
 		STATE["timesheet_lines"][INTERVAL] = {"parent": "TS-0001", "docstatus": 0}
 		TC.clock(USER, "out", self.event())
 		self.assertEqual(row["end_time"], L(PHONE_OUT))
+
+	def test_a_repeated_delivery_after_the_day_is_submitted_still_gets_its_answer(self):
+		# Approved, synced, and the day's Timesheet submitted: a repeated delivery changes nothing,
+		# so the lock has nothing to refuse and the answer is the one the first delivery got.
+		row = _auto_closed()
+		first = TC.clock(USER, "out", self.event())
+		row["edit_approval"] = "Approved"
+		STATE["timesheet_lines"][INTERVAL] = {"parent": "TS-0001", "docstatus": 1}
+		self.assertEqual(TC.clock(USER, "out", self.event(event_uid="another-delivery")), first)
+		self.assertEqual(row["end_time"], L(PHONE_OUT))
+		self.assertEqual(STATE["saved"], [INTERVAL])
+		self.assertEqual(len(STATE["resynced"]), 1)
+
+	def test_a_timesheet_submitted_between_the_two_reads_is_still_refused_before_any_change(self):
+		# The verdict declines a submitted day; the replacement checks again, as a manager's edit is
+		# checked, for a Timesheet submitted in the moment between the two reads.
+		row = _auto_closed()
+		doc = FRAPPE.get_doc("Job Interval", INTERVAL)
+		STATE["timesheet_lines"][INTERVAL] = {"parent": "TS-0001", "docstatus": 1}
+		with self.assertRaises(FRAPPE.ValidationError) as caught:
+			TC._replace_auto_close_end(doc, M(PHONE_OUT), M(SYNCED), 40.76, -111.89, 9.0)
+		self.assertIn("already on submitted Timesheet TS-0001", str(caught.exception))
+		self.assertUntouched(row)
+		self.assertIsNone(doc.get("late_clock_out"))
+		self.assertEqual(doc.get("end_time"), L(AC_END))
 
 	# ---- delivered again
 
