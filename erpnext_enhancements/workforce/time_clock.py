@@ -983,8 +983,8 @@ def _late_clock_out(employee, event, received_ms, online, now):
 	  a manager may already have read;
 	* it belongs to exactly one interval, by ``event["interval_id"]`` when the event carries one,
 	  else by its time (:func:`_auto_closed_for`);
-	* that interval's end is still the auto-close's, and the phone's time is strictly inside it
-	  (:func:`_auto_close_verdict`).
+	* that interval's end is still the auto-close's, the phone's time is strictly inside it, and
+	  its hours are not on a submitted Timesheet (:func:`_auto_close_verdict`).
 
 	This skips :func:`check_event_time`, on purpose: the auto-close's end, and any event after it,
 	is later than the phone's clock-out by definition, so ``event_out_of_order`` would always refuse
@@ -1060,9 +1060,19 @@ def _auto_close_verdict(doc, employee, at):
 	* ``start_time < at < auto_close_end``, strictly. A clock-out at the start would leave nothing,
 	  and one at or after the guessed end would not move it earlier;
 	* no late clock-out has replaced its end before. One does once; the same time again is a
-	  repeated delivery (``"replay"``), and any other time is left alone.
+	  repeated delivery (``"replay"``), and any other time is left alone;
+	* its hours are not on a submitted Timesheet (``timesheet_lock.submitted_timesheet_for``,
+	  v1.914.1). A manager's edit there is refused until the Timesheet is canceled or amended, and
+	  so is the phone's clock-out, with the ``event_out_of_order`` it got before v1.913.0 and that
+	  Kremio Connect's contract asks of a provider for any clock-out before ``last_event_ms`` it
+	  does not take (TIMECLOCK.md, section 9). Left to :func:`_replace_auto_close_end`'s
+	  ``assert_not_locked``, it was a ``frappe.ValidationError`` raised out of the provider, which
+	  Kremio Connect answers as a generic ``validation_error`` rather than a clock refusal with a
+	  reason. Checked last, as the only read, and after the replay check: a repeated delivery of a
+	  clock-out already applied changes nothing, so it still gets its answer once the day is
+	  submitted.
 	"""
-	from erpnext_enhancements.workforce import time_edits
+	from erpnext_enhancements.workforce import time_edits, timesheet_lock
 
 	at = get_datetime(at)
 	if (
@@ -1083,6 +1093,7 @@ def _auto_close_verdict(doc, employee, at):
 		or get_datetime(doc.end_time) != auto_close_end
 		or cint(doc.get("corrected"))
 		or time_edits.is_held(doc)
+		or timesheet_lock.submitted_timesheet_for(doc.name)
 	):
 		return None
 	return "replace"
@@ -1103,7 +1114,9 @@ def _replace_auto_close_end(doc, at_ms, received_ms, lat, lng, accuracy):
 	"""Set ``doc``'s end to the phone's clock-out, held for approval like a hand edit.
 
 	On a day already on a submitted Timesheet it is refused exactly as a manager's edit is
-	(``timesheet_lock.assert_not_locked``), before anything changes. Otherwise
+	(``timesheet_lock.assert_not_locked``), before anything changes. :func:`_auto_close_verdict`
+	declines such a day first, so this only catches a Timesheet submitted in the moment between
+	the two reads. Otherwise
 	``time_edits.record_edit`` runs first, so the auto-close's end is what the approver sees the
 	edit change from, then the end, the phone's end anchor with the kiosk's off-site verdict, and
 	tracking health for the shorter span are written. The save holds the interval (Waiting, out
