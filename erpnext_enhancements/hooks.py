@@ -2113,6 +2113,19 @@ doc_events = {
 	"FAC Tool Configuration": {
 		"before_insert": "erpnext_enhancements.ai_governance.fac_tool_categories.set_category_before_insert",
 	},
+	# Kremio's MCP stays off (v1.914.0, the operations manager's standing rule): FAC is this site's
+	# MCP server and its AI Pending Action gate approves every change; Kremio Connect's own MCP
+	# would bypass it. A save of Kremio Settings that sets enable_mcp, mcp_allow_commit,
+	# mcp_allow_admin_tools or mcp_allow_method_tools to 1 is refused with the reason and the
+	# site-config key that lifts it (`allow_kremio_mcp`). During an install, migrate or patch the
+	# switches are stored 0 instead of refused, because Kremio's own after_install and
+	# after_migrate save the settings with enable_mcp defaulting to 1, and a refusal there would
+	# abort install-app and the deploy. Inert without Kremio Connect: frappe looks doc_events up by
+	# the saving DocType, and this one does not exist here yet. The before_request half below
+	# covers set_single_value, which skips validate. See kremio_actions/mcp_guard.py.
+	"Kremio Settings": {
+		"validate": "erpnext_enhancements.kremio_actions.mcp_guard.refuse_mcp_settings",
+	},
 }
 
 scheduler_events = {
@@ -3998,6 +4011,16 @@ before_request = [
 	# `oauth_registration_guard: 0` turns it off. Every other request returns after a method check
 	# and a string test and never raises. See oauth_registration.py.
 	"erpnext_enhancements.oauth_registration.guard_registration",
+	# Kremio's MCP stays off (v1.914.0): a 404 for any request that would run a whitelisted
+	# function under kremio_connect.mcp (the MCP endpoint kremio_connect.mcp.handle, and
+	# oauth_compat.register_client by its own name): /api/[v1/|v2/]method/<m> with the name in any
+	# segment after `method`, and `cmd` or `query` in the query string or body (frappe v16
+	# dispatches `cmd` before it looks at the path). Matched after percent-decoding, NFKC and
+	# case-folding, so kremio_connect.mcpx passes. Independent of Kremio Settings, which
+	# set_single_value can change without validate. Site config `allow_kremio_mcp` (truthy; "0"
+	# counts as off) lifts it. Every other request returns after a string test and never raises.
+	# See kremio_actions/mcp_guard.py.
+	"erpnext_enhancements.kremio_actions.mcp_guard.refuse_mcp_requests",
 	# Google sign-in callback without a code (v1.849.1, the operations manager 2026-11-30): a GET or HEAD to
 	# login_via_google (any method path or `cmd`) that carries no `code` gets a 302 to /login.
 	# frappe's handler has no defaults, so such a request crashed with "missing 2 required

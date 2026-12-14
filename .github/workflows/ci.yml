@@ -4075,6 +4075,17 @@ jobs:
       # `kremio_connect` in setUpModule, so its own step. unittest classes, not pytest functions.
       - name: Kremio time clock provider (decision D, outside_interval, self only, optional import)
         run: python -m unittest erpnext_enhancements.tests.test_kremio_time_clock -v
+      # Kremio's MCP stays off (v1.914.0): kremio_actions/mcp_guard.py. FAC is this site's MCP
+      # server and its AI Pending Action gate approves every change; Kremio Connect's own MCP
+      # would let an assistant act without it. What it holds: a 404 for every spelling of a call
+      # into kremio_connect.mcp (v1, v2, trailing slash, percent-encoded, case, `cmd` on any path,
+      # a search `query`), kremio_connect.mcpx and every other request passing without raising,
+      # a Kremio Settings save turning any of the four MCP switches on refused (stored off during
+      # install and migrate, so Kremio's own after_install cannot abort), the `allow_kremio_mcp`
+      # kill switch on and off ("0" is off), and no import of kremio_connect. Its own `frappe`
+      # stub in setUpModule, so its own step. unittest classes, not pytest functions.
+      - name: Kremio MCP stays off (settings refusal, request guard, kill switch)
+        run: python -m unittest erpnext_enhancements.tests.test_kremio_mcp_guard -v
       # The traveler itinerary's offline worker (Plan a Trip PR 4), which keeps a person's
       # itinerary page and files on their phone. Static reads, like the kiosk's: its scope is
       # /itinerary and never "/" (a second root worker replaces the kiosk's, geolocation
