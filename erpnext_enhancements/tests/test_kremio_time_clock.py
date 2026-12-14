@@ -807,6 +807,46 @@ class EventTimeRules(unittest.TestCase):
 		self.assertEqual(caught.exception.details["last_event_at"], "2026-12-11T10:30:00-07:00")
 		self.assertEqual(self.check(latest, self.now, latest=latest)[0], latest)
 
+	# ---- a live tap (v1.914.2, the kremio-connect#44 review's R2-L2)
+
+	def test_an_online_event_just_before_the_latest_one_is_moved_to_it(self):
+		latest = self.now - 20_000
+		self.assertEqual(self.check(self.now - 30_000, self.now, online=True, latest=latest), (latest, False))
+		# For every kind, a clock-out included: with auto_close_end, Kremio Connect leaves a
+		# clock-out's order to this check, so the move happens here or nowhere.
+		for kind in ("in", "pause", "resume", "switch", "out", None):
+			with self.subTest(kind=kind):
+				self.assertEqual(
+					TC.check_event_time(
+						self.now - 30_000, self.now, True, False, latest, self.now, kind=kind
+					),
+					(latest, False),
+				)
+		# One Kremio Connect flagged keeps its hold.
+		self.assertEqual(
+			self.check(self.now - 30_000, self.now, online=True, review=True, latest=latest), (latest, True)
+		)
+
+	def test_the_move_is_at_most_two_minutes_and_never_past_the_sites_clock(self):
+		latest = self.now - 1
+		self.assertEqual(TC.ONLINE_TOLERANCE_MS, 120_000)
+		self.assertEqual(self.check(self.now - 120_000, self.now, online=True, latest=latest)[0], latest)
+		# Further back than an online event's phone time can be: not a live tap, whatever it says.
+		with self.assertRaises(TC.Refusal) as caught:
+			self.check(self.now - 120_001, self.now, online=True, latest=latest)
+		self.assertEqual(caught.exception.reason, "event_out_of_order")
+		# A latest event at the site's clock is moved to; one after it is refused, as Kremio Connect
+		# refuses it.
+		self.assertEqual(self.check(self.now - 10_000, self.now, online=True, latest=self.now)[0], self.now)
+		with self.assertRaises(TC.Refusal) as caught:
+			self.check(self.now - 10_000, self.now, online=True, latest=self.now + 1)
+		self.assertEqual(caught.exception.reason, "event_out_of_order")
+
+	def test_an_offline_event_before_the_latest_one_is_never_moved(self):
+		with self.assertRaises(TC.Refusal) as caught:
+			self.check(self.now - 30_000, self.now, latest=self.now - 20_000)
+		self.assertEqual(caught.exception.reason, "event_out_of_order")
+
 	def test_an_event_from_the_future_is_recorded_now(self):
 		self.assertEqual(self.check(self.now + 60_000, self.now, online=True)[0], self.now)
 
@@ -981,6 +1021,23 @@ class Clock(unittest.TestCase):
 			TC.clock(USER, "pause", self.event("2026-12-11 10:15:00", online=False))
 		self.assertEqual(caught.exception.reason, "event_out_of_order")
 		self.assertEqual(TC.last_event_ms(USER), M("2026-12-11 10:30:00"))
+
+	def test_a_live_clock_out_just_after_a_kiosk_resume_is_recorded_at_the_resume(self):
+		# The kremio-connect#44 review's R2-L2: the kiosk resumed at 11:59:40, and the phone, whose
+		# clock runs 40 s slow, tapped clock-out a moment later. Offline, the tap is still refused,
+		# and nothing changes ...
+		_interval(pause_log=_log(("2026-12-11 11:30:00", "2026-12-11 11:59:40")))
+		with self.assertRaises(TC.Refusal) as caught:
+			TC.clock(USER, "out", self.event("2026-12-11 11:59:20", online=False))
+		self.assertEqual(caught.exception.reason, "event_out_of_order")
+		self.assertEqual(STATE["log_time_calls"], [])
+		# ... and online it is recorded at the resume's time, not held.
+		outcome = TC.clock(USER, "out", self.event("2026-12-11 11:59:20"))
+		self.assertFalse(outcome["held_for_review"])
+		call = STATE["log_time_calls"][-1]
+		self.assertEqual(
+			(call["action"], call["at"], call["hold_reason"]), ("Stop", L("2026-12-11 11:59:40"), None)
+		)
 
 	def test_the_last_event_times_are_a_locking_read_inside_clock(self):
 		# Kremio Connect has read before the provider runs, so under REPEATABLE READ only a locking
