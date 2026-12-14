@@ -7,6 +7,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.918.0] - 2026-12-14
+
+Claude in Google Chat answers in a space's thread far less often than it could. This release removes two
+reasons for that. MINOR rather than PATCH: Claude now chooses its tools differently in every space
+answer, which is new behaviour, not only a repair.
+
+### Changed
+
+- **Claude in Google Chat: in a space, Claude is steered toward the tools the room rule can check**
+  (the operations manager, 2026-12-14). Under the room rule (`claude_chat/room.py`) the thread can
+  receive only answers drawn from the record tools (`get_document`, `fetch`, `search`,
+  `search_documents`, `list_documents`) and from the tools that read no record (`NO_RECORD_TOOLS`).
+  Any other app tool's board or summary reads records the rule cannot list, so the whole answer goes
+  privately. Nothing told Claude this, and it naturally reached for the app tools. On prod on 2026-12-14,
+  the first question in a fresh space, a status question about one Project, was answered through
+  `project_status_overview` and went privately, and so did an earlier one through `kpi_dashboard_status`.
+  So in a space most natural questions got private answers.
+  - **A space's system prompt now has one more line.** It names, among the tools this person was given,
+    the ones the rule can check, and tells Claude to use them first whenever they can answer. To say how
+    a project stands, for example, it should read the Project itself rather than an overview of it. It
+    should use another tool only when they cannot answer, and accept that the answer then goes
+    privately (`agent.room_rule`, the `ROOM` line of `STATIC_SYSTEM`).
+  - **The names come from the rule's own set, never a copy.** `room.CHECKABLE_READ_TOOLS` is the union
+    of the two sets `records_from_call` decides by, and the prompt reads it.
+  - **Guidance only.** The rule is not loosened, and no tool is withheld in a space: every ticked tool is
+    still offered, Claude may still pick an app tool, and the rule still decides where each answer
+    goes. Direct messages are unchanged and their prompt has no such line. The line sits in the cached
+    static block, which now differs with the person's tools. The tool definitions come before it in the
+    cached prefix and already differ with them, so nothing that was cached stops being cached.
+  - Bench-free tests in `tests/test_claude_chat.py`:
+    - A space's prompt names every checkable tool offered and no other tool; a direct message's prompt
+      names none. Only the tools offered are named, and with none checkable there is no line.
+    - `converse` offers a space exactly the tools it offers a direct message.
+    - For every read tool, `records_from_call` makes the answer private exactly when the tool is
+      outside `CHECKABLE_READ_TOOLS`.
+    - Each of these was checked by breaking the thing it guards: the line in a direct message, the set
+      drifting from the rule, and `converse` not passing the tools.
+
+### Fixed
+
+- **Claude in Google Chat: one private answer no longer makes every later answer in the space private**
+  (the operations manager, 2026-12-14). With each question Claude is sent the asker's earlier questions
+  and answers from the same conversation, up to six from the last two hours (`agent.history`). In a
+  space, any of those that had gone to the asker privately made the new answer private too ("an earlier
+  answer in this conversation was private"), and rightly: its text goes back to Claude as context, so
+  the new answer may repeat it. But "the same conversation" was the whole **space**. So one private
+  answer, for instance from a dashboard tool such as `kpi_dashboard_status`, which the room rule cannot
+  list and so always sends privately, made every later answer by that person in that space private, and
+  each of those restarted the two hours: while they kept asking, nothing they asked could reach the
+  thread again. Seen on prod on 2026-12-14 in the test space: two questions about one record each, each
+  asked as a new mention, both went privately for that reason after an earlier dashboard answer.
+  - **In a space the conversation is now the thread.** A new mention starts a thread of its own, and a
+    reply carries that thread's name; the request already stores it (`Claude Chat Request.thread_name`,
+    from the event's `message.thread.name`, the same for both event shapes). `history()` now adds it to
+    its filter in a space, so a private answer keeps only its own thread private and a fresh mention
+    starts clean. On prod the three requests had three different thread names, one per mention.
+  - **The safety reason is unchanged within a thread.** A follow-up in a thread whose earlier answer went
+    privately still goes privately, because that answer is still in Claude's context. The context and
+    the rule now cover exactly the same turns: an answer from another thread is no longer sent to Claude
+    with the question at all, so it cannot leak into it.
+  - **What it costs:** a question asked as a new message rather than a reply starts without the earlier
+    answers, so it has to say what it is about. A question in a space that arrives with no thread name
+    gets no earlier answers, rather than the whole space's. Direct messages are unchanged: their
+    earlier answers still come from the whole conversation, whatever thread Chat gives each message.
+  - Bench-free tests in `tests/test_claude_chat.py` run `history()` through a `get_all` that applies the
+    filters it is given: a follow-up in the private answer's thread stays private, a new thread and a
+    follow-up to an in-thread answer are clean, a thread-less space question queries nothing, and a
+    direct message is not narrowed to a thread. Dropping the thread filter fails two of them. The
+    module README's "Known limits" explains the rule.
+
 ## [1.917.0] - 2026-12-14
 
 ### Added

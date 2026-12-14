@@ -1276,6 +1276,19 @@ class TestAgent(unittest.TestCase):
 		)
 		self.assertEqual(usage["cache_read_tokens"], 2000)
 
+	def test_a_space_is_steered_but_offered_every_tool_a_direct_message_is(self):
+		# Guidance only: the space's prompt names the tools the room rule can check, from the tools
+		# actually offered, and no tool is withheld from a space.
+		answers = []
+		for doc in (self.doc, _Dict(self.doc, space_kind="Space", thread_name="spaces/AAA/threads/T1")):
+			anthropic_stub.script[:] = [_response("end_turn", _block(type="text", text="Done."))]
+			m.agent.converse(doc, self.reply)
+			answers.append(anthropic_stub.calls[-1])
+		direct, space = answers
+		self.assertEqual([t["name"] for t in space["tools"]], [t["name"] for t in direct["tools"]])
+		self.assertIn("It can check get_document, search_documents, whose records it can list.", space["system"][0]["text"])
+		self.assertNotIn("room rule", direct["system"][0]["text"])
+
 	def test_a_tool_outside_the_list_is_refused(self):
 		text, failed = m.agent.run_tool(registry_stub.Registry(), "create_document", {}, {"get_document"})
 		self.assertTrue(failed)
@@ -1546,6 +1559,17 @@ class TestRoom(unittest.TestCase):
 
 	def records(self, name, arguments=None, result=None):
 		return m.room.records_from_call(name, arguments or {}, result)
+
+	def test_the_tools_a_space_prompt_names_are_the_tools_the_rule_can_check(self):
+		# agent.room_rule names room.CHECKABLE_READ_TOOLS as the tools that keep an answer in the thread.
+		# The rule must decide by exactly that set: every read tool outside it makes the answer private,
+		# and none inside it does merely for being called.
+		arguments = {"doctype": "Project", "name": "PRJ-1", "id": "Project/PRJ-1"}
+		for name in m.constants.READ_TOOLS:
+			_records, unknown = self.records(name, arguments, json.dumps({"results": []}))
+			cannot_list = unknown == f"{name} reads records the room rule cannot list"
+			self.assertEqual(cannot_list, name not in m.room.CHECKABLE_READ_TOOLS, name)
+		self.assertLessEqual(m.room.CHECKABLE_READ_TOOLS, set(m.constants.READ_TOOLS))
 
 	def test_a_named_record_and_the_records_in_its_result_but_not_its_child_rows(self):
 		result = json.dumps(
@@ -2385,6 +2409,34 @@ class TestWrites(unittest.TestCase):
 		self.assertIn("You can only read", read_only)
 		self.assertIn("confirms in ERPNext", changes)
 		self.assertNotIn("CHANGES", read_only + changes)
+		self.assertNotIn("ROOM", read_only + changes)
+
+	def test_a_space_prompt_names_the_tools_the_room_rule_can_check(self):
+		# In a space Claude is steered toward the tools the rule can clear for the thread, named from the
+		# set the rule decides by (room.CHECKABLE_READ_TOOLS). A direct message's prompt names none.
+		url = "https://erp.example.com"
+		space = _Dict(asker="pat@example.com", space_kind="Space", question_truncated=0)
+		direct = _Dict(asker="pat@example.com", space_kind="Direct message", question_truncated=0)
+		offered = list(m.constants.READ_TOOLS)
+		checkable = set(offered) & m.room.CHECKABLE_READ_TOOLS
+		self.assertTrue({"get_document", "list_documents", "search_documents"} <= checkable)
+		in_space = m.agent.system_blocks(space, url, tool_names=offered)[0]["text"]
+		in_dm = m.agent.system_blocks(direct, url, tool_names=offered)[0]["text"]
+		for name in checkable:
+			self.assertRegex(in_space, rf"\b{name}\b")
+			self.assertNotRegex(in_dm, rf"\b{name}\b")
+		for name in set(offered) - checkable:
+			self.assertNotRegex(in_space, rf"\b{name}\b", "an app tool is never named, so never suggested")
+		self.assertIn("room rule can check", in_space)
+		self.assertIn("goes to the person privately", in_space)  # an app tool may still be used
+		self.assertNotIn("room rule", in_dm)
+		self.assertNotIn("ROOM", in_space + in_dm)
+		# It names only what this person was given, and a space with nothing checkable gets no line.
+		some = m.agent.system_blocks(space, url, tool_names=["project_status_overview", "get_document", "water_calc"])[0]["text"]
+		self.assertIn("get_document, whose records it can list; and water_calc, which read no record", some)
+		self.assertNotRegex(some, r"\bsearch_documents\b|\bproject_status_overview\b")
+		bare = m.agent.system_blocks(space, url, tool_names=["project_status_overview"])[0]["text"]
+		self.assertEqual(bare, m.agent.system_blocks(direct, url, tool_names=["project_status_overview"])[0]["text"])
 
 	def test_a_change_is_not_proposed_once_changes_are_switched_off(self):
 		class Registry:
@@ -2446,20 +2498,105 @@ class TestWrites(unittest.TestCase):
 		m.agent.run_tool(registry_stub.Registry(), "maintenance_day_board", {}, {"maintenance_day_board"}, trail)
 		self.assertEqual(len(trail.unknown), 2)
 
-	def test_a_private_earlier_answer_makes_a_space_answer_private(self):
-		rows = [_Dict(question="q1", answer="a1", visibility="Private"), _Dict(question="q2", answer="a2", visibility="Thread")]
+	@staticmethod
+	def _earlier(name, minutes_ago, visibility, thread="spaces/AAA/threads/T1", asker="pat@example.com", space="spaces/AAA"):
+		return _Dict(
+			name=name,
+			asker=asker,
+			space=space,
+			thread_name=thread,
+			status="Answered",
+			creation=NOW - datetime.timedelta(minutes=minutes_ago),
+			question=f"q {name}",
+			answer=f"a {name}",
+			visibility=visibility,
+		)
+
+	def _history(self, doc, rows):
+		"""``agent.history(doc)`` over ``rows`` through a ``get_all`` that applies the filters it is given,
+		so a filter left out shows. Returns the turns, the trail and the filters asked for (None: no query)."""
+		asked = {}
+
+		def get_all(doctype, filters=None, fields=None, order_by=None, limit=None, **_kw):
+			self.assertEqual((doctype, order_by), ("Claude Chat Request", "creation desc"))
+			asked["filters"] = dict(filters or {})
+			kept = []
+			for row in rows:
+				keep = True
+				for key, want in asked["filters"].items():
+					if not isinstance(want, list):
+						keep = keep and row.get(key) == want
+					elif want[0] == "!=":
+						keep = keep and row.get(key) != want[1]
+					elif want[0] == ">":
+						keep = keep and row.get(key) > want[1]
+					else:
+						raise AssertionError(f"a filter this fake does not apply: {key} {want}")
+				if keep:
+					kept.append(row)
+			kept.sort(key=lambda r: r["creation"], reverse=True)
+			return kept[:limit] if limit else kept
+
 		saved = frappe_stub.get_all
-		frappe_stub.get_all = lambda *a, **k: rows
+		frappe_stub.get_all = get_all
 		try:
 			trail = m.agent.Trail()
-			history = m.agent.history(_Dict(name="R3", asker="pat@example.com", space="spaces/AAA", space_kind="Space"), trail)
-			self.assertEqual(len(history), 4)
-			self.assertEqual(len(trail.unknown), 1)
-			trail = m.agent.Trail()
-			m.agent.history(_Dict(name="R3", asker="pat@example.com", space="spaces/AAA", space_kind="Direct message"), trail)
-			self.assertEqual(trail.unknown, [])
+			return m.agent.history(doc, trail), trail, asked.get("filters")
 		finally:
 			frappe_stub.get_all = saved
+
+	def _space_rows(self):
+		"""The asker's last hour in one space, as seen on prod: a dashboard answer that went privately in
+		thread T1, then a one-record answer in the thread in T2."""
+		return [
+			self._earlier("R1", 30, "Private", thread="spaces/AAA/threads/T1"),
+			self._earlier("R2", 20, "Thread", thread="spaces/AAA/threads/T2"),
+			self._earlier("R0", 180, "Private", thread="spaces/AAA/threads/T3"),  # over two hours ago
+			self._earlier("S1", 10, "Private", thread="spaces/AAA/threads/T4", asker="sam@example.com"),
+			self._earlier("X1", 10, "Private", thread="spaces/BBB/threads/T5", space="spaces/BBB"),
+		]
+
+	def test_a_private_earlier_answer_keeps_its_own_thread_private(self):
+		# A follow-up in the thread whose answer went privately: that answer goes back to Claude, so this
+		# one may draw on it, and it goes privately too.
+		rows = [*self._space_rows(), self._earlier("R3", 15, "Thread", thread="spaces/AAA/threads/T1")]
+		doc = _Dict(name="R9", asker="pat@example.com", space="spaces/AAA", space_kind="Space", thread_name="spaces/AAA/threads/T1")
+		turns, trail, asked = self._history(doc, rows)
+		self.assertEqual(asked["thread_name"], "spaces/AAA/threads/T1")
+		self.assertEqual([t["content"] for t in turns], ["q R1", "a R1", "q R3", "a R3"])  # oldest first
+		self.assertEqual(trail.unknown, ["an earlier answer in this conversation was private"])
+		self.assertEqual(m.agent.where_to_answer(_Dict(space_kind="Space"), trail)[0], m.constants.PRIVATELY)
+
+	def test_a_new_thread_starts_clean(self):
+		# A fresh mention is a thread of its own: the private answer in T1 is not sent to Claude with it,
+		# so it does not make this answer private (requests l1g4pltjtl and lfkm4uct9f on 2026-12-14).
+		doc = _Dict(name="R9", asker="pat@example.com", space="spaces/AAA", space_kind="Space", thread_name="spaces/AAA/threads/T6")
+		turns, trail, asked = self._history(doc, self._space_rows())
+		self.assertEqual(asked["thread_name"], "spaces/AAA/threads/T6")
+		self.assertEqual((turns, trail.unknown), ([], []))
+		# A follow-up in T2, whose answer went in the thread, keeps that answer as context and stays clean.
+		doc.thread_name = "spaces/AAA/threads/T2"
+		turns, trail, _asked = self._history(doc, self._space_rows())
+		self.assertEqual([t["content"] for t in turns], ["q R2", "a R2"])
+		self.assertEqual(trail.unknown, [])
+
+	def test_a_space_question_with_no_thread_has_no_earlier_turns(self):
+		doc = _Dict(name="R9", asker="pat@example.com", space="spaces/AAA", space_kind="Space", thread_name="")
+		turns, trail, asked = self._history(doc, self._space_rows())
+		self.assertIsNone(asked)  # never asked: "any thread" would be the whole space again
+		self.assertEqual((turns, trail.unknown), ([], []))
+
+	def test_a_direct_message_keeps_the_whole_conversation(self):
+		# Unchanged: a direct message's turns come from the conversation, whatever thread Chat gave each.
+		rows = [
+			self._earlier("D1", 40, "Direct message", thread="spaces/DM1/threads/A", space="spaces/DM1"),
+			self._earlier("D2", 20, "Direct message", thread="spaces/DM1/threads/B", space="spaces/DM1"),
+		]
+		doc = _Dict(name="D9", asker="pat@example.com", space="spaces/DM1", space_kind="Direct message", thread_name="spaces/DM1/threads/C")
+		turns, trail, asked = self._history(doc, rows)
+		self.assertNotIn("thread_name", asked)
+		self.assertEqual([t["content"] for t in turns], ["q D1", "a D1", "q D2", "a D2"])
+		self.assertEqual(trail.unknown, [])
 
 	def test_where_to_answer(self):
 		trail = m.agent.Trail()
