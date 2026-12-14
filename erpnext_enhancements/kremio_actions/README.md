@@ -39,7 +39,9 @@ without Kremio Connect. See *Kremio's time clock* in [`workforce/README.md`](../
 needs no method. With it, Kremio Connect checks a clock-out's order only against its own log for
 the person and leaves the rest to `clock`, so a late clock-out can replace the auto-close's guessed
 end. Only a Kremio Connect that knows the feature does that (0.12.0, kremio-connect#44 at
-`924e14e`); an older one ignores it and still refuses such a clock-out, as before. Not offered yet: `day`, `history`, `edits`, `corrections`,
+`924e14e`); an older one ignores it and still refuses such a clock-out, as before. From v1.920.0
+also `sign_in_ended`, but only to a Kremio Connect whose `FEATURE_METHODS` knows it (0.13.0): an
+older one would log "unknown feature" once a day. Not offered yet: `day`, `history`, `edits`, `corrections`,
 `trail`, `visits`, `photos_tab`. The kiosk has every one of them, and each is a thin method over
 an existing `api.time_kiosk` endpoint when it is wanted.
 
@@ -59,6 +61,7 @@ an existing `api.time_kiosk` endpoint when it is wanted.
 | `summary` | `time_kiosk.get_shift_summary` | The clock-out sheet |
 | `photo` | `time_kiosk.record_job_photo` | Registers the photo. Every `photo_count` the app gets (here, `photo_upload`, `status`, `summary`) is uploaded photos only, the same number its clock-out is held to |
 | `photo_upload` | `File`, `time_kiosk.record_job_photo` | Only the caller's own interval and a photo registered on it; JPEG, PNG, HEIC/HEIF or WebP by content as well as name, at most 25 MB; stored private, attached to the interval; idempotent |
+| `sign_in_ended` | `workforce/kremio_sign_out.flag_open_intervals` | Optional (v1.920.0). The person's Kremio sign-in ended: their Open or Paused intervals are flagged for review and they and their supervisor are emailed, unless another live Kremio sign-in remains (`signed_in_elsewhere`: nothing then). Never ends an interval. Kremio Connect calls it as whoever ended the sign-in (Guest for the app's sign-out), so `user` is the token's and this is the one method without `_assert_session` |
 
 **Every time the app sends is epoch milliseconds (UTC)**, and so are `open_spans`,
 `last_event_ms` and `tracking_spans`. `workforce/time_clock.epoch_ms` refuses a boolean, a non-number, a non-finite float
@@ -66,8 +69,9 @@ and anything before 2000, before any value is converted. Inside the site the tim
 site-local datetimes, as everywhere else in Frappe. The instants `status` returns (`started_at`,
 `paused_at`, the consent's `accepted_at`) are ISO 8601 with the site's offset, as the contract asks.
 
-**Every method acts on the signed-in user's own Employee.** No input names an employee, and
-`_assert_session` refuses a `user` that is not `frappe.session.user`.
+**Every method acts on the signed-in user's own Employee,** except `sign_in_ended`, which runs
+after the sign-in is gone. No input names an employee, and `_assert_session` refuses a `user` that
+is not `frappe.session.user`.
 
 **The provider never commits.** Kremio Connect runs each call in a savepoint and records the
 event in the same transaction.

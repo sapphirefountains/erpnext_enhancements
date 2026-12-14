@@ -192,5 +192,46 @@ class TestCloseOneKeepsTheGuessedEnd(unittest.TestCase):
         self.assertEqual((saved["end_time"], saved["auto_close_end"]), (paused_at, paused_at))
 
 
+class TestNotifyRecipients(unittest.TestCase):
+    """v1.920.0: the auto-close's recipients, now also used by ``kremio_sign_out`` for a sign-out
+    while clocked in. The person and their supervisor, enabled users with an email only, each once."""
+
+    EMPLOYEES = {
+        "EMP-1": {"user_id": "tech@example.com", "reports_to": "EMP-2"},
+        "EMP-2": {"user_id": "lead@example.com", "reports_to": None},
+        "EMP-3": {"user_id": "lead@example.com", "reports_to": "EMP-2"},
+        "EMP-4": {"user_id": "gone@example.com", "reports_to": "EMP-5"},
+        "EMP-5": {"user_id": None, "reports_to": None},
+    }
+    USERS = {
+        "tech@example.com": {"email": "tech@example.com", "enabled": 1},
+        "lead@example.com": {"email": "lead@example.com", "enabled": 1},
+        "gone@example.com": {"email": "gone@example.com", "enabled": 0},
+    }
+
+    def recipients(self, employee):
+        from unittest import mock
+
+        def get_value(doctype, name, field, as_dict=False):
+            if doctype == "Employee":
+                return self.EMPLOYEES[name][field]
+            row = self.USERS.get(name)
+            return types.SimpleNamespace(**row) if row else None
+
+        frappe = sys.modules["frappe"]
+        with mock.patch.object(frappe.db, "get_value", get_value, create=True):
+            return sweeper.notify_recipients(employee)
+
+    def test_the_person_and_their_supervisor(self):
+        self.assertEqual(self.recipients("EMP-1"), ["tech@example.com", "lead@example.com"])
+
+    def test_each_once_and_no_supervisor_no_second_address(self):
+        self.assertEqual(self.recipients("EMP-3"), ["lead@example.com"])
+        self.assertEqual(self.recipients("EMP-2"), ["lead@example.com"])
+
+    def test_disabled_users_and_missing_users_are_skipped(self):
+        self.assertEqual(self.recipients("EMP-4"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

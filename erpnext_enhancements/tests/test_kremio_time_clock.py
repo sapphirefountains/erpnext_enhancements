@@ -584,13 +584,14 @@ _SWAPPED = (
 	"erpnext_enhancements.workforce.photo_gate",
 	"erpnext_enhancements.workforce.time_edits",
 	"erpnext_enhancements.workforce.timesheet_lock",
+	"erpnext_enhancements.workforce.kremio_sign_out",
 	"kremio_connect",
 	"kremio_connect.timeclock",
 	"kremio_connect.timeclock.models",
 	"kremio_connect.actions",
 	"kremio_connect.actions.errors",
 )
-_PACKAGE_ATTRS = ("photo_gate", "time_edits", "time_clock", "timesheet_lock")
+_PACKAGE_ATTRS = ("photo_gate", "time_edits", "time_clock", "timesheet_lock", "kremio_sign_out")
 _SAVED_ATTRS = {}
 
 
@@ -2352,8 +2353,44 @@ class Adapter(unittest.TestCase):
 			"summary",
 			"photo",
 			"photo_upload",
+			"sign_in_ended",
 		):
 			self.assertIn(method, self.adapter.SapphireTimeClock.__dict__, method)
+
+	def _with_known_features(self, known):
+		provider_module = types.ModuleType("kremio_connect.timeclock.provider")
+		provider_module.FEATURE_METHODS = {name: () for name in known}
+		with mock.patch.dict(sys.modules):  # _import_adapter puts back only the modules it knows
+			return _import_adapter({**self.fakes, "kremio_connect.timeclock.provider": provider_module})
+
+	def test_sign_in_ended_is_offered_only_to_a_kremio_connect_that_knows_it(self):
+		# Kremio Connect 0.12.0 would log "unknown feature 'sign_in_ended'" once a day.
+		self.assertNotIn("sign_in_ended", self.provider.features)
+		older = self._with_known_features({"pause", "switch", "summary", "photos", "auto_close_end"})
+		self.assertNotIn("sign_in_ended", older.SapphireTimeClock.features)
+		newer = self._with_known_features({"pause", "auto_close_end", "sign_in_ended"})
+		self.assertEqual(
+			newer.SapphireTimeClock.features,
+			frozenset({"pause", "switch", "summary", "photos", "auto_close_end", "sign_in_ended"}),
+		)
+
+	def test_sign_in_ended_reaches_the_flag_as_plain_values(self):
+		calls = []
+		with mock.patch.object(
+			self.adapter.kremio_sign_out, "flag_open_intervals", lambda *args: calls.append(args)
+		):
+			result = self.provider.sign_in_ended(
+				USER, _Model(reason="revoked", ended_ms=M("2026-12-11 11:59:00"), signed_in_elsewhere=True)
+			)
+			self.provider.sign_in_ended(OTHER_USER, {"reason": "signed_out", "ended_ms": 1})
+		self.assertIsNone(result)
+		self.assertEqual(
+			calls,
+			[
+				(USER, "revoked", M("2026-12-11 11:59:00"), True),
+				(OTHER_USER, "signed_out", 1, False),
+			],
+		)
 
 	def test_a_refusal_becomes_kremios_refuse(self):
 		with self.assertRaises(_Refused) as caught:
@@ -2855,6 +2892,33 @@ class Schema(unittest.TestCase):
 			self.assertFalse(
 				"Tracking Setting Change" in text or "tracking_setting_change" in text, path.name
 			)
+
+	def test_the_kremio_sign_out_fields_are_read_only_and_need_no_backfill(self):
+		# v1.920.0. Only the Check carries a default ("0", which the ALTER writes into every existing
+		# row: correct, no interval was flagged before). The time and the note have none, and no patch
+		# writes any of them: schema only.
+		meta = json.loads(JOB_INTERVAL_JSON.read_text(encoding="utf-8"))
+		fields = _fields(JOB_INTERVAL_JSON)
+		expected = {
+			"kremio_signed_out": ("Check", "0"),
+			"kremio_signed_out_at": ("Datetime", None),
+			"kremio_sign_out_note": ("Small Text", None),
+		}
+		for name, (fieldtype, default) in expected.items():
+			field = fields[name]
+			self.assertEqual(
+				(field["fieldtype"], field.get("default"), field.get("read_only"), field.get("no_copy")),
+				(fieldtype, default, 1, 1),
+				name,
+			)
+		order = meta["field_order"]
+		start = order.index("kremio_sign_out_section")
+		self.assertEqual(order[start + 1 : start + 4], list(expected))
+		self.assertGreater(meta["modified"], "2026-12-14 18:00:00.000000")  # or migrate skips the sync
+		for path in [PATCHES_TXT, *(APP / "patches").glob("*.py")]:
+			text = path.read_text(encoding="utf-8")
+			self.assertNotIn("kremio_signed_out", text, path.name)
+			self.assertNotIn("kremio_sign_out_note", text, path.name)
 
 	def test_the_auto_close_fields_have_no_default_and_no_backfill(self):
 		# A default on a normal doctype's new column is written into every existing row by the

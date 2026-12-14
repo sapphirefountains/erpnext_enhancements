@@ -118,6 +118,15 @@ frappe.ui.form.on("Job Interval", {
 				true
 			);
 		}
+		if (frm.doc.kremio_signed_out) {
+			frm.dashboard.add_comment(
+				__("Signed out of Kremio while clocked in: {0}", [
+					frappe.utils.escape_html(frm.doc.kremio_sign_out_note || ""),
+				]),
+				"orange",
+				true
+			);
+		}
 		if (frm.doc.offsite_start) {
 			frm.dashboard.add_comment(
 				__("Clocked in {0} m from the site (geofence {1} m).", [

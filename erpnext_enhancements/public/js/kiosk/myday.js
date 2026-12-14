@@ -191,6 +191,8 @@
     if (hl) out.push(h('span', { class: 'tk-chip ' + hl.cls, text: hl.text + (iv.tracking_coverage_pct != null && iv.tracking_health !== 'Off' ? ' · ' + Math.round(iv.tracking_coverage_pct) + '%' : '') }));
     if (iv.offsite_start) out.push(h('span', { class: 'tk-chip is-amber', text: 'Off-site start' }));
     if (iv.auto_closed) out.push(h('span', { class: 'tk-chip is-red', text: 'Auto-closed' }));
+    // Signed out of the Kremio app while still clocked in: flagged for a look, nothing changed (v1.920.0).
+    if (iv.kremio_signed_out) out.push(h('span', { class: 'tk-chip is-amber', text: 'Signed out of Kremio' }));
     if (iv.corrected) out.push(h('span', { class: 'tk-chip is-accent', text: 'Corrected' }));
     if (iv.planned_break_minutes) out.push(h('span', { class: 'tk-chip', text: 'Break ' + iv.planned_break_minutes + 'm' }));
     if (iv.photo_count) out.push(h('span', { class: 'tk-chip', text: iv.photo_count + (iv.photo_count === 1 ? ' photo' : ' photos') }));
@@ -237,6 +239,7 @@
     if (hl) add('Tracking', hl.text + (iv.tracking_coverage_pct != null ? ' (' + Math.round(iv.tracking_coverage_pct) + '% covered)' : ''), hl.cls);
     if (iv.offsite_start) add('Clock-in', 'Off-site', 'is-amber');
     if (iv.auto_closed) add('Closed by', 'the system (no clock-out)', 'is-red');
+    if (iv.kremio_signed_out) add('Kremio', 'Signed out while clocked in.' + (iv.end_time ? '' : ' Clock out if you have stopped.'), 'is-amber');
     if (iv.corrected) add('Corrected', 'Yes', 'is-green');
     if (iv.edit_approval === 'Waiting') add('Payroll', 'Not counted until a manager approves this edit', 'is-amber');
     if (iv.edit_approval === 'Sent Back') {
