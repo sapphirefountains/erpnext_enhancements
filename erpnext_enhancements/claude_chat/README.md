@@ -146,6 +146,17 @@ An earlier private answer in the same thread makes the next one there private to
 Claude's context; a new thread starts clean ([Known limits](#known-limits)). So does a result the rule
 cannot parse, more than 60 records in all, or a check that runs past its 60-second budget.
 
+**Claude is steered toward what the rule can check.** In a space, the system prompt names the tools in
+the table above that can keep an answer in the thread, among those the person was given: the record
+tools (`get_document`, `fetch`, `search`, `search_documents`, `list_documents`) and the ones that read no
+record. It tells Claude to use them first whenever they can answer. To say how a project stands, for
+example, it should read the Project itself rather than ask an overview tool. It should use another tool
+only when they cannot answer, and accept that the answer then goes privately. The names come from
+`room.CHECKABLE_READ_TOOLS`, the set the rule itself decides by, so the two cannot drift apart. This is
+guidance only: every ticked tool is still offered in a space, and the rule still decides where each
+answer goes. A direct message's prompt has no such line. Before v1.918.0 nothing told Claude, so a
+plain status question in a fresh space went to `project_status_overview` and was answered privately.
+
 **Who is in the space.** The Chat API's member list, read as the app (`spaces.members.list`, with
 Google Groups shown). The answer is private when the list is empty or cannot be read, when it does not
 include the asker (so it is not the whole list), when a Google Group is a member, when there are more
@@ -396,7 +407,11 @@ until **Test connection** passes every check.
 - **A space that hides its member list from apps** gets private answers only: the rule cannot see
   everyone, so it never posts in the thread.
 - **Most app tools make an answer private in a space**, because their boards and summaries read
-  records the rule cannot list. Ask about one record, or a list, to get an answer in the thread.
+  records the rule cannot list. Claude is told to answer from the record tools first there
+  ([above](#answers-in-a-space-the-room-rule)), so a question about one record, or a list, can be
+  answered in the thread. A question only an app tool can answer, such as a board, a dashboard or a
+  route, still goes privately, and Claude may still pick an app tool when it judges the plain reads
+  cannot answer.
 - **A private answer keeps its own thread private, and only that thread.** With each question Claude
   is sent the asker's earlier questions and answers from the same conversation (the last six, from
   the last two hours). In a space the conversation is the **thread**: a new mention starts a thread of
@@ -407,7 +422,7 @@ until **Test connection** passes every check.
   again, mention the app in a new message rather than a reply. That message starts without the earlier
   answers, so it has to say what it is about. A question in a space that arrives with no thread name
   gets no earlier answers at all. Direct messages keep the whole conversation, whatever thread Chat
-  gives each message. Before v1.917.1 the earlier answers came from the whole space, so one private
+  gives each message. Before v1.918.0 the earlier answers came from the whole space, so one private
   answer (a dashboard tool's, say) made every later answer by that person in the space private, and
   each one restarted the two hours.
 - **A list is answered in a thread only where nobody's list is narrowed.** A Permission Query server

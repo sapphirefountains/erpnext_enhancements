@@ -7,7 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.917.1] - 2026-12-14
+## [1.918.0] - 2026-12-14
+
+Claude in Google Chat answers in a space's thread far less often than it could. This release removes two
+reasons for that. MINOR rather than PATCH: Claude now chooses its tools differently in every space
+answer, which is new behaviour, not only a repair.
+
+### Changed
+
+- **Claude in Google Chat: in a space, Claude is steered toward the tools the room rule can check**
+  (the operations manager, 2026-12-14). Under the room rule (`claude_chat/room.py`) the thread can
+  receive only answers drawn from the record tools (`get_document`, `fetch`, `search`,
+  `search_documents`, `list_documents`) and from the tools that read no record (`NO_RECORD_TOOLS`).
+  Any other app tool's board or summary reads records the rule cannot list, so the whole answer goes
+  privately. Nothing told Claude this, and it naturally reached for the app tools. On prod on 2026-12-14,
+  the first question in a fresh space, a status question about one Project, was answered through
+  `project_status_overview` and went privately, and so did an earlier one through `kpi_dashboard_status`.
+  So in a space most natural questions got private answers.
+  - **A space's system prompt now has one more line.** It names, among the tools this person was given,
+    the ones the rule can check, and tells Claude to use them first whenever they can answer. To say how
+    a project stands, for example, it should read the Project itself rather than an overview of it. It
+    should use another tool only when they cannot answer, and accept that the answer then goes
+    privately (`agent.room_rule`, the `ROOM` line of `STATIC_SYSTEM`).
+  - **The names come from the rule's own set, never a copy.** `room.CHECKABLE_READ_TOOLS` is the union
+    of the two sets `records_from_call` decides by, and the prompt reads it.
+  - **Guidance only.** The rule is not loosened, and no tool is withheld in a space: every ticked tool is
+    still offered, Claude may still pick an app tool, and the rule still decides where each answer
+    goes. Direct messages are unchanged and their prompt has no such line. The line sits in the cached
+    static block, which now differs with the person's tools. The tool definitions come before it in the
+    cached prefix and already differ with them, so nothing that was cached stops being cached.
+  - Bench-free tests in `tests/test_claude_chat.py`:
+    - A space's prompt names every checkable tool offered and no other tool; a direct message's prompt
+      names none. Only the tools offered are named, and with none checkable there is no line.
+    - `converse` offers a space exactly the tools it offers a direct message.
+    - For every read tool, `records_from_call` makes the answer private exactly when the tool is
+      outside `CHECKABLE_READ_TOOLS`.
+    - Each of these was checked by breaking the thing it guards: the line in a direct message, the set
+      drifting from the rule, and `converse` not passing the tools.
 
 ### Fixed
 

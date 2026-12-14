@@ -1276,6 +1276,19 @@ class TestAgent(unittest.TestCase):
 		)
 		self.assertEqual(usage["cache_read_tokens"], 2000)
 
+	def test_a_space_is_steered_but_offered_every_tool_a_direct_message_is(self):
+		# Guidance only: the space's prompt names the tools the room rule can check, from the tools
+		# actually offered, and no tool is withheld from a space.
+		answers = []
+		for doc in (self.doc, _Dict(self.doc, space_kind="Space", thread_name="spaces/AAA/threads/T1")):
+			anthropic_stub.script[:] = [_response("end_turn", _block(type="text", text="Done."))]
+			m.agent.converse(doc, self.reply)
+			answers.append(anthropic_stub.calls[-1])
+		direct, space = answers
+		self.assertEqual([t["name"] for t in space["tools"]], [t["name"] for t in direct["tools"]])
+		self.assertIn("It can check get_document, search_documents, whose records it can list.", space["system"][0]["text"])
+		self.assertNotIn("room rule", direct["system"][0]["text"])
+
 	def test_a_tool_outside_the_list_is_refused(self):
 		text, failed = m.agent.run_tool(registry_stub.Registry(), "create_document", {}, {"get_document"})
 		self.assertTrue(failed)
@@ -1546,6 +1559,17 @@ class TestRoom(unittest.TestCase):
 
 	def records(self, name, arguments=None, result=None):
 		return m.room.records_from_call(name, arguments or {}, result)
+
+	def test_the_tools_a_space_prompt_names_are_the_tools_the_rule_can_check(self):
+		# agent.room_rule names room.CHECKABLE_READ_TOOLS as the tools that keep an answer in the thread.
+		# The rule must decide by exactly that set: every read tool outside it makes the answer private,
+		# and none inside it does merely for being called.
+		arguments = {"doctype": "Project", "name": "PRJ-1", "id": "Project/PRJ-1"}
+		for name in m.constants.READ_TOOLS:
+			_records, unknown = self.records(name, arguments, json.dumps({"results": []}))
+			cannot_list = unknown == f"{name} reads records the room rule cannot list"
+			self.assertEqual(cannot_list, name not in m.room.CHECKABLE_READ_TOOLS, name)
+		self.assertLessEqual(m.room.CHECKABLE_READ_TOOLS, set(m.constants.READ_TOOLS))
 
 	def test_a_named_record_and_the_records_in_its_result_but_not_its_child_rows(self):
 		result = json.dumps(
@@ -2385,6 +2409,34 @@ class TestWrites(unittest.TestCase):
 		self.assertIn("You can only read", read_only)
 		self.assertIn("confirms in ERPNext", changes)
 		self.assertNotIn("CHANGES", read_only + changes)
+		self.assertNotIn("ROOM", read_only + changes)
+
+	def test_a_space_prompt_names_the_tools_the_room_rule_can_check(self):
+		# In a space Claude is steered toward the tools the rule can clear for the thread, named from the
+		# set the rule decides by (room.CHECKABLE_READ_TOOLS). A direct message's prompt names none.
+		url = "https://erp.example.com"
+		space = _Dict(asker="pat@example.com", space_kind="Space", question_truncated=0)
+		direct = _Dict(asker="pat@example.com", space_kind="Direct message", question_truncated=0)
+		offered = list(m.constants.READ_TOOLS)
+		checkable = set(offered) & m.room.CHECKABLE_READ_TOOLS
+		self.assertTrue({"get_document", "list_documents", "search_documents"} <= checkable)
+		in_space = m.agent.system_blocks(space, url, tool_names=offered)[0]["text"]
+		in_dm = m.agent.system_blocks(direct, url, tool_names=offered)[0]["text"]
+		for name in checkable:
+			self.assertRegex(in_space, rf"\b{name}\b")
+			self.assertNotRegex(in_dm, rf"\b{name}\b")
+		for name in set(offered) - checkable:
+			self.assertNotRegex(in_space, rf"\b{name}\b", "an app tool is never named, so never suggested")
+		self.assertIn("room rule can check", in_space)
+		self.assertIn("goes to the person privately", in_space)  # an app tool may still be used
+		self.assertNotIn("room rule", in_dm)
+		self.assertNotIn("ROOM", in_space + in_dm)
+		# It names only what this person was given, and a space with nothing checkable gets no line.
+		some = m.agent.system_blocks(space, url, tool_names=["project_status_overview", "get_document", "water_calc"])[0]["text"]
+		self.assertIn("get_document, whose records it can list; and water_calc, which read no record", some)
+		self.assertNotRegex(some, r"\bsearch_documents\b|\bproject_status_overview\b")
+		bare = m.agent.system_blocks(space, url, tool_names=["project_status_overview"])[0]["text"]
+		self.assertEqual(bare, m.agent.system_blocks(direct, url, tool_names=["project_status_overview"])[0]["text"])
 
 	def test_a_change_is_not_proposed_once_changes_are_switched_off(self):
 		class Registry:

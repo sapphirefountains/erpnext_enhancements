@@ -27,6 +27,10 @@ call, the ERPNext records the result put in front of Claude:
 * **Any other tool** reads records the rule cannot list (an app tool's board or summary), so the answer
   is private. So is an answer whose conversation history holds an earlier private answer.
 
+In a space, the system prompt names the read tools the rule can check (``CHECKABLE_READ_TOOLS``) and
+tells Claude to use them first when they can answer. That is guidance only: every tool ticked is still
+offered, and this rule still decides where each answer goes.
+
 **Who is in the space** (:func:`classify_members`, pure). The Chat API's member list, read as the app.
 It is answered privately when the list is empty or could not be read, when it does not include the
 asker (so it is not the whole list), when a Google Group is a member (its people cannot be checked),
@@ -66,6 +70,11 @@ from erpnext_enhancements.claude_chat import constants as c
 _NAMED = {"get_document": ("doctype", "name"), "update_document": ("doctype", "name")}
 #: Tools whose result is made of records the rule can list (with the WRITE_TOOLS).
 _RECORD_RESULTS = frozenset({"get_document", "fetch", "search", "search_documents", "list_documents"})
+#: The read tools whose calls the rule can check: their records are listed, or they read none. Any other
+#: read tool makes an answer private. In a space the system prompt names these, so Claude reaches for
+#: them first (``agent.room_rule``). The prompt reads this set rather than a copy of it, and the rule
+#: below takes its own decisions from the same two sets, so the two cannot drift apart.
+CHECKABLE_READ_TOOLS = _RECORD_RESULTS | c.NO_RECORD_TOOLS
 
 
 def records_from_call(name, arguments, result):
