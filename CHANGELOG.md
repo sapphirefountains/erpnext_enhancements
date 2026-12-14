@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.916.0] - 2026-12-14
+
+### Added
+
+- **Apply to all fountains: one water feature's work done, copied to the visit's other features**
+  (the operations manager, 2026-12-14). On a site visit each water feature has its own checklist, and a
+  technician ticked every line on every fountain, which takes a long time on a site with thirteen of
+  them. Now they fill in one fountain and press **Apply to all fountains**: in the Visit Wizard under
+  the Cleaning and Inspection steps of a fountain's own tab, and on the visit's form under **Tools**.
+  - **A dialog first.** It names the fountain to copy from (the tab on screen; any other can be picked)
+    and lists every other fountain by name, each ticked and each untickable, with how many lines would
+    be filled, how many already have an answer and are left as they are, and which **required** lines
+    would still be blank afterwards. Readings are the usual ones, and they would stop the visit going
+    for review, so the dialog says so rather than copying them. It also names the source's lines it will
+    not copy, and why. Two fountains with the same item name are told apart by their serial number.
+  - **Only work done is copied:** a cleaning task marked done, and an inspection answer that says the
+    line passed (Pass, Good, OK, Nothing outstanding, read from the forms on prod), and only onto a line
+    that offers that same answer. N/A, Fail, Replace, Other, Yes and No are never copied: each is a call
+    made at one fountain, and a Yes can be a reading in disguise ("Was ORP and pH in spec on arrival?").
+  - **Never copied:** readings and every other number (chemicals and their amounts), notes and details,
+    photos, follow-ups and signatures. They stay blank on each fountain, so nothing is invented.
+  - **Never overwritten.** A line is filled only when nothing was entered on it: no answer, no note, no
+    photo. Everything else is left as it was and counted, and the technician is told "N items filled, M
+    left as they were".
+  - **The same line** is the same table, section and wording, at the same position among lines that
+    share all three. Each fountain can have its own form, so a line only one form has is left alone.
+    Whole-site rows (a form ticked Once per Site Visit) belong to no fountain and are never touched.
+  - **The ordinary save.** New endpoints `api/maintenance_visit.preview_apply_to_all` (GET, POST; changes
+    nothing) and `apply_to_all` (POST) change the rows and call `doc.save()`, as the wizard's autosave
+    does, so permissions, the record's `validate`, the workflow and the out-of-date check apply as to any
+    edit, and the review digest still goes out when the visit is sent for review, not before. Both need
+    write on a draft site visit with more than one water feature. The wizard sends anything not yet saved
+    first and refuses ("Try again once it says Saved") when it cannot; the form asks to be saved first.
+    Nothing is saved when there is nothing to fill.
+  - **The trail.** Each copy leaves an `Info` note on the visit's timeline, "Applied to all fountains:
+    the work done on North was copied to South, East", with each fountain's counts and every line filled.
+    Who and when are the note's own author and time. An `Info` note rather than a `Comment` because
+    anyone who can read a visit can type a Comment, and the reviewer has to be able to trust this one.
+    The **Visit Review** page shows it in the visit's Review history ("… used Apply to all fountains: …"),
+    so a reviewer can tell copied answers from ones entered on each fountain.
+  - The rules live in `sapphire_maintenance/apply_to_all.py`, which imports nothing from frappe.
+    `tests/test_visit_apply_to_all.py` (its own CI step) runs them, both endpoints against a frappe stub,
+    the Review history event and the wizard's dialog text in node; `scripts/test_visit_review_history.js`
+    checks the new event is escaped.
+  - Frappe writes a Select option's label and a MultiCheck option's label and value into the page as
+    HTML, so both dialogs escape the fountains' names and the form's checkboxes carry positions, not
+    serial numbers.
+
 ## [1.915.0] - 2026-12-14
 
 ### Added

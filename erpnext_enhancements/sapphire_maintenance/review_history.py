@@ -20,6 +20,10 @@ it on 2026-11-30), so a review's record is the timeline its decisions already wr
 * ``approve_visit`` adds "Chemicals billed as: …" (``chemical_billing.describe_choices``).
 * The visit's own fields say who signed it and when (technician, client), and each Visit Sign-Off
   Request says when a sign-off link was emailed.
+* **Apply to all fountains** (v1.916.0) leaves an ``Info`` note starting "Applied to all
+  fountains:" (``apply_to_all.TRAIL_PREFIX``): which feature's work was copied to which, and every
+  line filled. Shown as a ``copied`` event, so a reviewer can tell copied answers from ones typed
+  on each fountain. Only the server writes ``Info`` notes: the comment box makes a ``Comment``.
 
 **Which visits.** One row per visit with at least one decision (approved or sent back), newest
 decision first. The filters choose *decisions*: "sent back by the operations manager in November" lists every visit
@@ -47,6 +51,9 @@ import re
 import frappe
 from frappe import _
 from frappe.utils import cint, get_datetime, getdate
+
+# Imports nothing from frappe.
+from erpnext_enhancements.sapphire_maintenance.apply_to_all import TRAIL_PREFIX as COPIED_PREFIX
 
 DOCTYPE = "Sapphire Maintenance Record"
 CREW = "Sapphire Visit Crew Member"
@@ -119,6 +126,12 @@ def timeline(comments, visit=None, requests=(), states=None, names=None):
 				notes.append((comment, text[len(SENT_BACK_PREFIX) :].strip()))
 			elif text.startswith(CHEMICALS_PREFIX):
 				chemicals.append((comment, text[len(CHEMICALS_PREFIX) :].strip().rstrip(".")))
+		elif comment.get("comment_type") == "Info" and text.startswith(COPIED_PREFIX):
+			# Apply to all fountains (v1.916.0). Written by api/maintenance_visit.apply_to_all
+			# alone, so it is shown as what it says, by whoever did it.
+			event = _event("copied", comment.get("creation"), comment.get("owner"), names)
+			event["text"] = text[len(COPIED_PREFIX) :].strip()
+			events.append(event)
 
 	# Both notes are plain Comments, and frappe's add_comment needs only read on the visit, so
 	# anyone who can read it can write one. A note counts as part of a decision only when the
@@ -511,7 +524,8 @@ def _people(visit):
 
 
 def _comments(names):
-	"""``{visit: [Comment]}``: its workflow comments and the notes the decisions leave."""
+	"""``{visit: [Comment]}``: its workflow comments, the notes the decisions leave, and the
+	``Info`` notes, of which :func:`timeline` reads only Apply to all fountains'."""
 	out = {}
 	if not names:
 		return out
@@ -520,7 +534,7 @@ def _comments(names):
 		filters={
 			"reference_doctype": DOCTYPE,
 			"reference_name": ["in", list(names)],
-			"comment_type": ["in", ["Workflow", "Comment"]],
+			"comment_type": ["in", ["Workflow", "Comment", "Info"]],
 		},
 		fields=["reference_name", "comment_type", "content", "owner", "creation"],
 		order_by="creation asc",

@@ -120,6 +120,172 @@ function ee_setup_dictation(frm) {
 	}, __("Tools"));
 }
 
+// Apply to all fountains (v1.916.0): the Visit Wizard's button, on the form. Copies the work done
+// on one water feature of a site visit to the visit's other features; the server decides what is
+// copied and saves the visit (api/maintenance_visit.preview_apply_to_all / apply_to_all, rules in
+// sapphire_maintenance/apply_to_all.py). The water features are the ones the rows are tagged with,
+// as on the server (features()): a visit for one feature has none to copy between.
+function ee_copy_features(frm) {
+	if (frm.doc.serial_no) return [];
+	const seen = [];
+	["chemistry_readings", "consumables", "maintenance_results", "cleaning_tasks"].forEach((table) =>
+		(frm.doc[table] || []).forEach((row) => {
+			if (row.serial_no && !seen.includes(row.serial_no)) seen.push(row.serial_no);
+		})
+	);
+	return seen.length > 1 ? seen : [];
+}
+
+// MultiCheck writes an option's label and value into its markup as they are, so the label (a
+// Serial No's item name) is escaped here and the value is the target's position, never its name.
+function ee_apply_all_targets(summary) {
+	return (summary.targets || []).map((target, index) => ({
+		label: __("{0}: {1} to fill, {2} already answered and left as they are", [
+			frappe.utils.escape_html(String(target.label == null ? "" : target.label)),
+			Number(target.fill) || 0,
+			Number(target.kept) || 0,
+		]),
+		value: String(index),
+		checked: 1,
+	}));
+}
+
+function ee_apply_all_notes(summary) {
+	const esc = (text) => frappe.utils.escape_html(String(text == null ? "" : text));
+	const notes = [
+		__("Copies tasks marked done and inspection lines that passed, only onto lines nothing was entered on."),
+		__("Never copied: readings, chemicals and amounts, notes, photos, follow-ups and signatures."),
+	];
+	if (!Number(summary.copyable)) {
+		notes.push(`<b>${__("Nothing on {0} to copy yet.", [esc(summary.source_label)])}</b>`);
+	}
+	(summary.targets || []).forEach((target) => {
+		if ((target.still_needed || []).length) {
+			notes.push(
+				__("Still required on {0}, by hand: {1}", [esc(target.label), esc(target.still_needed.join(", "))])
+			);
+		}
+	});
+	if ((summary.not_copied || []).length) {
+		notes.push(
+			__("Not copied from {0}, because each fountain needs its own answer: {1}", [
+				esc(summary.source_label),
+				esc(summary.not_copied.join(", ")),
+			])
+		);
+	}
+	return `<div class="text-muted small">${notes.map((note) => `<p>${note}</p>`).join("")}</div>`;
+}
+
+function ee_apply_to_all(frm) {
+	if (frm.is_dirty()) {
+		frappe.msgprint(__("Save the visit first: Apply to all fountains copies what is saved."));
+		return;
+	}
+	const record = frm.doc.name;
+	const preview = (source) =>
+		frappe.call({
+			method: "erpnext_enhancements.api.maintenance_visit.preview_apply_to_all",
+			args: { record, source },
+		});
+	preview(null).then((r) => {
+		let summary = r.message || {};
+		let ticket = 0;
+		const dialog = new frappe.ui.Dialog({
+			title: __("Apply to all fountains"),
+			fields: [
+				{
+					fieldname: "source",
+					fieldtype: "Select",
+					label: __("Copy the work done on"),
+					reqd: 1,
+					// Escaped: frappe writes a Select option's label in with .html().
+					options: (summary.features || []).map((feature) => ({
+						label: frappe.utils.escape_html(String(feature.label == null ? "" : feature.label)),
+						value: feature.serial,
+					})),
+					default: summary.source,
+				},
+				{
+					fieldname: "targets",
+					fieldtype: "MultiCheck",
+					label: __("Copy to"),
+					columns: 1,
+					sort_options: 0,
+					options: ee_apply_all_targets(summary),
+				},
+				{ fieldname: "notes", fieldtype: "HTML" },
+			],
+			primary_action_label: __("Apply"),
+			primary_action: (values) => {
+				if (!Number(summary.copyable)) {
+					frappe.msgprint(__("Nothing on {0} to copy yet.", [frappe.utils.escape_html(summary.source_label || "")]));
+					return;
+				}
+				const targets = (values.targets || [])
+					.map((index) => ((summary.targets || [])[Number(index)] || {}).serial)
+					.filter(Boolean);
+				if (!targets.length) {
+					frappe.msgprint(__("Tick at least one water feature to fill."));
+					return;
+				}
+				dialog.disable_primary_action();
+				frappe
+					.call({
+						method: "erpnext_enhancements.api.maintenance_visit.apply_to_all",
+						args: {
+							record,
+							source: summary.source,
+							targets: JSON.stringify(targets),
+							modified: frm.doc.modified,
+						},
+						freeze: true,
+						freeze_message: __("Applying…"),
+					})
+					.then((applied) => {
+						dialog.hide();
+						const result = applied.message || {};
+						frm.reload_doc();
+						frappe.msgprint({
+							title: __("Applied to all fountains"),
+							indicator: Number(result.filled) ? "green" : "orange",
+							message: __("{0} items filled, {1} left as they were.", [
+								Number(result.filled) || 0,
+								Number(result.kept) || 0,
+							]),
+						});
+					})
+					.catch(() => dialog.enable_primary_action());
+			},
+		});
+		const paint = () => {
+			dialog.set_df_property("targets", "options", ee_apply_all_targets(summary));
+			dialog.fields_dict.targets.refresh();
+			dialog.fields_dict.notes.$wrapper.html(ee_apply_all_notes(summary));
+		};
+		dialog.fields_dict.source.$input.on("change", () => {
+			const source = dialog.get_value("source");
+			if (!source || source === summary.source) return;
+			const mine = ++ticket;
+			dialog.disable_primary_action();
+			preview(source)
+				.then((answer) => {
+					if (mine !== ticket) return;
+					summary = answer.message || {};
+					paint();
+					dialog.enable_primary_action();
+				})
+				.catch(() => {
+					if (mine !== ticket) return;
+					dialog.set_value("source", summary.source);
+					dialog.enable_primary_action();
+				});
+		});
+		paint();
+		dialog.show();
+	});
+}
+
 // Tiny inline SVG sparkline for the dashboard chemistry trends.
 function ee_sparkline(points, min_value, max_value) {
 	if (!points || points.length < 2) return "";
@@ -277,6 +443,10 @@ frappe.ui.form.on("Sapphire Maintenance Record", {
 			frm.add_custom_button(__("Open Visit Wizard"), () => {
 				frappe.set_route("visit-wizard", frm.doc.name);
 			});
+			// v1.916.0: one water feature's work done, copied to the visit's other features.
+			if (ee_copy_features(frm).length && frappe.model.can_write(frm.doctype)) {
+				frm.add_custom_button(__("Apply to all fountains"), () => ee_apply_to_all(frm), __("Tools"));
+			}
 		}
 
 		ee_setup_dictation(frm);

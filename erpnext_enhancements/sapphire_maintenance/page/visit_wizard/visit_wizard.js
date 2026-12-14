@@ -164,6 +164,14 @@ const VZ_STYLE = `
 .vz-done-screen{text-align:center;padding:48px 16px;}
 .vz-done-screen .vz-done-icon{font-size:52px;}
 .vz-readonly .vz-card,.vz-readonly .vz-nav{pointer-events:none;opacity:.75;}
+.vz-apply-all .vz-add-btn{margin-top:8px;}
+.vz-apply-intro{font-size:14px;line-height:1.45;margin-bottom:8px;}
+.vz-apply-never{font-size:13px;color:var(--text-muted);line-height:1.45;margin:8px 0;}
+.vz-apply-head{font-size:13px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.03em;margin:12px 0 6px;}
+.vz-apply-target{display:flex;align-items:flex-start;gap:10px;padding:8px 0;border-top:1px solid var(--border-color);font-weight:400;cursor:pointer;}
+.vz-apply-target input{width:22px;height:22px;flex:0 0 22px;margin-top:2px;}
+.vz-apply-target small{color:var(--text-muted);font-size:13px;}
+.vz-apply-need{font-size:13px;color:#92400e;margin-top:2px;}
 `;
 
 // Two kinds of authored text reach this page and they need opposite treatment.
@@ -285,6 +293,63 @@ function vz_required_chip(table, row) {
 // The Whole site tab's key (v1.634.0): rows of a form ticked Once per Site Visit carry no
 // serial_no. Not "" because an empty feature reads as "no tab" in the route and in go().
 const VZ_SITE = "whole-site";
+
+// Apply to all fountains (v1.916.0): the dialog's body and the message after it, from what
+// api/maintenance_visit.preview_apply_to_all and apply_to_all answer. The rules (what is copied,
+// what counts as entered, which line is the same line) are the server's alone, in
+// sapphire_maintenance/apply_to_all.py; these only show its answer, every name escaped.
+function vz_apply_all_body(summary) {
+	const esc = (text) => frappe.utils.escape_html(String(text == null ? "" : text));
+	const count = (value) => Number(value) || 0;
+	let html = `<div class="vz-apply-intro">${__(
+		"Marks the same work complete on the fountains ticked below: tasks marked done and inspection lines that passed on {0}. Only lines nothing was entered on are filled.",
+		[`<b>${esc(summary.source_label)}</b>`]
+	)}</div>`;
+	html += `<div class="vz-apply-never">${__(
+		"Never copied: readings, chemicals and amounts, notes, photos, follow-ups and signatures. Enter those on each fountain."
+	)}</div>`;
+	if (!count(summary.copyable)) {
+		html += `<div class="vz-banner vz-banner-red">${__(
+			"Nothing on {0} to copy yet. Mark its tasks done or its inspection lines Pass first.",
+			[esc(summary.source_label)]
+		)}</div>`;
+	}
+	html += `<div class="vz-apply-head">${__("Copy to")}</div>`;
+	(summary.targets || []).forEach((target) => {
+		const needed = target.still_needed || [];
+		const need = needed.length
+			? `<div class="vz-apply-need">${__("Still required here, by hand: {0}", [esc(needed.join(", "))])}</div>`
+			: "";
+		html += `<label class="vz-apply-target"><input type="checkbox" data-serial="${esc(target.serial)}" checked>
+			<span><b>${esc(target.label)}</b><br><small>${__("{0} to fill, {1} already answered and left as they are", [
+				count(target.fill),
+				count(target.kept),
+			])}</small>${need}</span></label>`;
+	});
+	const skipped = summary.not_copied || [];
+	if (skipped.length) {
+		html += `<div class="vz-apply-never">${__("Not copied from {0}, because each fountain needs its own answer: {1}", [
+			esc(summary.source_label),
+			esc(skipped.join(", ")),
+		])}</div>`;
+	}
+	return html;
+}
+
+function vz_apply_all_result(result) {
+	const esc = (text) => frappe.utils.escape_html(String(text == null ? "" : text));
+	const count = (value) => Number(value) || 0;
+	const lines = [
+		`<b>${__("{0} items filled, {1} left as they were.", [count(result.filled), count(result.kept)])}</b>`,
+	];
+	(result.targets || []).forEach((target) => {
+		let line = `${esc(target.label)}: ${__("{0} filled, {1} left as they were", [count(target.fill), count(target.kept)])}`;
+		const needed = target.still_needed || [];
+		if (needed.length) line += `. ${__("Still required by hand: {0}", [esc(needed.join(", "))])}`;
+		lines.push(line);
+	});
+	return lines.join("<br>");
+}
 
 function vz_plain_html(value) {
 	return frappe.utils.escape_html(String(value == null ? "" : value)).replace(/\n/g, "<br>");
@@ -3885,6 +3950,7 @@ class VisitWizard {
 
 	render_results() {
 		this.render_step_groups("maintenance_results", (row) => this.result_card(row));
+		this.render_apply_to_all();
 	}
 
 	result_card(row) {
@@ -3956,6 +4022,7 @@ class VisitWizard {
 
 	render_tasks() {
 		this.render_step_groups("cleaning_tasks", (row) => this.task_card(row));
+		this.render_apply_to_all();
 	}
 
 	// Tap the task for done, N/A for a task this visit does not need (v1.598.0), and a note for
@@ -4017,6 +4084,184 @@ class VisitWizard {
 		this.bind_photo($card.find(".vz-photo-btn"), "cleaning_tasks", row);
 		paint();
 		return $card;
+	}
+
+	// ----- Apply to all fountains (v1.916.0) -------------------------------------
+	//
+	// The operations manager, 2026-12-14: on a site visit the technician filled every line for
+	// every fountain. Fill one in, then copy its work done to the others in one step. The server
+	// decides everything (api/maintenance_visit.apply_to_all, sapphire_maintenance/
+	// apply_to_all.py): only tasks done and inspection lines that passed, only onto lines nothing
+	// was entered on, and never a reading, a quantity, a note, a photo or a signature. It saves
+	// the visit the ordinary way and leaves a note on its timeline. Offered on the two steps whose
+	// answers are work done, on a water feature's own tab.
+
+	copy_features() {
+		return (this.features || []).filter((feature) => feature !== VZ_SITE);
+	}
+
+	render_apply_to_all() {
+		const features = this.copy_features();
+		if (this.doc.docstatus !== 0 || features.length < 2 || !features.includes(this.feature)) return;
+		const $card = $(`
+			<div class="vz-card vz-apply-all">
+				<div class="vz-card-sub">${__(
+					"Same work on every fountain? Copy what is done here to the others. Readings, chemicals, notes and photos are never copied."
+				)}</div>
+				<button type="button" class="vz-add-btn">${__("Apply to all fountains")}</button>
+			</div>
+		`);
+		$card.find("button").on("click", () => this.open_apply_to_all());
+		this.$wrap.append($card);
+	}
+
+	// What is on screen goes to the server first: the copy is made from the server's version of
+	// the visit, and the optimistic lock needs the `modified` this page holds to be current.
+	open_apply_to_all() {
+		if (this._applying || !this.doc) return;
+		const doc = this.doc;
+		const source = this.feature;
+		this._applying = true;
+		this.commit_input();
+		// A save already on the wire lands first (it never rejects: track_save), then the rest goes.
+		Promise.resolve(this._saving[doc.name])
+			.then(() => (doc === this.doc ? this.flush_save() : null))
+			.catch(() => {})
+			.then(() => {
+				if (doc !== this.doc) return null;
+				if (this.has_dirty() || this._inflight[doc.name]) {
+					frappe.msgprint({
+						title: __("Not sent yet"),
+						indicator: "orange",
+						message: __(
+							"Apply to all fountains needs your answers on the server first. Try again once it says Saved."
+						),
+					});
+					return null;
+				}
+				return frappe.call({
+					method: "erpnext_enhancements.api.maintenance_visit.preview_apply_to_all",
+					args: { record: doc.name, source },
+				});
+			})
+			.then((r) => {
+				this._applying = false;
+				if (r && doc === this.doc) this.apply_to_all_dialog(r.message || {});
+			})
+			.catch(() => {
+				// frappe has already said why (no signal, or the server refused).
+				this._applying = false;
+			});
+	}
+
+	apply_to_all_dialog(first) {
+		const doc = this.doc;
+		let summary = first;
+		let ticket = 0;
+		const dialog = new frappe.ui.Dialog({
+			title: __("Apply to all fountains"),
+			fields: [
+				{
+					fieldname: "source",
+					fieldtype: "Select",
+					label: __("Copy the work done on"),
+					reqd: 1,
+					// Escaped: frappe writes a Select option's label in with .html().
+					options: (first.features || []).map((feature) => ({
+						label: frappe.utils.escape_html(String(feature.label == null ? "" : feature.label)),
+						value: feature.serial,
+					})),
+					default: first.source,
+				},
+				{ fieldname: "plan", fieldtype: "HTML" },
+			],
+			primary_action_label: __("Apply"),
+			primary_action: () => {
+				if (!Number(summary.copyable)) {
+					frappe.msgprint(__("Nothing on {0} to copy yet.", [frappe.utils.escape_html(summary.source_label || "")]));
+					return;
+				}
+				const targets = dialog.fields_dict.plan.$wrapper
+					.find("input[data-serial]:checked")
+					.map((_index, input) => $(input).attr("data-serial"))
+					.get();
+				if (!targets.length) {
+					frappe.msgprint(__("Tick at least one water feature to fill."));
+					return;
+				}
+				dialog.disable_primary_action();
+				dialog.set_message(__("Applying…"));
+				frappe
+					.call({
+						method: "erpnext_enhancements.api.maintenance_visit.apply_to_all",
+						args: {
+							record: doc.name,
+							source: summary.source,
+							targets: JSON.stringify(targets),
+							modified: doc.modified,
+						},
+					})
+					.then((r) => {
+						dialog.hide();
+						this.applied(doc, r.message || {});
+					})
+					.catch(() => {
+						dialog.clear_message();
+						dialog.enable_primary_action();
+					});
+			},
+		});
+		const paint = () => dialog.fields_dict.plan.$wrapper.html(vz_apply_all_body(summary));
+		// Another source: ask again, and paint only the newest answer.
+		dialog.fields_dict.source.$input.on("change", () => {
+			const source = dialog.get_value("source");
+			if (!source || source === summary.source) return;
+			const mine = ++ticket;
+			dialog.disable_primary_action();
+			frappe
+				.call({
+					method: "erpnext_enhancements.api.maintenance_visit.preview_apply_to_all",
+					args: { record: doc.name, source },
+				})
+				.then((r) => {
+					if (mine !== ticket) return;
+					summary = r.message || {};
+					paint();
+					dialog.enable_primary_action();
+				})
+				.catch(() => {
+					if (mine !== ticket) return;
+					dialog.set_value("source", summary.source);
+					dialog.enable_primary_action();
+				});
+		});
+		paint();
+		dialog.show();
+	}
+
+	// The server filled the rows and saved the visit: put its values on this page's copy, take its
+	// new version, and draw the step again. Nothing was waiting to be sent (open_apply_to_all made
+	// sure), so nothing kept on this phone refers to the rows that changed.
+	applied(doc, result) {
+		if (doc !== this.doc) return;
+		const rows = {};
+		["cleaning_tasks", "maintenance_results"].forEach((table) =>
+			(doc[table] || []).forEach((row) => (rows[`${table}|${row.name}`] = row))
+		);
+		(result.rows || []).forEach((change) => {
+			const row = rows[`${change.table}|${change.name}`];
+			if (!row) return;
+			Object.keys(change).forEach((field) => {
+				if (field !== "table" && field !== "name") row[field] = change[field];
+			});
+		});
+		this.apply_state(result.state);
+		this.render();
+		frappe.msgprint({
+			title: __("Applied to all fountains"),
+			indicator: Number(result.filled) ? "green" : "orange",
+			message: vz_apply_all_result(result),
+		});
 	}
 
 	// ----- step: wrap-up ------------------------------------------------------

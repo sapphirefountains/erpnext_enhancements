@@ -117,6 +117,7 @@ async function main() {
 			{ kind: "sent_back", at: "2026-11-03 08:10:00", by_name: "Noah", note: `fix ${NASTY}` },
 			{ kind: "note", at: "2026-11-03 10:00:00", by_name: "Noah", note: NASTY },
 			{ kind: "chemicals", at: "2026-11-26 13:37:54", by_name: "Lena", text: NASTY },
+			{ kind: "copied", at: "2026-12-14 09:05:00", by_name: NASTY, text: `the work done on ${NASTY}` },
 			{ kind: "client_signed", at: "2026-11-03 07:55:00", by_name: NASTY, method: "By email" },
 			{ kind: "sign_off_sent", at: "2026-11-19 16:05:00", by_name: "Kurt", status: NASTY },
 			{ kind: "technician_signed", at: "2026-11-02 14:00:00", by_name: NASTY },
@@ -128,6 +129,10 @@ async function main() {
 		ok("the time is the user's format", html.includes("user(2026-11-03 08:10:00)"));
 		ok("resubmitted reads as again", vr.event_html({ kind: "submitted", by_name: "A", again: true }).includes("again"));
 		ok("an empty history says so", vr.timeline_html([]).includes("Nothing recorded"));
+		ok(
+			"Apply to all fountains reads as such, escaped",
+			html.includes("used Apply to all fountains: the work done on &lt;img")
+		);
 
 		const row = {
 			name: `V-${NASTY}`,
