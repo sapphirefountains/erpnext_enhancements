@@ -935,10 +935,6 @@ class TestScreens(unittest.TestCase):
 		self.assertIn("Still required by hand: &lt;img src=x onerror=&quot;alert(1)&quot;&gt;, ORP", message)
 
 
-if __name__ == "__main__":
-	unittest.main()
-
-
 # ---------------------------------------------------------------------- the two dialogs, run
 
 
@@ -1208,3 +1204,7 @@ class TestDialogs(unittest.TestCase):
 		self.assertIn("Not filled on South, its line has no such answer: Pump (no &lt;Good&gt;)", notes)
 		for markup in (body, message, notes):
 			self.assertNotIn("<Good>", markup)
+
+
+if __name__ == "__main__":
+	unittest.main()

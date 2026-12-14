@@ -62,7 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The rules live in `sapphire_maintenance/apply_to_all.py`, which imports nothing from frappe.
     `tests/test_visit_apply_to_all.py` (its own CI step) runs them, both endpoints against a frappe stub,
     the Review history event and the wizard's dialog text in node; `scripts/test_visit_review_history.js`
-    checks the new event is escaped.
+    checks the new event is escaped. `test_knowledge_base_actions` pinned `doc_events["Comment"]
+    ["before_validate"]` as the knowledge base's guard alone; it now checks that guard is still there, and
+    first, in the list the note guard joined.
   - Frappe writes a Select option's label and a MultiCheck option's label and value into the page as
     HTML, so both dialogs escape the fountains' names and the form's checkboxes carry positions, not
     serial numbers.
