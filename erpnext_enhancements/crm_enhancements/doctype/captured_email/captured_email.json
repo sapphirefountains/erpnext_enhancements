@@ -1,0 +1,197 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-14 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "subject",
+  "sender",
+  "sent_or_received",
+  "communication_date",
+  "column_break_message",
+  "captured_by",
+  "source",
+  "communication",
+  "landed_section",
+  "account",
+  "column_break_landed",
+  "target_doctype",
+  "target_name",
+  "gmail_section",
+  "message_id",
+  "gmail_thread_id",
+  "gmail_message_id",
+  "column_break_gmail",
+  "attachments",
+  "attachment_bytes"
+ ],
+ "fields": [
+  {
+   "fieldname": "subject",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Subject",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sender",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "From",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sent_or_received",
+   "fieldtype": "Select",
+   "label": "Sent or Received",
+   "options": "Sent\nReceived",
+   "read_only": 1
+  },
+  {
+   "fieldname": "communication_date",
+   "fieldtype": "Datetime",
+   "label": "Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_message",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "captured_by",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Logged By",
+   "options": "User",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "label": "Logged From",
+   "options": "Gmail add-on",
+   "read_only": 1
+  },
+  {
+   "fieldname": "communication",
+   "fieldtype": "Link",
+   "label": "Communication",
+   "options": "Communication",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "landed_section",
+   "fieldtype": "Section Break",
+   "label": "Logged To"
+  },
+  {
+   "fieldname": "account",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Account",
+   "options": "Customer",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_landed",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "target_doctype",
+   "fieldtype": "Link",
+   "label": "Record Type",
+   "options": "DocType",
+   "read_only": 1
+  },
+  {
+   "fieldname": "target_name",
+   "fieldtype": "Dynamic Link",
+   "in_list_view": 1,
+   "label": "Opportunity or Project",
+   "options": "target_doctype",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "gmail_section",
+   "fieldtype": "Section Break",
+   "label": "Gmail"
+  },
+  {
+   "description": "The email's own Message-ID. One message is logged once, whoever logs it.",
+   "fieldname": "message_id",
+   "fieldtype": "Data",
+   "label": "Message-ID",
+   "length": 255,
+   "unique": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "gmail_thread_id",
+   "fieldtype": "Data",
+   "label": "Gmail Thread ID",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "gmail_message_id",
+   "fieldtype": "Data",
+   "label": "Gmail Message ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_gmail",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "attachments",
+   "fieldtype": "Int",
+   "label": "Attachments Uploaded",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "attachment_bytes",
+   "fieldtype": "Int",
+   "label": "Attachment Bytes",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "in_create": 1,
+ "links": [],
+ "modified": "2026-12-14 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CRM Enhancements",
+ "name": "Captured Email",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "delete": 1,
+   "if_owner": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Desk User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "subject",
+ "track_changes": 0
+}

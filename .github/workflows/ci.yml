@@ -1618,6 +1618,12 @@ jobs:
       # Own step: it installs its own frappe stub.
       - name: Orphaned import addresses are deleted or linked only by rule
         run: python -m unittest erpnext_enhancements.tests.test_address_orphan_cleanup -v
+      # Blank `_assign` (v1.909.1): RUNS the patch that sets an empty-string `_assign` to NULL
+      # against a stub -- only tab* tables, only blank rows, a bound parameter, `modified` never
+      # touched, one failing table logged while the rest run -- and checks it is registered.
+      # unittest-style. Own step: it installs its own frappe stub.
+      - name: Blank assignment lists are cleared so records can be merged
+        run: python -m unittest erpnext_enhancements.tests.test_clear_blank_assign_json -v
       # RUNS the roster's print guard rather than reading it, and that distinction is
       # the whole reason this step exists. The previous defect on this report was a
       # print template that had never once been rendered: a double brace inside an HTML
@@ -1867,6 +1873,16 @@ jobs:
       # pytest step of its own: `python -m unittest` collects none of them.
       - name: Service Calls (bench-free pytest suite)
         run: python -m pytest erpnext_enhancements/tests/test_service_calls.py -q
+      # Customer email capture (v1.911.0, the operations manager 2026-12-14): staff log a Gmail thread
+      # to ERPNext from a Gmail add-on. Pinned: the block list (subdomains included, winning over a
+      # customer on the same thread), internal-only and automated mail, the open-record rule, the
+      # proposed target, the size caps, and the Google ID token claims; nothing written for a person
+      # who has not opted in or for a record they cannot read; the two hooks a captured email must
+      # never reach (the Vertex AI reply draft and accounting intake); the guest endpoint refusing
+      # before any work and running as the token's person; and the add-on's scopes, with no secret
+      # or Authorization header in it. Its own frappe stub, so a pytest step of its own.
+      - name: Customer email capture (bench-free pytest suite)
+        run: python -m pytest erpnext_enhancements/tests/test_email_capture.py -q
       - name: Knowledge base search (bench-free pytest suite)
         run: python -m pytest erpnext_enhancements/tests/test_knowledge_base_search.py -q
       # 2026-11-25: the knowledge base's reference library, where people save a link or upload a file

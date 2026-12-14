@@ -991,7 +991,18 @@ doc_events = {
 		"on_trash": "erpnext_enhancements.sync_contact.cleanup_directory_exclusions",
 	},
 	"Communication": {
+		# Customer email capture (Gmail add-on): frappe's own validate links every Contact whose
+		# Contact Email matches an address, and that Contact's Account, staff Contacts included.
+		# before_validate notes a captured email's links as they stand (stored, plus any a person
+		# added on the form); validate then puts them back after frappe's, or on insert and move
+		# sets exactly the Account, Contacts and record capture chose. Both return at once for
+		# anything that is not captured email; never raise on a site without the Captured Email table.
+		"before_validate": "erpnext_enhancements.crm_enhancements.email_capture.on_communication_before_validate",
+		"validate": "erpnext_enhancements.crm_enhancements.email_capture.on_communication_validate",
+		# Deleting a captured email deletes its Captured Email row (v1.911.0).
+		"on_trash": "erpnext_enhancements.crm_enhancements.email_capture.on_communication_trash",
 		"after_insert": [
+			# Queues a Vertex AI reply draft for each received email; skips captured email.
 			"erpnext_enhancements.api.communication.after_insert_communication",
 			# Fountain Designer phase G: an email sent from a Water Feature Design goes out in the email
 			# design system's chrome (Design pillar). The composer edits plain text; this wraps the
@@ -1004,7 +1015,8 @@ doc_events = {
 		# attachment File docs (then re-saves), so at after_insert the attachment query
 		# is always empty — the accounting-intake email channel had silently ingested
 		# nothing since it shipped (v1.59.0). It fires on the post-attachment save; the
-		# handler's per-file guard makes the email's later saves a no-op.
+		# handler's per-file guard makes the email's later saves a no-op. It skips
+		# captured email, which has no Email Account and would otherwise get through.
 		"on_update": [
 			"erpnext_enhancements.accounting_intake.channels.email_from_communication",
 			# Lead triage (TASK-2026-01473): stamp Lead.custom_first_response_at from the
@@ -4407,6 +4419,13 @@ ignore_links_on_delete = ["User Form Draft", "Trip Change Alert", "Planner Draft
 # reports. Added to the list above rather than written into it, because two suites read that line
 # as it stands.
 ignore_links_on_delete += ["Warehouse Floor Map", "Warehouse Floor Map Shape"]
+# Captured Email (v1.911.0, customer email capture): a row records who logged an email and where it
+# went. It must never be the reason a Customer, Opportunity, Project, User or the Communication
+# itself cannot be deleted. Deleting the Communication deletes the row (on_trash above); deleting a
+# record it points at leaves the row naming a record that is gone, which capture reads as "no target"
+# (every read goes through can_read, which checks the record exists). A rename or merge rewrites the
+# row's Link and Dynamic Link fields like any other (rename_doc, frappe v16.63.2).
+ignore_links_on_delete += ["Captured Email"]
 
 # Cache keys that `frappe.clear_cache()` must leave alone (v1.841.1). With no arguments it deletes
 # EVERY cache key of the site except the patterns listed under this hook (frappe v16.60.2,

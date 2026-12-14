@@ -1,0 +1,69 @@
+{
+ "actions": [],
+ "autoname": "field:user",
+ "creation": "2026-12-14 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "user",
+  "enabled",
+  "turned_off_by",
+  "turned_off_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "User",
+   "options": "User",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "default": "1",
+   "description": "Set by the person from the add-on. Untick to stop them: it stays off until a System Manager ticks it again, unless they turned it off themself.",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Capture On"
+  },
+  {
+   "description": "Who turned capture off. The person can turn it back on from the add-on only when this is themself. Set it to yourself to stop someone who turned it off on their own.",
+   "fieldname": "turned_off_by",
+   "fieldtype": "Link",
+   "label": "Turned Off By",
+   "options": "User"
+  },
+  {
+   "fieldname": "turned_off_on",
+   "fieldtype": "Datetime",
+   "label": "Turned Off On",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "links": [],
+ "modified": "2026-12-14 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CRM Enhancements",
+ "name": "Email Capture User",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

@@ -1,0 +1,365 @@
+# Customer email capture: Gmail threads on Accounts, Contacts, Opportunities and Projects
+
+Status: **built, not yet set up** (2026-12-14). The operations manager picked option (d), the Gmail
+add-on, on 2026-12-14 (section 9 has the picks). The code is in this repository; nothing works until
+the Google side and Email Capture Settings are done (section 7), and capture stays off until then.
+
+Facts below were read on 2026-12-14 from prod (frappe 16.63.2, erpnext 16.62.0, this app 1.909.0) and
+from the frappe source at the `v16.63.2` tag, not from the `develop` checkout.
+
+## 1. The problem
+
+Account executives and other staff email customers from Gmail (Google Workspace). To keep a record in
+ERPNext they copy a whole thread into a Comment. An account executive asked for a way to stop doing
+that, and the operations manager wants the same for other staff.
+
+What ERPNext holds today:
+
+- **One received email, ever.** Prod has one Email Account, "Sapphire Fountains"
+  (`notifications@`). It sends only: `enable_incoming` 0, `enable_automatic_linking` 0, Basic auth.
+  Its 6,430 sent emails are Automated Messages. There are 17 hand-sent emails and 1 received email.
+- **Pasting is rare.** 12 Comments look like pasted threads (a `From:` line plus `Sent:`, `Subject:`
+  or `wrote:`). One person wrote all 12, between 2025-09 and 2026-11: 11 on Accounts and 1 on a Project.
+  The low count does not mean the need is small. It means almost no customer mail reaches ERPNext.
+
+## 2. What existed before the build
+
+### 2.1 This app's Communication hooks (`hooks.py`, `doc_events["Communication"]`)
+
+| Hook | What it does | What capture does about it |
+|---|---|---|
+| `api.communication.after_insert_communication` (after_insert) | For **every** received email, queues a Vertex AI reply in the Triton persona. The reply is inserted as a Draft outbound Communication plus an "AI thoughts" Comment. | **Skips captured mail.** Otherwise every captured customer email would cost one AI call and put a draft reply on the timeline. |
+| `water_engineering.email_hooks.wrap_design_email` (after_insert) | Wraps emails sent from a Water Feature Design. | Returns at once for anything else. No change. |
+| `accounting_intake.channels.email_from_communication` (on_update) | Sends PDF and image attachments of received emails to Document Intake when Accounting Intake Settings has `intake_enabled` **and** an `email_account`. | Prod has `intake_enabled` 1 and a **blank** `email_account`, so it returns today. But it skips other accounts only when the Communication names an Email Account, and captured mail names none. So the day someone filled that setting, a captured customer email's attachments would have been posted as vendor bills. **It now skips captured mail explicitly.** |
+| `crm_enhancements.lead_triage.stamp_first_response` (on_update) | Stamps a Lead's first response. | Lead references only. Capture never references a Lead. No change. |
+| `public/js/communication.js` | "Suggest Reply" on received SMS. | Not email. No change. |
+
+### 2.2 What Frappe does with an email Communication (v16.63.2)
+
+- **Automatic Contact linking reads the Contact Email table only.** On every email, `Communication.validate`
+  runs `set_timeline_links`. That passes each From, To, Cc and Bcc address to `get_contact_name`, which
+  reads `tabContact Email`. Every Contact it finds is linked, and so is every Dynamic Link on that
+  Contact (its Account, Supplier and so on).
+- **That misses most of Sapphire's Contacts.** Prod has 3,150 Contacts. 1,814 keep their email in
+  `custom_email`, and only 442 have a Contact Email row. Just 9 have both. So Frappe's own linking
+  finds about one emailable Contact in five. Capture does its own lookup, which reads both.
+- **Staff have Contacts too.** 36 Contacts carry an `@sapphirefountains.com` address, so Frappe's
+  linking would tie staff Contacts (and whatever they link to) to every email they are on. Capture
+  therefore puts a captured email's links back after Frappe's validate, on every save (section 4.4).
+- **An Email Account with `create_contact` ticked makes a Contact for every unknown address.** The
+  existing account has it ticked. Captured email has no Email Account, so this can never fire.
+- **Parent records react to a referencing email.** `update_parent_document_on_communication` sets a
+  record's status from Replied back to Open on a received email. On prod neither Opportunity (stages
+  Qualification … On Hold) nor Project has Open or Replied, so nothing flips. Frappe also stamps an
+  Opportunity's empty `first_response_time` from the first *sent* Communication that references it
+  (`update_first_response_time`, read at v16.63.2). It measures to the Communication's `creation`,
+  which for a captured email is the moment it was logged, not the email's date, so an old thread
+  logged today would record a first response of weeks. **Capture puts the field back** as it found it
+  (with the record's `modified`), on landing and on Move. A captured email never sets a first
+  response; an email sent from ERPNext still does.
+- **The timeline prints a Communication's `subject`, `content` and sender's name raw**
+  (`timeline_message_box.html`, `form_timeline.js`). Frappe sanitizes fields on save, but
+  `sanitize_html` returns any value that parses as JSON unchanged unless `always_sanitize` is passed
+  (`utils/html_utils.py`). An outside sender writes all three, so capture sanitizes them itself,
+  with `always_sanitize`, before it saves (section 4.4).
+- **A reply received by IMAP threads onto a captured email.** Frappe's inbound mail
+  (`email/receive.py`, `parent_communication`) looks up the In-Reply-To Message-ID on every
+  Communication, with no Email Account filter, and files the reply against that Communication's
+  reference. So once ERPNext receives mail, a customer's reply to a message someone captured lands on
+  the same Opportunity, Project or Account. That changes ordinary inbound mail. On 2026-12-14 prod's
+  one Email Account has incoming mail off, so nothing is received today.
+
+### 2.3 Who can read a captured email on Desk
+
+- **The timeline shows the full email to anyone who can open the record.**
+  `frappe.desk.form.load.get_communication_data` returns every Communication that references the open
+  record or is linked to it, **content included**, with no check on the Communication itself. On prod,
+  17 of the 19 enabled staff can read Accounts and Projects, and 16 can read Opportunities and Contacts.
+  So a captured email reaches the same people a pasted Comment reaches today. The difference is that
+  it carries the whole body and its attachments, not just what the person chose to paste.
+- **The Communication form and list are narrower.** The roles that can read Communications are System
+  Manager, Inbox User, Agent and Agent Manager, plus everyone for their own (`All`, if owner).
+- **Attachments** are saved as private Files on the Communication. Whether a teammate without a
+  Communication role can download one from the timeline is **not yet verified**. It is a check on TEST
+  (section 8).
+
+## 3. The options that were compared
+
+| | (a) Email Account per person, IMAP | (b) Shared capture address | (c) Gmail API, label pull | **(d) "Log to ERPNext" in Gmail (picked)** |
+|---|---|---|---|---|
+| **How** | Frappe reads each opted-in person's mailbox over IMAP with Google OAuth, label folder only. | Staff BCC `log@` when they send and forward customer replies to it. | The app polls each opted-in mailbox for an "ERPNext" label through the Gmail REST API. | A Google Workspace add-on in Gmail's side panel, on desktop and in the Gmail apps. One click logs the open thread. |
+| **Staff effort per email** | Label the thread. | BCC every send, forward every reply. | Label the thread once. | 1–2 clicks per thread. |
+| **Privacy risk** | **High:** a full-mailbox token per person on the server. | **Low** for BCC; higher with routing rules. | **High:** a mailbox-read token per person on the server. | **Lowest:** the add-on reaches only the open thread, and **nothing on the server can read mail.** |
+| **How it fails** | Silently (expired token); drops the person's own first email. | Silently (forgotten BCC). | Silently (revoked token). | **Visibly**, in the panel, at the click. |
+
+A Chrome extension that reads Gmail's page was also considered and rejected: it breaks when Gmail's
+page changes and works only in desktop Chrome.
+
+## 4. How a thread is matched and landed
+
+`crm_enhancements/email_capture_rules.py` holds every rule that needs no database (pure, and tested
+without a bench). `crm_enhancements/email_capture.py` does the lookups and the writes.
+
+### 4.1 Guards: nothing is logged
+
+1. **The person has not turned capture on** for themselves (their **Email Capture User** row).
+2. **Blocked.** Anyone on the thread, in any message, is at a blocked domain or a subdomain of one.
+   This wins over everything: a thread that touches payroll is not logged even if a customer is on it.
+   The list starts with `intuit.com` (QuickBooks payroll), `empower.com` and
+   `empowerretirement.com` (401(k)), and `wcf.com` (workers' compensation). See section 9 on how
+   those were checked.
+3. **Internal only.** Every address is a staff domain (Email Capture Settings) or an enabled staff
+   account's own address.
+4. **Automated.** A single message is skipped when it carries `Auto-Submitted` (other than `no`),
+   `Precedence: bulk/junk/list/auto_reply`, or a `noreply`-style sender.
+5. **Already in ERPNext.** A message whose Message-ID any Communication already has (logged by a
+   colleague, or sent from ERPNext itself) is shown as already there and is never changed.
+
+### 4.2 Account and Contacts
+
+1. **Find Contacts.** Each outside address (lowercased; then again without a `+tag`) is matched against
+   `Contact.custom_email` **and** the Contact Email table. Today 446 of the 1,795 distinct addresses
+   belong to more than one Contact, and all of them are found.
+2. **Find Accounts** through the matched Contacts' Dynamic Links, enabled Accounts the person can read.
+   - **Exactly one:** that is the Account.
+   - **Several** (13 addresses map to more than one Account today): the person picks one in the panel.
+   - **None:** the panel offers an Account that has Contacts at the same domain, unless the domain is a
+     free mail provider (gmail.com, yahoo.com and the rest of the Free Mail Domains list; 319 of the
+     1,795 known addresses are at one). It is only a suggestion; nothing is applied without a click.
+3. **Unknown sender.** **Nothing creates an Account or a Contact.** The person can search for an Account
+   they can read and log to it.
+
+### 4.3 Opportunity or Project
+
+1. **A record named in the subject wins**: `[PRJ-00580]`, `[SRV-00123]`, `[EVT-00045]` or
+   `[CRM-OPP-2026-00229]`. It must belong to the Account and be readable by the person.
+2. **Thread continuity.** If a message of the same thread already landed on a record of that Account,
+   the rest follows it.
+3. **Otherwise, the open records.** Opportunities count as open unless Lost or Closed Won (so On Hold
+   is open); Projects are open when Active, Client Hold or Parked.
+   - **Exactly one open record:** it is proposed.
+   - **Several:** the open Opportunity whose `contact_person` is a matched Contact is proposed, if
+     exactly one is.
+   - **Otherwise:** the Account alone is proposed.
+
+   The person sees the proposal, with the reason, and can pick another open record or the Account
+   alone before logging. Today 85 Accounts have an open record: **59 have exactly one** and 26 have
+   several.
+
+### 4.4 Landing
+
+- **One Communication per message**, medium Email, type Communication. It is **Sent** when the sender is
+  staff and **Received** otherwise. Its reference is the chosen Opportunity or Project, or the Account.
+  Its timeline links are the Account, the matched Contacts that belong to that Account, and the chosen
+  record, and nothing else. A Communication `validate` hook puts the links back after Frappe's own
+  linking: on insert and Move to exactly these; on any later save to the links the email had before
+  Frappe's `validate` ran (a `before_validate` hook notes them). So a link someone adds by hand on the
+  Communication form stays, and only Frappe's automatic additions go.
+- **What an outside sender wrote is sanitized first.** The body goes through `sanitize_html` with
+  `always_sanitize`; the subject and the sender's name are sanitized and then kept as plain text,
+  with no tags (section 2.2).
+- **One Captured Email row per message** records who logged it, from which Gmail thread, and where it
+  landed. Its Message-ID is unique, so two people logging the same message at the same moment cannot
+  make two copies.
+- **No Email Account on the Communication,** so `create_contact` can never fire.
+- **The body** is the HTML when it fits (300,000 characters), else the plain text, marked as shortened.
+  Capture sanitizes it before saving, and Frappe again on save.
+- **Attachments** follow, one request each, after the messages: a file over the per-file cap (10 MB)
+  or past the per-message total (25 MB) stays in Gmail and is named on the panel. Inline signature
+  images are not sent. Files are private.
+- **Nothing is queued.** Every log runs inside the click's own request, so the deploy's Redis FLUSHDB
+  cannot lose one. An upload cut short (an add-on click has about 30 seconds) shows "Upload N
+  attachments" on the panel until it is finished.
+
+## 5. Authentication: how ERPNext knows who is clicking
+
+The add-on has no ERPNext session and holds **no API key, password or shared secret**, and neither
+does this repository or Email Capture Settings. Each request instead carries the person's **Google ID
+token**:
+
+1. Apps Script issues it (`ScriptApp.getIdentityToken()`, with the `openid` and `userinfo.email`
+   scopes). It is a JWT signed by Google, valid for about an hour, naming the person and the add-on's
+   OAuth client.
+2. The add-on sends it in the JSON body (`id_token`), not in an `Authorization` header: frappe 16
+   treats any two-part `Authorization` header as an ERPNext credential and refuses the request before a
+   guest endpoint runs.
+3. `api/email_capture.addon` (guest, POST only, rate-limited per IP and then per person) refuses unless
+   **all** of these hold, before it reads or writes anything:
+   - email capture is turned on in Email Capture Settings;
+   - the token's audience is one of the **Add-on OAuth Client IDs** in the settings, so a token made
+     for any other app, even a Google one, is refused;
+   - the signature checks against Google's published certificates and the token has not expired
+     (`claude_chat.google_token`, which uses google-auth, already installed);
+   - Google issued it, the address is verified, and the token's `hd` and the address are the
+     settings' Workspace domain;
+   - the address is an **enabled ERPNext System User** that is not Administrator or Guest.
+4. Only then does the request run as that person (`frappe.set_user`). Every Account, Contact,
+   Opportunity and Project shown or written to is then checked with `frappe.has_permission` as that
+   person, DocType first, then existence, then the record, so a refusal never reveals whether a record
+   exists. A record they cannot read is refused, never quietly linked. The Communication and Captured
+   Email rows themselves are inserted with `ignore_permissions` after those checks, because most staff
+   hold no Communication role; that is what Frappe's own `add_comment` does after its read check.
+5. The request's form data is emptied first, because frappe copies it into any Error Log written during
+   the request, and this request carries customer email. (The `id_token` key would be masked anyway.)
+
+An OAuth client ID is not a secret: Google prints it in every token it issues for that client.
+
+## 6. Privacy
+
+- **Opt-in per person.** Each person turns capture on for themselves in the panel. A System Manager
+  can turn one person off (untick their Email Capture User row) or everyone (untick Turn On Email
+  Capture). **A System Manager's untick sticks.** The row records who turned it off (Turned Off By),
+  and the panel turns capture back on only for a person who turned it off themself; for anyone else
+  it says a System Manager turned it off, and ERPNext refuses the request too. To let the person
+  decide again, tick the row (or set Turned Off By to them). To stop someone who turned it off on
+  their own, set Turned Off By to yourself.
+- **Nothing automatic.** Opening a thread sends its headers (addresses, subjects, dates, Message-IDs,
+  attachment names and sizes) to ERPNext to ask where it would land; ERPNext stores nothing for that.
+  Only pressing **Log** stores anything.
+- **Only customer threads.** The guards in 4.1 skip internal-only mail, blocked domains and automated
+  mail.
+- **See and undo.** The panel's home card lists what the person logged, with **Undo** on each; a thread
+  the person logged shows **Undo mine** and **Move mine here**. Undo deletes the Communication and its
+  files **permanently**, with no copy kept in Deleted Document, because the usual reason to undo is
+  that the email should not be in ERPNext at all. **Undo and Move in the panel reach only what the
+  person themself logged, whatever their roles**: the panel sends every Message-ID of the open thread,
+  and a colleague may have logged some of them. In Desk, each person can read and delete their own
+  Captured Email rows (deleting one deletes its email), and the form has **Move**. A System Manager can
+  do that for anyone's row, one row at a time, on purpose. An email already in ERPNext before capture
+  is never touched by Undo.
+- **Deleting.** A Captured Email row never stops a delete: it is in `ignore_links_on_delete`.
+  Deleting the captured Communication deletes its row (a Communication `on_trash` hook). Deleting the
+  Customer, Opportunity or Project it points at leaves the row naming a record that is gone, which
+  capture treats as no target, and Frappe itself clears the email's reference and timeline link to
+  it. A rename or merge rewrites the row's links like any other (`rename_doc`).
+- **Who sees it.** Everyone who can open the Account, Opportunity or Project (16–17 of 19 staff) sees
+  the full email on its timeline. That is the same audience as today's pasted Comment, but with the
+  whole body. So the rule for staff is: **log a thread only if everyone who can open that Account may
+  read it.**
+- **No mailbox access on the server.** The add-on's Gmail scope (`gmail.addons.current.message.readonly`)
+  reaches only the thread the person has open, while the panel runs. No mailbox token or key is ever
+  stored on the server. Given the August 2026 compromise of prod, that is the main reason for (d).
+
+## 7. Setup: the operations manager's clicks
+
+About 30 minutes, once. Every step is on the Google side or in Email Capture Settings; nothing here
+changes an Email Account, a Gmail routing rule, domain-wide delegation or IAM. The add-on's files are
+in `gmail_addon/` at the top of this repository. Test against TEST first (steps 1–10), then prod
+(steps 11–17).
+
+### Google Cloud project
+
+1. Go to **console.cloud.google.com**. Create a project named **ERPNext email capture** (or pick an
+   existing standard project of the organization). Note its **project number** (Dashboard, Project
+   info).
+2. In that project, open **APIs & Services → OAuth consent screen** (Google Auth Platform → Branding /
+   Audience in the newer console). Set **User type: Internal**. App name **ERPNext email capture**, your
+   support email, developer contact. Under **Data access** (scopes), add these five:
+   - `https://www.googleapis.com/auth/gmail.addons.execute`
+   - `https://www.googleapis.com/auth/gmail.addons.current.message.readonly`
+   - `https://www.googleapis.com/auth/script.external_request`
+   - `https://www.googleapis.com/auth/userinfo.email`
+   - `openid`
+
+   Save.
+
+### Apps Script project
+
+3. Go to **script.google.com → New project**. Name it **ERPNext email capture**.
+4. **Project Settings** (gear icon) → tick **Show "appsscript.json" manifest file in editor**.
+5. **Editor**: replace the contents of `appsscript.json` with `gmail_addon/appsscript.json`, and of
+   `Code.gs` with `gmail_addon/Code.gs`. Save (Ctrl+S).
+6. **Project Settings → Google Cloud Platform (GCP) Project → Change project**: enter the project
+   number from step 1. Confirm.
+7. **Project Settings → Script Properties → Add script property**: `ERP_URL` =
+   `https://beta.erp.sapphirefountains.com` (TEST). Save.
+
+### Try it on TEST, on your own account
+
+8. **Deploy → Test deployments → Install.** Open Gmail on the desktop. Open the **ERPNext email
+   capture** icon in the right-hand side panel and authorize it when asked.
+9. The panel says email capture is not turned on yet. Open **Setup details** and copy the **Add-on
+   client ID** (it ends in `.apps.googleusercontent.com`).
+10. On **TEST** (beta.erp.sapphirefountains.com), open **Email Capture Settings**: paste the client ID
+    into **Add-on OAuth Client IDs**, check **Google Workspace Domain** is `sapphirefountains.com`, tick
+    **Turn On Email Capture**, and save. Then in Gmail open a customer thread, press **Turn on email
+    capture for me**, check where it proposes to land, press **Log**, and look at the Account (and
+    Opportunity or Project) on TEST. Press **Undo mine** and check it is gone. Try a thread with a
+    blocked domain and an internal-only thread: both must say "Not logged".
+
+### Prod
+
+11. In the Apps Script project, **Project Settings → Script Properties**: delete `ERP_URL` (the add-on
+    then uses `https://erp.sapphirefountains.com`). Script properties are shared by every deployment of
+    the project, so do this before step 12.
+12. **Deploy → New deployment → Select type: Add-on.** Description `v1`. **Deploy.** Copy the
+    **Deployment ID**.
+13. On **prod**, open **Email Capture Settings**: paste the same client ID, tick **Turn On Email
+    Capture**, save. This is the one prod write; it is yours to make.
+
+### Publish privately and install for the staff who email customers
+
+14. In the Cloud project: **APIs & Services → Library → Google Workspace Marketplace SDK → Enable**.
+    Then **Manage → App Configuration**:
+    - App visibility: **Private**.
+    - Installation settings: **Admin install only**.
+    - App integration: **Google Workspace add-on → Deploy using Apps Script deployment ID**, paste the
+      Deployment ID from step 12.
+    - OAuth scopes: the five from step 2.
+    - Developer name, website and email. Save.
+15. **Store Listing** (same SDK page): app name, short and long description, category (Productivity),
+    the 32 px and 128 px icons, and terms of service and privacy policy links (the company site is
+    fine for a private app). **Publish**. A private app is available to the domain at once.
+16. **admin.google.com → Apps → Google Workspace Marketplace apps → Apps list → Add app → Add internal
+    app**. Pick **ERPNext email capture** → **Admin install** → choose the organizational unit or group
+    that holds **all sales and project management staff** → accept the scopes → **Finish**. The add-on
+    appears in their Gmail (desktop and phone) within a few hours.
+17. Each person turns it on once: Gmail side panel → **ERPNext email capture** → **Turn on email
+    capture for me**.
+
+**Off switches**, fastest first: untick **Turn On Email Capture** in Email Capture Settings (every
+request refused at once); untick one person's **Email Capture User** row (it stays off until a System
+Manager ticks it again: section 6); uninstall the app in the Admin console.
+
+**If the panel says "This add-on's client ID (…) is not in Email Capture Settings"**, paste that ID
+into the settings: it means the token came from a different OAuth client than the one configured,
+for example after the project in step 6 was changed.
+
+## 8. Checks still open
+
+- **Not yet run on a site.** The bench-free tests cover the rules, the refusals and the hooks; nothing
+  has been clicked through in Gmail. Step 10 is that check.
+- **Attachment download by a teammate without a Communication role**, from the Account's timeline:
+  check on TEST in step 10 with a second account.
+- **The `hd` claim.** Google includes `hd` in ID tokens for Workspace accounts; capture refuses a token
+  without it. Step 9–10 proves it for Apps Script's tokens.
+
+## 9. Decisions (operations manager, 2026-12-14)
+
+1. **Option:** the Gmail add-on (d).
+2. **Who:** all sales and project management staff from day one; the install in step 16 targets that
+   group.
+3. **Open records:** as recommended. An Opportunity is open unless Lost or Closed Won (On Hold counts);
+   a Project is open when Active, Client Hold or Parked.
+4. **Unknown senders:** the person may pick an Account by hand; no Contact is created.
+5. **Attachments:** included, capped at 10 MB per file and 25 MB per message (Email Capture Settings).
+6. **Block list:** Intuit (QuickBooks payroll), Empower Retirement (401(k)) and WCF (workers'
+   compensation), as domains `intuit.com`, `empower.com`, `empowerretirement.com` and `wcf.com`,
+   editable in Email Capture Settings. **These domains could not be confirmed from ERPNext's own data:**
+   on 2026-12-14 the four matching Suppliers had no email address or website, and no Contact or
+   Communication on prod used any of these domains. They are the providers' public domains; check them
+   against a real payroll, 401(k) and workers' compensation email and add any other sending domain to
+   the list. The repository holds domains only, never addresses.
+
+## 10. Where the code is
+
+| File | What it is |
+|---|---|
+| `crm_enhancements/email_capture_rules.py` | Every rule that needs no database: address parsing, guards, block list, open records, subject tags, target choice, body and attachment caps, token claims. |
+| `crm_enhancements/email_capture.py` | Lookups and writes: settings, identity, Contact and Account matching, landing, sanitizing, attachments, undo, move, the two hook guards and the Communication `before_validate`, `validate` and `on_trash` hooks. |
+| `api/email_capture.py` | `addon` (the add-on's one URL) and the Desk Move button's two endpoints. |
+| `crm_enhancements/doctype/email_capture_settings/` | The settings (a Single, System Manager only). |
+| `crm_enhancements/doctype/email_capture_user/` | Who turned capture on, and who turned it off. |
+| `crm_enhancements/doctype/captured_email/` | One row per logged message; delete it to delete the email; Move button. |
+| `gmail_addon/` | The add-on: `appsscript.json` and `Code.gs`. |
+| `tests/test_email_capture.py` | The bench-free suite. |
