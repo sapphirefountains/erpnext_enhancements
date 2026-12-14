@@ -41,7 +41,8 @@ def on_action_update(doc, method=None):
 			action=doc.name,
 			request=doc.get("session_id"),
 			job_id=f"claude_chat_note::{doc.name}::{doc.get('status')}",
-			deduplicate=True,
+			# No deduplicate: it asks Redis whether the job exists right here, inside the request that
+			# decides the card, before the commit. has_value_changed already makes it one note per outcome.
 			enqueue_after_commit=True,
 		)
 	except Exception as e:
@@ -67,8 +68,14 @@ def post_note(action, request):
 			return
 		if card.client_id != c.CLIENT_ID or card.session_id != request or card.requested_by != asked.asker:
 			return  # not this request's card: say nothing rather than the wrong thing
-		where = note_place(asked)
 		from erpnext_enhancements.claude_chat import chat_api
+		from erpnext_enhancements.claude_chat import settings as chat_settings
+
+		if not chat_settings.space_on(asked.space_kind, asked.space):
+			return  # the space was switched off since: nothing more is posted there
+		where = note_place(asked)
+		if where == c.PRIVATELY and not asked.chat_user:
+			return  # a private note with no one to show it to would post publicly: say nothing
 
 		chat_api.create_message(
 			asked.space,

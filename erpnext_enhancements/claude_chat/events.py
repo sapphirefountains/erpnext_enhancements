@@ -29,9 +29,13 @@ What happens:
   directly.
 * **Outside the organization:** when an allowed domain is set, an event from another domain, or one
   that does not say whose email it is, gets a refusal.
-* **In a space,** the answer goes in the thread only if everyone in the space may read what it came
-  from, and to the asker privately otherwise (:mod:`claude_chat.room`). Being added to a space gets a
-  short note on how that works.
+* **A space Claude is not switched on in** gets nothing at all, whatever the event: a space is on only
+  while a System Manager has its row ticked in Claude Chat Settings' space table. Someone adding the app
+  to a space does not switch it on there. A direct message counts as one only when it is the asker and
+  the app alone (:func:`direct_with_app`); one with another person in it is a space.
+* **In a space it is on in,** the answer goes in the thread only if everyone in the space may read what
+  it came from, and to the asker privately otherwise (:mod:`claude_chat.room`). Being added to such a
+  space gets a short note on how that works.
 
 The request is signed in as the gateway account by the auth hook; this module refuses anything the
 hook did not verify, and never acts as the person who asked.
@@ -132,6 +136,7 @@ def normalize(payload):
 		"user_type": user.get("type") or "",
 		"space_name": space.get("name") or "",
 		"is_dm": space_type == "DIRECT_MESSAGE" or legacy_type == "DM" or bool(space.get("singleUserBotDm")),
+		"app_dm": bool(space.get("singleUserBotDm")),
 		"message_name": message.get("name") or "",
 		"thread_name": (message.get("thread") or {}).get("name") or "",
 		"text": (text or "").strip(),
@@ -172,6 +177,10 @@ def handle(event):
 	):
 		return None
 	settings = chat_settings.get()
+	if event["is_dm"] and not direct_with_app(event):
+		event = {**event, "is_dm": False}  # a direct message with someone else in it is a space here
+	if not event["is_dm"] and not chat_settings.space_on("Space", event["space_name"], settings):
+		return None  # Not ticked in Claude Chat Settings' space table: nothing is posted in this space.
 	if outside_domain(event, settings.allowed_domain):
 		return {"text": _("Sorry, I can only help accounts in this organization.")}
 
@@ -204,6 +213,24 @@ def handle(event):
 			return {"text": _("I can't read files yet. Send your question as text.")}
 		return None
 	return queue_question(event, user)
+
+
+def direct_with_app(event):
+	"""Whether a conversation Chat calls a direct message is the asker and this app alone. Chat marks those
+	``singleUserBotDm``. One it does not mark is checked against its member list, and anything but the
+	asker alone, or a list that cannot be read, is treated as a space: switched off unless ticked, and
+	under the room rule if it is. Never raises."""
+	if event.get("app_dm"):
+		return True
+	try:
+		from erpnext_enhancements.claude_chat import chat_api, room
+
+		others, problem = room.classify_members(
+			chat_api.list_members(event["space_name"]), event["user_name"]
+		)
+	except Exception:
+		return False
+	return not problem and not others
 
 
 def handle_in_space(event, user, refusal, command):

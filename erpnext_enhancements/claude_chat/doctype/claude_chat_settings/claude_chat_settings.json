@@ -21,8 +21,9 @@
   "effort",
   "max_tool_rounds",
   "changes_section",
-  "allow_changes",
   "tools",
+  "spaces_section",
+  "spaces",
   "limits_section",
   "max_questions_per_hour",
   "column_break_limits",
@@ -37,7 +38,7 @@
   {
    "fieldname": "setup_help",
    "fieldtype": "HTML",
-   "options": "<p class=\"text-muted small\">Staff message Claude in Google Chat, or mention it in a space, and it answers from ERPNext as them: it sees only what they can see. In a space it answers in the thread only when everyone there can see what the answer draws on, and privately otherwise. With <b>Allow changes</b> ticked it can also propose changes, each a card the person confirms in ERPNext.</p><p class=\"text-muted small\">Set the fields below, press <b>Test connection</b>, and tick <b>Enabled</b> only when every check passes. The Google Cloud and Anthropic steps are in <code>claude_chat/README.md</code>.</p>"
+   "options": "<p class=\"text-muted small\">Staff message Claude in Google Chat, or mention it in a space that is switched on below, and it answers from ERPNext as them: it sees only what they can see. In a space it answers in the thread only when everyone there can see what the answer draws on, and privately otherwise. Ticking a change tool lets it propose changes, each a card the person who asked confirms in ERPNext.</p><p class=\"text-muted small\">Every tool and every space is off until you tick it. Set the fields below, press <b>Test connection</b>, and tick <b>Enabled</b> only when every check passes. The Google Cloud and Anthropic steps are in <code>claude_chat/README.md</code>.</p>"
   },
   {
    "default": "0",
@@ -145,27 +146,32 @@
   {
    "fieldname": "changes_section",
    "fieldtype": "Section Break",
-   "label": "Changes and Tools"
+   "label": "Tools"
   },
   {
-   "default": "0",
-   "description": "Off: Claude only reads. On: Claude may also propose changes (create and update records, follow-up tasks), each an AI Pending Action card the person confirms in ERPNext. Offered only while AI write gating is on in ERPNext Enhancements Settings; Test connection says whether it is.",
-   "fieldname": "allow_changes",
-   "fieldtype": "Check",
-   "label": "Allow changes"
-  },
-  {
-   "description": "Untick a tool to take it away from Claude in Chat. A tool with no row is on. The table can only take tools away: a name Claude can't be given in Chat does nothing. Load tools fills it with every tool there is.",
+   "description": "The tools Claude may use in Chat. Every tool is off until you tick it: press Load tools, then tick the ones to give. Read tools look things up as the person who asked. Change tools propose changes, each an AI Pending Action card that person confirms in ERPNext, and are offered only while AI write gating is on in ERPNext Enhancements Settings; Test connection says whether they are. A name Claude can't be given in Chat does nothing.",
    "fieldname": "tools",
    "fieldtype": "Table",
    "label": "Tools",
    "options": "Claude Chat Tool"
+  },
+  {
+   "fieldname": "spaces_section",
+   "fieldtype": "Section Break",
+   "label": "Spaces"
+  },
+  {
+   "description": "The Google Chat spaces Claude may answer in. Every space is off until you tick it, and in a space that is off Claude posts nothing, even when someone adds it there or mentions it. Direct messages need no row. Load spaces lists the spaces the app has been added to.",
+   "fieldname": "spaces",
+   "fieldtype": "Table",
+   "label": "Spaces",
+   "options": "Claude Chat Space"
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-14 12:00:00.000000",
+ "modified": "2026-12-14 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Claude Chat",
  "name": "Claude Chat Settings",

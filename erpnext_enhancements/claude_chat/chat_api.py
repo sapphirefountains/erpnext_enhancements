@@ -115,9 +115,31 @@ def list_members(space, max_pages=5):
 	raise ChatAPIError("members", "the space has more members than the room rule reads")
 
 
+def get_space(space):
+	"""The space as the Chat API gives it to the app (``spaces.get``), for the room rule's check that no one
+	outside it can find and read it. Raises on any failure: the room rule then answers privately."""
+	return _call("GET", space)
+
+
 def list_spaces(page_size=1):
 	"""The spaces the app is a member of. Used by the settings' connection test only."""
 	return _call("GET", "spaces", params={"pageSize": page_size})
+
+
+def all_spaces(max_pages=5):
+	"""Every space the app is a member of, direct messages included, for the settings page's **Load
+	spaces** button. Raises rather than return part of the list."""
+	spaces, token = [], None
+	for _page in range(max_pages):
+		params = {"pageSize": 1000}
+		if token:
+			params["pageToken"] = token
+		page = _call("GET", "spaces", params=params)
+		spaces.extend(page.get("spaces") or [])
+		token = page.get("nextPageToken")
+		if not token:
+			return spaces
+	raise ChatAPIError("spaces", "the app is in more spaces than the settings page lists")
 
 
 def _call(method, path, params=None, body=None, retried=False):

@@ -194,6 +194,9 @@ NO_RECORD_TOOLS = frozenset({"get_doctype_info", "report_list", "report_requirem
 #: is worth.
 MAX_ROOM_MEMBERS = 100
 MAX_ROOM_RECORDS = 60
+#: Seconds the room rule may spend deciding who may read an answer; past them the answer goes privately,
+#: so a slow check can never keep the answer from being posted before the job's timeout.
+ROOM_CHECK_SECONDS = 60
 
 #: Accounts that may never be linked to a Chat identity.
 NEVER_LINKED = frozenset({"", "Guest", "Administrator", GATEWAY_USER, RETIRED_GATEWAY_USER})

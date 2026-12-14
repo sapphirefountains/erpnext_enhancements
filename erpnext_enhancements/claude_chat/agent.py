@@ -12,13 +12,16 @@ link again), and runs a tool loop with the Anthropic Messages API:
   person, called in-process through FAC's own ``ToolRegistry.execute_tool``, so its access checks,
   audit log and this app's AI gate (denylists included) apply exactly as they do for the MCP server.
   Frappe Assistant Core is reached only here, by dotted path when a request needs it: there is no
-  import statement for it or for ``assistant_tools`` (the FAC-optional invariant). Any tool can be
-  switched off in Claude Chat Settings' tool table.
+  import statement for it or for ``assistant_tools`` (the FAC-optional invariant). Every tool is off
+  until a System Manager ticks it in Claude Chat Settings' tool table; with none ticked, the person is
+  told so and nothing is asked of Claude.
 * **Changes:** the tools in ``constants.WRITE_TOOLS`` too, but only when :func:`writes_ready` says the
   AI write gate stands in front of them (fail closed). The job marks itself as the ``claude-chat``
   client with the request as the session, so each card it causes can be traced back here, and the
-  card's outcome is posted in Chat when it is decided (:mod:`claude_chat.changes`). Links to the cards
-  are added under the answer when Claude leaves them out.
+  card's outcome is posted in Chat when it is decided (:mod:`claude_chat.changes`). The gate makes no
+  exception for that client (its ``ALWAYS_CARD_CLIENTS``): a comment or a Task moved to Working is a card
+  too, where another assistant's would run at once. Links to the cards are added under the answer when
+  Claude leaves them out.
 * **Spaces:** an answer in a space goes in the thread only if everyone there may read the records it
   came from (:mod:`claude_chat.room`); otherwise it goes to the asker privately, and the thread gets a
   note. While Claude works, a space sees a count of steps, never a record's name.
@@ -80,7 +83,7 @@ How to write (Google Chat):
 #: The "CHANGES" line of STATIC_SYSTEM, one of two. Both keep the static block the same for every
 #: request with the same setting, so it stays cached.
 READ_ONLY_RULE = "- You can only read. You cannot create, change, submit, cancel or delete anything here. If asked to, say that changes are switched off in Google Chat, and tell the person where in ERPNext they can do it themselves."
-CHANGES_RULE = """- You can propose changes with the tools that create or update records, but only when the person asks for a change, and only the change they asked for. Calling such a tool does not make the change: it becomes a card the person confirms in ERPNext. Say so plainly, give the link the tool returns exactly as written, and never say a change is done until they confirm it. A few small changes (a comment, a to-do) are made at once; the tool result says which.
+CHANGES_RULE = """- You can propose changes with the tools that create or update records, but only when the person asks for a change, and only the change they asked for. Calling such a tool does not make the change: it becomes a card the person confirms in ERPNext. This holds for every change, a comment or a to-do included. Say so plainly, give the link the tool returns exactly as written, and never say a change is done until they confirm it.
 - You cannot submit, cancel or delete anything. If asked to, tell the person where in ERPNext they can do it themselves."""
 
 
@@ -102,6 +105,10 @@ def run(request):
 	"""Answer one request. Background job entry point; never raises."""
 	doc = _claim(request)
 	if not doc:
+		return
+	if not _space_still_on(doc):
+		# Switched off in Claude Chat Settings since the question came in: nothing more is posted there.
+		_finish(doc, "Failed", error=_("Claude was switched off in this space before it answered."))
 		return
 	reply = LiveReply(doc)
 	trail = Trail()
@@ -134,7 +141,9 @@ def run(request):
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
 		_finish(doc, "Failed", error=str(e), cards=trail.cards)
-		reply.final(str(e), [], _plainly(doc))
+		# The sentence can be about the asker's own account (Assistant Access off, no longer linked), which
+		# a space must not be told: there it goes to the asker privately.
+		reply.final(str(e), [], c.IN_DIRECT_MESSAGE if doc.space_kind == "Direct message" else c.PRIVATELY)
 	except Exception as e:
 		_unmark_cards()
 		frappe.set_user("Administrator")
@@ -147,6 +156,17 @@ def run(request):
 			)
 		_finish(doc, "Failed", error=f"{type(e).__name__}: {str(e)[:500]}", cards=trail.cards)
 		reply.final(message, [], _plainly(doc))
+
+
+def _space_still_on(doc):
+	"""Whether Claude may still post where the question came from. Fails closed: settings that cannot be
+	read count as off."""
+	from erpnext_enhancements.claude_chat import settings as chat_settings
+
+	try:
+		return chat_settings.space_on(doc.space_kind, doc.space)
+	except Exception:
+		return False
 
 
 def _plainly(doc):
@@ -268,8 +288,9 @@ def available_tools(user, settings=None):
 	changes are offered, with the sentence that says why or why not.
 
 	A tool is offered when it is on ``constants.READ_TOOLS`` (or ``WRITE_TOOLS``, while
-	:func:`writes_ready`), FAC gives this person access to it, and Claude Chat Settings' tool table does
-	not switch it off. The table can only take tools away."""
+	:func:`writes_ready`), FAC gives this person access to it, and its row in Claude Chat Settings' tool
+	table is ticked. Every tool is off until someone ticks it, and no row can add a tool beyond those two
+	lists."""
 	if settings is None:
 		from erpnext_enhancements.claude_chat import settings as chat_settings
 
@@ -290,7 +311,7 @@ def available_tools(user, settings=None):
 	writes, why = writes_ready(settings)
 	offered = set(c.READ_TOOLS) | (set(c.WRITE_TOOLS) if writes else set())
 	tools = []
-	for name in sorted((set(instances) & offered) - set(settings.get("disabled_tools") or ())):
+	for name in sorted(set(instances) & offered & set(settings.get("enabled_tools") or ())):
 		spec = instances[name].to_mcp_format()
 		schema = spec.get("inputSchema") or {}
 		if schema.get("type") != "object":
@@ -317,13 +338,13 @@ def writes_ready(settings):
 	"""Whether changes may be offered, and a sentence saying why or why not. Fails closed: each of the
 	three must be seen to hold.
 
-	* Claude Chat Settings' **Allow changes** is ticked.
+	* At least one change tool is ticked in Claude Chat Settings' tool table.
 	* **AI write gating** is on in ERPNext Enhancements Settings. With it off, the gate lets every write
 	  run at once, and a change in Chat would never become a card.
 	* The gate is **attached** in this process: Frappe Assistant Core's ``BaseTool._safe_execute`` carries
 	  the gate's marker. Checked by dotted path and attribute, never by importing the gate's package."""
-	if not settings.get("allow_changes"):
-		return False, _("Off: Allow changes is unticked, so Claude only reads.")
+	if not set(settings.get("enabled_tools") or ()) & set(c.WRITE_TOOLS):
+		return False, _("Off: no change tool is ticked in the tool table, so Claude only reads.")
 	try:
 		from erpnext_enhancements.feature_flags import ai_write_gating_enabled
 
@@ -415,6 +436,13 @@ def converse(doc, reply, trail=None):
 
 	trail = trail if trail is not None else Trail()
 	tools, registry, writes, _why = available_tools(doc.asker, settings)
+	if not tools:
+		raise NotReady(
+			_(
+				"I have no ERPNext tools I can use for you yet, so I can't look anything up. A System "
+				"Manager switches them on in Claude Chat Settings."
+			)
+		)
 	client = anthropic.Anthropic(api_key=key, timeout=c.CALL_TIMEOUT_SECONDS, max_retries=1)
 	deadline = _clock() + c.ANSWER_SECONDS
 	system = system_blocks(doc, frappe.utils.get_url(), writes)
@@ -502,6 +530,10 @@ def run_tool(registry, name, arguments, allowed, trail=None):
 	if name not in allowed:
 		return f"The tool {name} is not available here.", True
 	arguments = arguments if isinstance(arguments, dict) else {}
+	if name in c.WRITE_TOOLS and not _writes_still_ready():
+		# Checked again at each call: the gate reads its switch every time, and a change offered at the
+		# start of an answer must not run without a card because gating was turned off since.
+		return "Changes were switched off while I worked, so this change was not proposed.", True
 	try:
 		result = registry.execute_tool(name, arguments)
 	except Exception as e:
@@ -515,6 +547,16 @@ def run_tool(registry, name, arguments, allowed, trail=None):
 	if len(text) > c.TOOL_RESULT_LIMIT:
 		text = text[: c.TOOL_RESULT_LIMIT] + "\n[cut: the result was longer; ask for fewer fields or rows]"
 	return text, False
+
+
+def _writes_still_ready():
+	"""Whether :func:`writes_ready` still holds, read afresh. Any doubt answers no."""
+	from erpnext_enhancements.claude_chat import settings as chat_settings
+
+	try:
+		return writes_ready(chat_settings.get())[0]
+	except Exception:
+		return False
 
 
 def _follow(trail, name, arguments, result):

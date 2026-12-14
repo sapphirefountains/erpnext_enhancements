@@ -1,12 +1,16 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Claude Chat Settings, read; and the settings page's **Test connection** and **Load tools** buttons.
+"""Claude Chat Settings, read; and the settings page's **Test connection**, **Load tools** and **Load
+spaces** buttons.
 
 The Single is read here and never written by code: a one-field write to a Single that was never saved
 makes every other field load blank (see the repository CLAUDE.md). Every field reads safely before the
-first save: ``enabled`` 0 keeps the whole module off.
+first save: ``enabled`` 0 keeps the whole module off, an empty tool table gives Claude no tools, and an
+empty space table keeps it to direct messages.
 """
+
+import re
 
 import frappe
 from frappe import _
@@ -31,20 +35,55 @@ def get():
 			1, min(cint(doc.get("max_questions_per_hour")) or c.DEFAULT_QUESTIONS_PER_HOUR, 500)
 		),
 		retention_days=max(7, min(cint(doc.get("retention_days")) or c.DEFAULT_RETENTION_DAYS, 3650)),
-		allow_changes=cint(doc.get("allow_changes")),
-		disabled_tools=disabled_tools(doc.get("tools")),
+		enabled_tools=enabled_tools(doc.get("tools")),
+		spaces=allowed_spaces(doc.get("spaces")),
 	)
 
 
-def disabled_tools(rows):
-	"""The tools the table switches off: every row whose Enabled box is unticked. A tool with no row is
-	on, so a tool added to the code later is offered without anyone touching the table. Pure."""
-	off = set()
+def enabled_tools(rows):
+	"""The tools the table switches on: every row whose **On** box is ticked. Everything else is off, a
+	tool with no row included, so a tool added to the code later is offered only once someone ticks it.
+	Pure."""
+	on = set()
 	for row in rows or []:
 		name = (row.get("tool") or "").strip()
-		if name and not cint(row.get("enabled")):
-			off.add(name)
-	return frozenset(off)
+		if name and cint(row.get("enabled")):
+			on.add(name)
+	return frozenset(on)
+
+
+def allowed_spaces(rows):
+	"""The Chat spaces Claude may answer in: every space table row whose **On** box is ticked, as
+	``spaces/…`` resource names. Direct messages need no row. Pure."""
+	on = set()
+	for row in rows or []:
+		name = space_name(row.get("space"))
+		if name and cint(row.get("enabled")):
+			on.add(name)
+	return frozenset(on)
+
+
+def space_name(text):
+	"""A space's resource name (``spaces/AAAA…``) from what someone pasted: the resource name itself, or
+	an address of the space in Chat (``https://chat.google.com/room/AAAA…?cls=7``, a thread's
+	``…/room/AAAA…/BBBB…``, or Gmail's ``…#chat/space/AAAA…``). Anything else comes back stripped and
+	otherwise unchanged, and matches no event. Pure."""
+	text = (text or "").strip()
+	for marker in ("/room/", "/space/"):
+		if marker in text and "://" in text:
+			text = "spaces/" + re.split(r"[/?#]", text.split(marker, 1)[1], maxsplit=1)[0]
+			break
+	return text.split("?", 1)[0].split("#", 1)[0].strip().rstrip("/")
+
+
+def space_on(space_kind, space, settings=None):
+	"""Whether Claude may post where this request or event came from. A direct message always; a space
+	only while its row in the space table is ticked."""
+	if space_kind == "Direct message":
+		return True
+	if settings is None:
+		settings = get()
+	return space_name(space) in (settings.get("spaces") or ())
 
 
 def tool_kind(name):
@@ -147,14 +186,27 @@ def test_connection():
 
 		tools, _registry, writes, why = agent.available_tools(frappe.session.user, settings)
 		changes = len([t for t in tools if t["name"] in c.WRITE_TOOLS])
-		add(
-			"ERPNext tools",
-			bool(tools),
-			_("{0} read tools and {1} change tools available to you.").format(len(tools) - changes, changes),
-		)
-		add("Changes", writes or not settings.allow_changes, why)
+		if tools:
+			detail = _("{0} read tools and {1} change tools are on, as far as you may use them.").format(
+				len(tools) - changes, changes
+			)
+		else:
+			detail = _(
+				"None: every tool is off until you tick it. Press Load tools, then tick the ones Claude may use."
+			)
+		add("ERPNext tools", bool(tools), detail)
+		ticked_changes = bool(settings.enabled_tools & set(c.WRITE_TOOLS))
+		add("Changes", writes or not ticked_changes, why)
 	except Exception as e:
 		add("ERPNext tools", False, _short(e))
+
+	add(
+		"Spaces",
+		True,
+		_("On in {0} space(s); answers in direct messages too.").format(len(settings.spaces))
+		if settings.spaces
+		else _("None ticked, so Claude answers in direct messages only and posts nothing in any space."),
+	)
 
 	add(
 		"Event check",
@@ -182,6 +234,20 @@ def tool_catalog():
 	return [
 		{"tool": name, "kind": tool_kind(name), "description": descriptions.get(name, "")}
 		for name in (*c.READ_TOOLS, *c.WRITE_TOOLS)
+	]
+
+
+@frappe.whitelist(methods=["POST"])
+def space_catalog():
+	"""The Chat spaces the app has been added to, for the settings page's space table: resource name and
+	display name. Direct messages are left out. System Managers only; posts nothing and changes nothing."""
+	frappe.only_for("System Manager")
+	from erpnext_enhancements.claude_chat import chat_api
+
+	return [
+		{"space": s.get("name") or "", "space_label": (s.get("displayName") or "")[:140]}
+		for s in chat_api.all_spaces()
+		if s.get("name") and (s.get("spaceType") or s.get("type")) not in ("DIRECT_MESSAGE", "DM")
 	]
 
 

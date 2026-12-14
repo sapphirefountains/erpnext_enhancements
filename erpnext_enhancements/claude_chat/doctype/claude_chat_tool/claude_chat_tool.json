@@ -1,7 +1,7 @@
 {
  "actions": [],
  "creation": "2026-12-14 12:00:00.000000",
- "description": "One tool Claude can be given in Google Chat, and whether it is on. A tool with no row is on.",
+ "description": "One tool Claude can be given in Google Chat, and whether it is on. Every tool is off until its row is ticked.",
  "doctype": "DocType",
  "editable_grid": 1,
  "engine": "InnoDB",
@@ -32,7 +32,7 @@
   },
   {
    "columns": 1,
-   "default": "1",
+   "default": "0",
    "fieldname": "enabled",
    "fieldtype": "Check",
    "in_list_view": 1,

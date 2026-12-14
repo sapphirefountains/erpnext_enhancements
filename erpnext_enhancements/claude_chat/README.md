@@ -7,17 +7,19 @@ retired Google Chat mirror, is in [ADR 0020](../../decisions/adr/0020-claude-in-
 
 **PR 2 of three (v1.913.0).** PR 1 (v1.898.0) answered direct messages and only read. PR 2 adds:
 
-- **Spaces.** Mention the app in a space and it answers in the thread, but only when everyone in the
-  space may read what the answer drew on. Otherwise it answers the asker privately and says so in the
-  thread ([the room rule](#answers-in-a-space-the-room-rule)).
-- **Changes, as cards.** With **Allow changes** ticked, Claude can propose a change. Each one is an AI
-  Pending Action card the asker confirms in the Desk, and the outcome is posted back in Chat
-  ([changes](#changes-proposed-as-cards)).
-- **A tool table** in Claude Chat Settings, to switch any tool off for Chat.
+- **Spaces, one at a time.** In a space a System Manager has switched on, mention the app and it
+  answers in the thread, but only when everyone in the space may read what the answer drew on.
+  Otherwise it answers the asker privately and says so in the thread ([the room
+  rule](#answers-in-a-space-the-room-rule)). In any other space it posts nothing at all.
+- **Changes, as cards.** With a change tool ticked, Claude can propose a change. **Every** change is
+  an AI Pending Action card in the name of the person who asked, which they confirm in the Desk; the
+  outcome is posted back in Chat ([changes](#changes-proposed-as-cards)).
+- **A tool table and a space table** in Claude Chat Settings. Every tool and every space is off until
+  a System Manager ticks it.
 
 Files saved to ERPNext, memory per space and scheduled posts come in PR 3. It is all off until a
-System Manager ticks **Enabled** in **Claude Chat Settings**, and changes stay off until **Allow
-changes** is ticked too.
+System Manager ticks **Enabled** in **Claude Chat Settings**, and after that Claude has only the tools
+and spaces ticked there.
 
 ## How a message is answered
 
@@ -47,9 +49,13 @@ changes** is ticked too.
      with a **Link my ERPNext account** button (below).
    - Linked, but the account's **Enable Assistant Access** is off: in a direct message, a plain
      sentence saying so, and no button, because linking again cannot fix it.
-   - **In a space**, neither of those: a link button there could be pressed by someone else, and a
-     refusal would tell the room about one person's account. The reply only asks them to message the
-     app directly. Being added to a space gets a short note on how answers work there.
+   - **In a space that is not switched on** (no ticked row in Claude Chat Settings' space table):
+     nothing at all, before any of the checks above, whatever the event. Adding the app to a space
+     does not switch it on there.
+   - **In a space that is switched on**, neither of the first two: a link button there could be
+     pressed by someone else, and a refusal would tell the room about one person's account. The reply
+     only asks them to message the app directly. Being added to such a space gets a short note on how
+     answers work there.
    - Already waiting on an answer, or over the hourly cap: a sentence saying so. Nothing is
      recorded or queued.
    - Otherwise: it records a **Claude Chat Request**, posts a "Working on it…" message (in a space, in
@@ -126,43 +132,66 @@ result put in front of Claude:
 | Tool | Counts as |
 |---|---|
 | `get_document`, `fetch` | the record named, and every record in the result (child rows are their parent's) |
-| `search`, `search_documents` | each hit |
-| `list_documents` | the whole doctype, because a list also says how many there are and which |
+| `search`, `search_documents` | each hit (for a `link_value` search, the record its value names); a hit with no name: **private** |
+| `list_documents` | the whole doctype, because a list also says how many there are and which; a list that came back with `unresolved_filters` suggests records of another doctype: **private** |
+| a call that failed, or returned an error | **private**: the error text may quote anything |
 | a change tool | the record it names; a card adds none |
 | `get_doctype_info`, `report_list`, `report_requirements`, `water_calc` | nothing: fields, filters, a calculation |
 | **any other tool** | **private**: an app tool's board or summary reads records the rule cannot list |
 
 An earlier private answer in the same conversation makes the next one private too, because it is in
-Claude's context. So does a result the rule cannot parse, or more than 60 records.
+Claude's context. So does a result the rule cannot parse, more than 60 records in all, or a check
+that runs past its 60-second budget.
 
 **Who is in the space.** The Chat API's member list, read as the app (`spaces.members.list`, with
 Google Groups shown). The answer is private when the list is empty or cannot be read, when it does not
 include the asker (so it is not the whole list), when a Google Group is a member, when there are more
 than 100 people, or when anyone in the space has not linked Google Chat to ERPNext or has a disabled
-account. **So in practice, everyone in a space links once before answers appear in its threads.**
+account. It is private too when people outside the space can find it and read it (`spaces.get`,
+`accessSettings.accessState` not PRIVATE): then the member list is not everyone who reads the thread.
+**So in practice, everyone in a space links once before answers appear in its threads.**
 
-**May they read it.** For each person and record: Frappe's own `has_permission`, as that person
-(roles, User Permissions, sharing, owner rules, any app's `has_permission` hook), and every field
-level the asker can read must be one that person can read too, or a field only the asker sees could
-be in the answer. A whole doctype needs unrestricted read: through a role not limited to the owner,
-with no User Permissions on the person at all, and no app hook that narrows the doctype's lists or
-records.
+**May they read it.** For each person and record: Frappe's own
+`frappe.permissions.has_permission`, as that person (roles, User Permissions, sharing, owner rules, any
+app's `has_permission` hook), and the field levels. Frappe Assistant Core from 3.4.0 hands Claude only
+the fields the asker may read (`readable_doc_dict`), so every level the asker reads must be one the
+person reads too; with an older FAC, which hands over every field, the person must read every level the
+doctype and its child tables use. The rule checks which FAC it is running with. A whole doctype needs
+unrestricted read: through a role not limited to the owner, no User Permissions on the person at all,
+no list condition for them from any `permission_query_conditions` hook (the doctype's own or `"*"`,
+each called for that person as Frappe calls it), and no Permission Query server script on the doctype.
+
+**A direct message counts as one only with the asker and the app alone.** Chat marks those
+`singleUserBotDm`. A conversation it calls a direct message without that mark is checked against its
+member list, and with anyone else in it, or a list that cannot be read, it is handled as a space:
+silent unless ticked, and under this rule if it is.
+
+**A refusal about the asker's account goes privately.** In a space, "Assistant Access is turned off"
+or "no longer linked" reaches only the asker, never the thread.
 
 The request records where the answer went (**Answered**: Direct message, Thread or Private) and, for
 a private one, why (**Why Private**).
 
 ## Changes: proposed as cards
 
-With **Allow changes** ticked, Claude is also given `constants.WRITE_TOOLS`: `create_document`,
-`update_document` and `create_followup_task`. It is told to propose only the change the person asked
-for. **A change tool never makes the change.** It goes through this app's AI write gate exactly as it
-does from the MCP server, so it becomes an **AI Pending Action** card that the asker confirms in the
-Desk (ADR 0006 and 0014), with the gate's denylists, sealed arguments and expiry. The few writes the
-gate exempts (a Comment, a ToDo) are made at once, as they are there.
+The change tools are `constants.WRITE_TOOLS`: `create_document`, `update_document` and
+`create_followup_task`, each offered only while its row in the tool table is ticked. Claude is told to
+propose only the change the person asked for. **A change tool never makes the change.** It goes
+through this app's AI write gate exactly as it does from the MCP server, so it becomes an **AI Pending
+Action** card in the name of the person who asked (the job runs as them, and the card's
+`requested_by` is the session user), which they confirm in the Desk (ADR 0006 and 0014), with the
+gate's denylists, sealed arguments and expiry.
+
+**Every change is a card, with no exception.** The gate runs some writes at once for other
+assistants: a Task moved to Working (its per-call rule) and the doctypes on its exemption list in
+ERPNext Enhancements Settings (Comment and ToDo among them). For this client it does neither: the
+gate's `ALWAYS_CARD_CLIENTS` names `claude-chat`, and a call from it skips both steps
+(`assistant_tools/_gate.py`, tested in `tests/test_ai_gate_per_call.py`). That rule can only turn an
+immediate write into a card.
 
 Changes are offered only while all three of these hold, checked on every question (fail closed):
 
-1. **Allow changes** is ticked in Claude Chat Settings.
+1. At least one change tool is ticked in Claude Chat Settings' tool table.
 2. **AI write gating** is on in ERPNext Enhancements Settings. With it off, the gate lets writes run
    at once, so a change from Chat would never become a card.
 3. The gate is **attached** in the job's process: Frappe Assistant Core's `BaseTool._safe_execute`
@@ -182,11 +211,13 @@ flushes the queue can lose one, and the card and its Desk notification are the r
 
 `constants.READ_TOOLS`: Frappe Assistant Core's read tools (`get_document`, `list_documents`,
 `search` and the rest) and this app's read-only assistant tools, plus `constants.WRITE_TOOLS` while
-changes are on (above). Each is offered only if FAC gives the person access to it, and runs as them.
-**Claude Chat Settings' tool table** can switch any of them off: press **Load tools** to list every
-tool with what it does, untick the ones to take away, and save. A tool with no row is on, so a tool
-added to the code later is offered without anyone touching the table. The table can only take tools
-away: a name that is not on either list does nothing, and its row says **Not offered**. **Left out on purpose:** `run_database_query`, because
+changes are on (above). **Every tool is off until a System Manager ticks it** in Claude Chat
+Settings' tool table: press **Load tools** to list every tool with what it does (each new row
+unticked), tick the ones Claude may use, and save. A tool with no row is off, so a tool added to the
+code later is offered only once someone ticks it. A ticked tool is still offered only if FAC gives
+the person access to it, and it runs as them. With nothing ticked, Claude is not called: the person
+is told no tools are switched on. No row can add a tool: a name that is not on either list does
+nothing, and its row says **Not offered**. **Left out on purpose:** `run_database_query`, because
 SQL never consults DocPerm, and read-only tools that spend money or queue work, which a chat
 question should not do unasked: `generate_report` (can queue a Prepared Report), `supplier_search`
 and `item_naming_suggest` (Gemini), `crew_day_route` and `crew_schedule_suggestions` (Google
@@ -219,8 +250,9 @@ module load.
 
 | DocType | What it holds |
 |---|---|
-| **Claude Chat Settings** (Single) | Enabled, the Google Cloud project number, the token audience and endpoint URL, the allowed domain, the Anthropic API key (Password), an optional service account key, model, effort, the tool round limit, **Allow changes** (off unless ticked), the **Tools** table, questions per person per hour and how long requests are kept. Blank numbers mean the code's defaults (8, 20, 90 days). System Manager only |
-| **Claude Chat Tool** (child of the settings) | One tool: its name, its kind (Read, Change, or Not offered), whether it is on, and what it does |
+| **Claude Chat Settings** (Single) | Enabled, the Google Cloud project number, the token audience and endpoint URL, the allowed domain, the Anthropic API key (Password), an optional service account key, model, effort, the tool round limit, the **Tools** and **Spaces** tables, questions per person per hour and how long requests are kept. Blank numbers mean the code's defaults (8, 20, 90 days). System Manager only |
+| **Claude Chat Tool** (child of the settings) | One tool: its name, its kind (Read, Change, or Not offered), whether it is on (off until ticked), and what it does |
+| **Claude Chat Space** (child of the settings) | One Chat space: its resource name (`spaces/…`; a pasted address is turned into it on save), its name in Chat, and whether Claude answers there (off until ticked) |
 | **Claude Chat Link** | One row per Chat user: status (Pending, Linked, Revoked), the ERPNext user, the Chat id, display name and email, the direct message space, and the token hash |
 | **Claude Chat Request** | One row per question: status (Queued, Running, Answered, Failed, Interrupted), who asked, where, where the answer went and why it went privately, the cards it proposed, the question and answer, tool calls, tokens and cost. Read-only, System Manager only; it cannot be shared, emailed, exported or printed. Deleted after the retention period |
 
@@ -280,8 +312,10 @@ until **Test connection** passes every check.
    account** button means the email arrived. "Sorry, I can only help accounts in this organization"
    means it did not: untick **Enabled** and stop.
 
-6. **Test connection.** It checks the gateway account, the library, the API key, posting to Chat,
-   the tools available to you, and the event settings. Fix anything it flags, then tick
+6. **Tools, then Test connection.** Press **Load tools**, tick the read tools Claude may use in Chat
+   (every row arrives unticked), and save; leave the change tools unticked for now (step 10). Then
+   press **Test connection**. It checks the gateway account, the library, the API key, posting to
+   Chat, the tools on for you, the spaces, and the event settings. Fix anything it flags, then tick
    **Enabled** and save. If it says the gateway account is missing (its patch failed once, and
    `bench migrate` never retries a patch recorded in `tabPatch Log`), create it with the first line,
    and retire the v1.898.0 account at the old `.invalid` address with the second:
@@ -298,16 +332,19 @@ until **Test connection** passes every check.
 8. **Try it.** Message the app in Chat, press **Link my ERPNext account**, confirm on the page, and
    ask a question. The account's owner gets an email saying the link was made.
 
-9. **Spaces.** Turn on joining spaces in the Chat API configuration (step 2), and widen
-   **Visibility** to the people who will use it. Add the app to a space. Each person in the space
-   links once, by messaging the app directly: until everyone has, answers there go to the asker
-   privately (the room rule). The request's **Why Private** says what stopped an answer going in the
-   thread.
+9. **Spaces, one at a time.** Turn on joining spaces in the Chat API configuration (step 2), and
+   widen **Visibility** to the people who will use it. Add the app to the space; nothing is posted
+   there yet. In Claude Chat Settings press **Load spaces** (each new row arrives unticked), tick
+   that space, and save. You can also paste the space's address from Chat into a new row; it is
+   turned into the `spaces/…` name on save. Each person in the space links once, by messaging the app
+   directly: until everyone has, answers there go to the asker privately (the room rule). The
+   request's **Why Private** says what stopped an answer going in the thread. Untick the row to stop
+   Claude posting there; a question it was already working on gets no answer in the space.
 
 10. **Changes (optional).** Turn on **AI write gating** in ERPNext Enhancements Settings if it is
-    not on, tick **Allow changes** in Claude Chat Settings, save, and press **Test connection**: its
-    **Changes** line must say "On". Then ask for a small change and confirm the card in the Desk. A
-    note about it appears in Chat.
+    not on, tick the change tools to give in Claude Chat Settings' tool table, save, and press
+    **Test connection**: its **Changes** line must say "On". Then ask for a small change and confirm
+    the card in the Desk. A note about it appears in Chat.
 
 ## Known limits
 
@@ -318,8 +355,15 @@ until **Test connection** passes every check.
   everyone, so it never posts in the thread.
 - **Most app tools make an answer private in a space**, because their boards and summaries read
   records the rule cannot list. Ask about one record, or a list, to get an answer in the thread.
+- **A list is answered in a thread only where nobody's list is narrowed.** A Permission Query server
+  script on the doctype makes every list answer about it private, because the rule does not run the
+  script for each person.
 - **A change note can be lost to a deploy** (the flush of the queue). The card and its Desk
-  notification still say what happened.
+  notification still say what happened. A change the person had already proposed elsewhere (the same
+  tool and arguments, still waiting) gets that card back from the gate, and its note goes where that
+  card came from, not to this thread.
+- **Unticking a space mid-answer leaves the "Working on it" message as it was.** Nothing more is
+  posted there, the answer included; the request records why.
 - **An answer holds a background worker.** Answers run on the `long` queue. The repository's
   process units ([`infra/configs/systemd`](../../infra/configs/systemd)) give that queue workers of
   its own, `background_workers` of them (1 when unset), apart from the `short` and `default` ones;

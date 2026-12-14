@@ -11,9 +11,15 @@ private, never public.
 call, the ERPNext records the result put in front of Claude:
 
 * ``get_document`` and ``fetch``: the record named in the call, plus every record in the result.
-* ``search``: the ``Doctype/name`` of each hit. ``search_documents``: each hit's doctype and name.
+* ``search``: the ``Doctype/name`` of each hit. ``search_documents``: each hit's doctype and name, or,
+  for a ``link_value`` search, the search's doctype and each hit's value. A hit the rule cannot name
+  makes the answer private.
 * ``list_documents``: the whole doctype (``(doctype, None)``), because a list also says how many records
   there are, and which ones. A whole doctype passes only for a person whose read of it is unrestricted.
+  A list that came back with ``unresolved_filters`` names records of another doctype as suggestions, so
+  it makes the answer private.
+* **A tool that failed,** or returned ``success: false``: its error text may quote anything, so the
+  answer is private.
 * The tools that change something: the record the call names, and any record in its result. A proposed
   change returns a card, not a record.
 * ``NO_RECORD_TOOLS`` (fields, report filters, a water calculation): nothing.
@@ -26,18 +32,26 @@ asker (so it is not the whole list), when a Google Group is a member (its people
 when it has more than ``MAX_ROOM_MEMBERS`` people, or when anyone in it has not linked Google Chat to
 ERPNext or has a disabled account.
 
-**May they read it** (:func:`can_read`, frappe). For each person and record: Frappe's own
-``has_permission`` on the record, as that person (roles, User Permissions, sharing, owner rules, an
-app's ``has_permission`` hook), and the field levels the asker can read must all be ones that person
-can read too, or a field only the asker sees could be in the answer. For a whole doctype: read through
-a role that is not limited to the owner, no User Permissions on the person at all, and no app hook that
-narrows the doctype's lists or records.
+**May they read it** (:class:`Reader`, frappe). For each person and record: Frappe's own
+``frappe.permissions.has_permission`` on the record, as that person (roles, User Permissions, sharing,
+owner rules, an app's ``has_permission`` hook), and the field levels must hold too. Frappe Assistant
+Core from 3.4.0 returns only the fields the asker may read (``readable_doc_dict``), so each person must
+read every level the asker reads; with an older FAC, which returns every field, each person must read
+every level the doctype (and its child tables) uses. For a whole doctype: read through a role that is not
+limited to the owner, no User Permissions on the person at all, and no list condition for them from any
+``permission_query_conditions`` hook (the doctype's own or ``"*"``, as ERPNext registers) or Permission
+Query server script, each evaluated for that person as Frappe would.
+
+**And the space itself:** a space that people outside it can find and preview
+(``accessSettings.accessState`` DISCOVERABLE) is answered privately, because the member list is not
+everyone who can read the thread. The whole check has a time budget; past it, the answer is private.
 
 What it does not cover, written down in the module README: someone who joins the space later reads the
 thread's history, and the rule is checked when the answer is posted, not when it is read.
 """
 
 import json
+import time
 
 from erpnext_enhancements.claude_chat import constants as c
 
@@ -71,19 +85,52 @@ def records_from_call(name, arguments, result):
 		records.add((doctype, None))
 	if name in c.WRITE_TOOLS:
 		_add(records, args.get("reference_doctype"), args.get("reference_name"))
+	if result is None:
+		return records, f"{name} failed, and its error text may name records the rule cannot check"
 	data = _parsed(result)
 	if data is None and isinstance(result, str) and result.strip():
 		return records, f"{name} returned text the room rule cannot read"
+	if isinstance(data, dict) and (data.get("success") is False or data.get("error")):
+		return records, f"{name} returned an error, which may name records the rule cannot check"
 	if name == "search":
 		for hit in (data.get("results") or []) if isinstance(data, dict) else []:
-			if isinstance(hit, dict):
-				_add_id(records, hit.get("id"))
-	elif name != "list_documents":
-		default = _text(args.get("doctype")) if name == "search_documents" else None
-		_walk(data, records, default)
+			if not isinstance(hit, dict) or "/" not in _text(hit.get("id")):
+				return records, "a search hit the room rule cannot name"
+			_add_id(records, hit.get("id"))
+	elif name == "search_documents":
+		problem = _search_hits(data, args, records)
+		if problem:
+			return records, problem
+	elif name == "list_documents":
+		if isinstance(data, dict) and data.get("unresolved_filters"):
+			return records, "a list that suggests records of another doctype"
+	else:
+		_walk(data, records)
 	if len(records) > c.MAX_ROOM_RECORDS:
 		return records, f"the answer drew on more than {c.MAX_ROOM_RECORDS} records"
 	return records, None
+
+
+def _search_hits(data, args, records):
+	"""Add each ``search_documents`` hit, or say why one cannot be named. Every mode returns ``results``:
+	global hits carry their own doctype and name; a doctype search's rows carry the name; a
+	``link_value`` search's rows carry the record's name as ``value``, with a description built from its
+	search fields."""
+	if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+		return "a search result the room rule cannot read"
+	link_value = data.get("search_mode") == "link_value" or args.get("purpose") == "link_value"
+	default = _text(data.get("doctype")) or _text(args.get("doctype"))
+	for hit in data["results"]:
+		if not isinstance(hit, dict):
+			return "a search hit the room rule cannot name"
+		doctype = _text(hit.get("doctype")) or default
+		name = hit.get("value") if link_value else hit.get("name")
+		if isinstance(name, int) and not isinstance(name, bool):
+			name = str(name)
+		if not doctype or not _text(name):
+			return "a search hit the room rule cannot name"
+		records.add((doctype, _text(name)))
+	return None
 
 
 def _text(value):
@@ -167,17 +214,22 @@ def classify_members(memberships, asker_chat_user):
 	return humans, None
 
 
-def decide(records, unknown, members_problem, members, can_read):
+def decide(records, unknown, members_problem, members, can_read, out_of_time=None):
 	"""Where the answer goes: ``(constants.IN_THREAD or constants.PRIVATELY, reason)``. Pure.
 
-	``members`` are the ERPNext accounts of everyone in the space but the asker, and ``can_read(user,
-	doctype, name)`` says whether one of them may read a record (name None: the whole doctype)."""
+	``members`` are the ERPNext accounts of everyone in the space but the asker, ``can_read(user,
+	doctype, name)`` says whether one of them may read a record (name None: the whole doctype), and
+	``out_of_time()``, when given, ends the check early, privately."""
 	if unknown:
 		return c.PRIVATELY, unknown[0]
 	if members_problem:
 		return c.PRIVATELY, members_problem
+	if len(records) > c.MAX_ROOM_RECORDS:
+		return c.PRIVATELY, f"the answer drew on more than {c.MAX_ROOM_RECORDS} records"
 	for doctype, name in sorted(records, key=lambda r: (r[0], r[1] or "")):
 		for user in members:
+			if out_of_time is not None and out_of_time():
+				return c.PRIVATELY, "checking who may read the answer took too long"
 			if not can_read(user, doctype, name):
 				what = f"{doctype} {name}" if name else f"every {doctype} the asker can see"
 				return c.PRIVATELY, f"someone in the space cannot read {what}"
@@ -190,8 +242,16 @@ def check(doc, records, unknown):
 	if unknown:
 		return c.PRIVATELY, unknown[0]
 	try:
+		deadline = time.monotonic() + c.ROOM_CHECK_SECONDS
 		members, problem = space_members(doc)
-		return decide(records, [], problem, members, Reader(doc.asker).can_read)
+		return decide(
+			records,
+			[],
+			problem,
+			members,
+			Reader(doc.asker).can_read,
+			out_of_time=lambda: time.monotonic() > deadline,
+		)
 	except Exception as e:
 		return c.PRIVATELY, f"the room rule could not be checked ({type(e).__name__})"
 
@@ -202,6 +262,9 @@ def space_members(doc):
 
 	from erpnext_enhancements.claude_chat import chat_api
 
+	problem = space_problem(chat_api.get_space(doc.space))
+	if problem:
+		return [], problem
 	chat_users, problem = classify_members(chat_api.list_members(doc.space), doc.chat_user)
 	if problem:
 		return [], problem
@@ -226,13 +289,25 @@ def space_members(doc):
 	return users, None
 
 
+def space_problem(space):
+	"""Why a space's member list is not everyone who can read its thread, or None. Pure."""
+	if not isinstance(space, dict) or not space.get("name"):
+		return "the space could not be read"
+	state = (space.get("accessSettings") or {}).get("accessState") or ""
+	if state and state != "PRIVATE":
+		return "people outside the space can find it and read it"
+	return None
+
+
 class Reader:
-	"""Whether a person may read a record, as Frappe decides it, with the asker's field levels as the bar.
-	Each answer is cached for the request."""
+	"""Whether a person may read a record, as Frappe decides it, with the field levels as the bar (see
+	the module docstring). Each answer is cached for the request, and each record is loaded once."""
 
 	def __init__(self, asker):
 		self.asker = asker
 		self.cache = {}
+		self.docs = {}
+		self.fields_filtered = fac_filters_fields()
 
 	def can_read(self, user, doctype, name):
 		key = (user, doctype, name)
@@ -245,16 +320,50 @@ class Reader:
 
 	def _can_read(self, user, doctype, name):
 		import frappe
+		from frappe.permissions import has_permission
 
 		if frappe.is_table(doctype):
 			return False  # a child row is read through its parent, which the rule checks instead
 		meta = frappe.get_meta(doctype)
-		asker_levels = set(meta.get_permlevel_access("read", user=self.asker))
-		if not asker_levels <= set(meta.get_permlevel_access("read", user=user)):
+		if self.fields_filtered:
+			bar = set(meta.get_permlevel_access("read", user=self.asker))
+		else:
+			bar = used_permlevels(meta)
+		if not bar <= set(meta.get_permlevel_access("read", user=user)):
 			return False
 		if name:
-			return bool(frappe.has_permission(doctype, "read", doc=name, user=user, print_logs=False))
+			key = (doctype, name)
+			if key not in self.docs:
+				self.docs[key] = frappe.get_lazy_doc(doctype, name)
+			# frappe.permissions', not frappe's: only this one takes print_logs (frappe 16.63.2)
+			return bool(has_permission(doctype, "read", doc=self.docs[key], user=user, print_logs=False))
 		return unrestricted_read(meta, user)
+
+
+def fac_filters_fields():
+	"""Whether the installed Frappe Assistant Core returns only the fields the caller may read. From
+	3.4.0 its get_document and fetch pass the record through ``readable_doc_dict``; before, they returned
+	every field. By dotted path, never an import statement (FAC is optional). Any doubt answers no, which
+	makes the bar stricter."""
+	import importlib
+
+	try:
+		module = importlib.import_module("frappe_assistant_core.utils.permissions")
+	except Exception:
+		return False
+	return callable(getattr(module, "readable_doc_dict", None))
+
+
+def used_permlevels(meta):
+	"""Every field level the doctype and its child tables use: the bar when FAC does not filter fields."""
+	import frappe
+
+	levels = {0}
+	for df in meta.fields:
+		levels.add(int(df.permlevel or 0))
+		if df.fieldtype in ("Table", "Table MultiSelect") and df.options:
+			levels |= {int(child.permlevel or 0) for child in frappe.get_meta(df.options).fields}
+	return levels
 
 
 def unrestricted_read(meta, user):
@@ -267,7 +376,19 @@ def unrestricted_read(meta, user):
 		return False
 	if get_user_permissions(user):
 		return False
-	for hook in ("permission_query_conditions", "has_permission"):
-		if (frappe.get_hooks(hook) or {}).get(meta.name):
+	# The list conditions Frappe would add for this person (db_query.get_permission_query_conditions,
+	# 16.63.2): each hook for the doctype and for "*", called the same way; any condition narrows the list.
+	hooks = frappe.get_hooks("permission_query_conditions") or {}
+	for method in [*hooks.get(meta.name, []), *hooks.get("*", [])]:
+		if frappe.call(frappe.get_attr(method), user, doctype=meta.name):
 			return False
+	if permission_query_script(meta.name):
+		return False  # a Permission Query server script narrows it; not evaluated, so treated as narrowing
 	return True
+
+
+def permission_query_script(doctype):
+	"""The Permission Query server script Frappe applies to the doctype's lists, if there is one."""
+	from frappe.core.doctype.server_script.server_script_utils import get_server_script_map
+
+	return (get_server_script_map() or {}).get("permission_query", {}).get(doctype)
