@@ -10,12 +10,15 @@ test:
    ``modified`` alone, so a clock-out that loaded the interval a moment earlier still saves.
 2. **Open and Paused intervals of that person only,** judged again under a row lock.
 3. **Once per interval.** One already flagged is left alone: no second write, no second email.
-4. **Another live sign-in still flags,** and the note says so.
+4. **Another live sign-in: no flag and no email.** Kremio Connect's ``signed_in_elsewhere`` means
+   another phone the person can still clock out from. Only a log line, never ``log_error``.
 5. **Nothing before the migrate.** Without the columns it does nothing, and never raises.
 6. **The email goes to the person and their supervisor,** referencing the interval; a failure to
    send is logged and does not undo the flag.
-7. **A stale copy can't save the flag away.** ``JobInterval.before_save`` puts the stored flag back.
-8. **The supervisor digest lists flagged intervals,** and asks for the column only once it exists.
+7. **A stale copy can't save the flag away.** ``JobInterval.before_validate`` puts the stored flag
+   back; ``before_validate`` because v16 runs it even under ``flags.ignore_validate``.
+8. **The supervisor digest lists flagged intervals by when the sign-in ended,** so a flag set after
+   a day's digest ran reaches the next one, and asks for the columns only once they exist.
 9. **My Day shows it**, with the same column guard.
 
 Bench-free: the real modules over a stand-in ``frappe``, ``time_clock``, ``sweeper`` and
@@ -83,14 +86,27 @@ class _Db:
 		STATE["intervals"][name].update(values)
 
 
+def _between(value, bounds):
+	low, high = (datetime.fromisoformat(b) for b in bounds)
+	return value is not None and low <= value <= high
+
+
 def _get_all(doctype, filters=None, fields=None, order_by=None, **kwargs):
 	if doctype == "Job Interval":
+		filters = filters or {}
 		STATE["get_all"].append({"filters": filters, "fields": list(fields), "order_by": order_by})
 		rows = []
 		for row in STATE["intervals"].values():
-			if "employee" in (filters or {}) and row["employee"] != filters["employee"]:
+			if "employee" in filters and row["employee"] != filters["employee"]:
 				continue
-			if "status" in (filters or {}) and row["status"] not in filters["status"][1]:
+			if "status" in filters and row["status"] not in filters["status"][1]:
+				continue
+			if "kremio_signed_out" in filters and row["kremio_signed_out"] != filters["kremio_signed_out"]:
+				continue
+			if any(
+				field in filters and not _between(row.get(field), filters[field][1])
+				for field in ("start_time", "kremio_signed_out_at")
+			):
 				continue
 			rows.append(row)
 		rows.sort(key=lambda r: r["start_time"])
@@ -113,6 +129,9 @@ def _make_frappe():
 	frappe.get_all = _get_all
 	frappe.sendmail = _sendmail
 	frappe.log_error = lambda *args, **kwargs: STATE["errors"].append(kwargs)
+	frappe.logger = lambda name=None, **kwargs: types.SimpleNamespace(
+		info=lambda message: STATE["logged"].append((name, message))
+	)
 	frappe.throw = lambda message, *args, **kwargs: (_ for _ in ()).throw(Exception(message))
 	utils = types.ModuleType("frappe.utils")
 	utils.cint = lambda value: int(float(value or 0))
@@ -282,6 +301,7 @@ def _reset(**overrides):
 		get_all=[],
 		mail=[],
 		errors=[],
+		logged=[],
 		recipients=["tech@example.com", "supervisor@example.com"],
 		recipients_for=[],
 		sendmail_raises=False,
@@ -362,7 +382,7 @@ class OncePerInterval(unittest.TestCase):
 		_interval("JI-1")
 		_flag()
 		first = dict(STATE["intervals"]["JI-1"])
-		self.assertEqual(_flag(reason="revoked", elsewhere=True), [])
+		self.assertEqual(_flag(reason="revoked"), [])
 		self.assertEqual(len(STATE["set_values"]), 1)
 		self.assertEqual(len(STATE["mail"]), 1)
 		self.assertEqual(STATE["intervals"]["JI-1"], first)
@@ -372,21 +392,29 @@ class SignedInElsewhere(unittest.TestCase):
 	def setUp(self):
 		_reset()
 
-	def test_another_live_sign_in_still_flags_and_the_note_says_so(self):
+	def test_another_live_sign_in_flags_nothing_and_emails_nobody(self):
+		# The person can still clock out from the other phone.
 		_interval("JI-1")
-		self.assertEqual(_flag(elsewhere=True), ["JI-1"])
-		note = STATE["intervals"]["JI-1"]["kremio_sign_out_note"]
-		self.assertIn("Another recent Kremio sign-in remained", note)
-		self.assertIn("Signed out of the Kremio app", note)
-		self.assertIn("Yes, recent", STATE["mail"][0]["message"])
+		_interval("JI-2", status="Paused", start="2026-12-14 06:00:00")
+		self.assertEqual(_flag(elsewhere=True), [])
+		self.assertEqual((STATE["set_values"], STATE["mail"], STATE["locked"]), ([], [], []))
+		for name in ("JI-1", "JI-2"):
+			self.assertEqual(STATE["intervals"][name]["kremio_signed_out"], 0)
+		# A log line, never an Error Log row: those are emailed as alerts.
+		self.assertEqual(STATE["errors"], [])
+		((logger, message),) = STATE["logged"]
+		self.assertEqual(logger, "kremio_sign_out")
+		self.assertEqual((message["user"], message["reason"]), (USER, "signed_out"))
 
-	def test_without_one_the_note_says_none_remained(self):
+	def test_without_one_the_interval_is_flagged_and_the_note_says_so(self):
 		_interval("JI-1")
-		_flag(reason="revoked")
+		self.assertEqual(_flag(reason="revoked"), ["JI-1"])
 		note = STATE["intervals"]["JI-1"]["kremio_sign_out_note"]
-		self.assertIn("No other recent Kremio sign-in remained", note)
+		self.assertIn("with no other Kremio sign-in left", note)
 		self.assertIn("revoked in the desk", note)
 		self.assertIn("Nothing was changed", note)
+		self.assertEqual(STATE["logged"], [])
+		self.assertNotIn("Another Kremio sign-in", STATE["mail"][0]["message"])
 
 
 class Guards(unittest.TestCase):
@@ -443,7 +471,7 @@ class Email(unittest.TestCase):
 
 
 class _Copy:
-	"""A Job Interval as ``before_save`` sees it, over the controller's own method."""
+	"""A Job Interval as ``before_validate`` sees it, over the controller's own method."""
 
 	def __init__(self, values, stored, new=False):
 		self.values, self.stored, self.new = dict(values), stored, new
@@ -464,7 +492,7 @@ class _Copy:
 class StaleCopy(unittest.TestCase):
 	def _save(self, values, stored, new=False):
 		copy = _Copy(values, stored, new)
-		CONTROLLER_MOD.JobInterval.before_save(copy)
+		CONTROLLER_MOD.JobInterval.before_validate(copy)
 		return copy.values
 
 	def test_a_copy_loaded_before_the_flag_keeps_the_stored_flag(self):
@@ -488,19 +516,83 @@ class Digest(unittest.TestCase):
 	def setUp(self):
 		_reset()
 
-	def test_the_digest_asks_for_the_flag_only_once_the_column_exists(self):
-		DIGEST_MOD._intervals_for("2026-12-13")
-		self.assertIn("kremio_signed_out", STATE["get_all"][-1]["fields"])
+	def test_flagged_intervals_are_chosen_by_sign_out_time_once_the_columns_exist(self):
+		DIGEST_MOD._signed_out_during("2026-12-13")
+		(query,) = STATE["get_all"]
+		self.assertEqual(
+			query["filters"],
+			{
+				"kremio_signed_out": 1,
+				"kremio_signed_out_at": ["between", ["2026-12-13 00:00:00", "2026-12-13 23:59:59.999999"]],
+			},
+		)
 		for overrides in ({"columns": False}, {"columns_raise": True}):
 			STATE.update(overrides)
-			DIGEST_MOD._intervals_for("2026-12-13")
-			self.assertNotIn("kremio_signed_out", STATE["get_all"][-1]["fields"], overrides)
+			self.assertEqual(DIGEST_MOD._signed_out_during("2026-12-13"), [], overrides)
+		self.assertEqual(len(STATE["get_all"]), 1)
+		# The day's intervals no longer ask for the flag at all.
+		DIGEST_MOD._intervals_for("2026-12-13")
+		self.assertNotIn("kremio_signed_out", STATE["get_all"][-1]["fields"])
 
-	def _send(self, intervals):
+	def _digest(self, day):
+		"""``send_supervisor_digests`` for ``day``, one supervisor over the one employee."""
+		STATE["mail"].clear()
+		saved = {
+			name: getattr(DIGEST_MOD, name)
+			for name in ("_active_employees", "_recipients", "_pending_requests")
+		}
+		DIGEST_MOD._active_employees = lambda: {
+			EMPLOYEE: _Dict(name=EMPLOYEE, employee_name="Field Tech", user_id=USER, reports_to="HR-EMP-0009")
+		}
+		DIGEST_MOD._recipients = lambda employees: {"supervisor@example.com": {EMPLOYEE}}
+		DIGEST_MOD._pending_requests = lambda: []
+		DIGEST_MOD.frappe.db.get_value = lambda *args, **kwargs: _Dict(
+			email="supervisor@example.com", enabled=1
+		)
+		try:
+			sent = DIGEST_MOD.send_supervisor_digests(day)
+		finally:
+			del DIGEST_MOD.frappe.db.get_value
+			for name, value in saved.items():
+				setattr(DIGEST_MOD, name, value)
+		self.assertEqual(STATE["errors"], [])
+		return sent, [mail["message"] for mail in STATE["mail"]]
+
+	def test_a_flag_set_after_the_days_digest_ran_reaches_the_next_one(self):
+		# Clocked in at 22:00 on the 13th; signed out at 07:30 on the 14th, after the 06:45 digest
+		# that covered the 13th had gone. The digest that covers the 14th is the one that lists it,
+		# though nothing started that day.
+		_interval(
+			"JI-1",
+			start="2026-12-13 22:00:00",
+			kremio_signed_out=1,
+			kremio_signed_out_at=datetime(2026, 12, 14, 7, 30),
+		)
+		sent, (message,) = self._digest("2026-12-14")
+		self.assertEqual(sent, 1)
+		self.assertIn("Signed out of Kremio while clocked in", message)
+		self.assertIn("dt(2026-12-14 07:30:00)", message)
+		self.assertIn("dt(2026-12-13 22:00:00)", message)
+
+		# And only that one: the digest for the day it started doesn't list it again.
+		sent, (message,) = self._digest("2026-12-13")
+		self.assertNotIn("Signed out of Kremio", message)
+
+	def test_a_sign_out_alone_is_worth_a_digest(self):
+		_interval(
+			"JI-1",
+			start="2026-12-12 22:00:00",
+			kremio_signed_out=1,
+			kremio_signed_out_at=datetime(2026, 12, 13, 1, 0),
+		)
+		self.assertEqual(self._digest("2026-12-13")[0], 1)
+		self.assertEqual(self._digest("2026-12-11")[0], 0)
+
+	def _send(self, intervals, signed_out=()):
 		row = _Dict(email="supervisor@example.com", enabled=1)
 		DIGEST_MOD.frappe.db.get_value = lambda *args, **kwargs: row
 		try:
-			DIGEST_MOD._send_one("supervisor@example.com", "2026-12-13", intervals, [], {})
+			DIGEST_MOD._send_one("supervisor@example.com", "2026-12-13", intervals, [], {}, signed_out)
 		finally:
 			del DIGEST_MOD.frappe.db.get_value
 		(mail,) = STATE["mail"]
@@ -520,7 +612,8 @@ class Digest(unittest.TestCase):
 		)
 
 	def test_a_flagged_interval_gets_its_own_section(self):
-		message = self._send([self._row("JI-1", kremio_signed_out=1, kremio_signed_out_at=ENDED_AT)])
+		flagged = self._row("JI-1", kremio_signed_out=1, kremio_signed_out_at=ENDED_AT)
+		message = self._send([], [flagged])
 		self.assertIn("Signed out of Kremio while clocked in", message)
 		self.assertIn(f"dt({ENDED_AT})", message)
 		self.assertIn("Still open", message)

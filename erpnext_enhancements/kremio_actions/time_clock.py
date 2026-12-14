@@ -153,7 +153,8 @@ class SapphireTimeClock(TimeClockProvider):
 
 	def sign_in_ended(self, user, ending):
 		"""Optional (``sign_in_ended``): the person's Kremio sign-in ended. Flags their open interval
-		and tells them and their supervisor; never ends it. ``user`` is the token's, not the session's:
+		and tells them and their supervisor, unless another live Kremio sign-in remains
+		(``signed_in_elsewhere``); never ends it. ``user`` is the token's, not the session's:
 		Kremio Connect calls this as whoever ended the sign-in, Guest for the app's own sign-out."""
 		ending = _plain(ending) or {}
 		kremio_sign_out.flag_open_intervals(

@@ -9,11 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.920.0] - 2026-12-14
 
-A person who signs out of the Kremio app while still clocked in on this site is now flagged for review
-at once, and they and their supervisor are emailed. Before, the open interval stayed open with nothing to
-say so until the hourly auto-close ended it 14 hours after the clock-in. Nothing is clocked out: the
-sign-out says nothing about when the person stopped working. MINOR: a new flag on Job Interval, a new
-email and a new Kremio provider feature. Schema only: no patch writes data on migrate.
+A person who signs out of the Kremio app while still clocked in on this site, with no other Kremio
+sign-in left, is now flagged for review at once, and they and their supervisor are emailed. Before, the
+open interval stayed open with nothing to say so until the hourly auto-close ended it 14 hours after the
+clock-in. Nothing is clocked out: the sign-out says nothing about when the person stopped working. MINOR:
+a new flag on Job Interval, a new email and a new Kremio provider feature. Schema only: no patch writes
+data on migrate.
 
 ### Added
 
@@ -29,21 +30,28 @@ email and a new Kremio provider feature. Schema only: no patch writes data on mi
   - **Leaves `modified` alone** (`db.set_value(..., update_modified=False)`). A clock-out that loaded
     the interval a moment before can therefore never fail as "modified after you have opened it".
     The cost: a copy loaded before the flag was set, such as a form left open, would save the flag back
-    to 0. `JobInterval.before_save` prevents that by putting the stored flag back. Nothing else ever
-    clears it.
+    to 0. `JobInterval.before_validate` prevents that by putting the stored flag back. Nothing else ever
+    clears it. `before_validate` rather than `before_save`, because v16 runs it even for a save with
+    `flags.ignore_validate`, which skips `before_save`. No path in this app saves a Job Interval that way
+    today (the sweeper, the kiosk, corrections and hand edits all save normally, and the `db_set` calls
+    write `sync_status` or `opened_via` only); this keeps one added later from clearing the flag.
   - **Flags once per interval.** An interval that is already flagged is skipped, with no second email.
     The first sign-out is the one worth looking at.
-  - **Still flags when another sign-in is live, and says so.** Kremio Connect's `signed_in_elsewhere`
-    reports another recent Kremio sign-in, such as a second phone. It is a hint, not proof:
-    - it misses a phone that has been idle for an hour;
-    - for a minute after a refresh, it counts the same phone's previous token.
-
-    A phone that is still signed in can clock the person out the normal way, so the flag is cheap
-    either way. The note and the email say which case it was.
+  - **Does nothing while another live Kremio sign-in remains.** Kremio Connect's `signed_in_elsewhere`
+    means another phone that used the app within the hour. It never counts the same phone's own
+    earlier tokens: Kremio Connect cuts the token a refresh replaced to two minutes, and counts only a
+    token with more than two minutes left. The person can still clock out from that phone, so no
+    interval is flagged and nobody is emailed. The ending goes to the `kremio_sign_out` log file
+    (`frappe.logger`), never to `frappe.log_error`, whose rows are emailed as alerts. What this can
+    miss: a second phone forgotten in a locker keeps the interval open until the auto-close, as before
+    this release.
   - **Emails the person and their `reports_to`,** built like the auto-close's email and referencing
     the interval. A failure to send is logged (`Kremio sign-out email: <interval>`) and the flag stays.
 - **The flag shows up where the auto-close's does:**
-  - the supervisor digest, in a "Signed out of Kremio while clocked in" section;
+  - the supervisor digest, in a "Signed out of Kremio while clocked in" section. It lists the intervals
+    whose sign-in ended on the digest's day, whatever day they started. By start day, an interval begun
+    the evening before and flagged after that morning's digest went out would reach no digest at all.
+    Each flag reaches exactly one, and a sign-out alone is enough for a supervisor to get one;
   - My Day, as an amber "Signed out of Kremio" badge plus a line in the interval's detail;
   - the Job Interval form, as a banner with the note.
 
@@ -68,7 +76,7 @@ email and a new Kremio provider feature. Schema only: no patch writes data on mi
   row, which is correct, since no interval was flagged before. The time and the note have no default.
   No patch.
 - **Tests:**
-  - `tests/test_kremio_sign_out.py` (new, own CI step, 22 tests);
+  - `tests/test_kremio_sign_out.py` (new, own CI step, 24 tests);
   - `test_kremio_time_clock.py`: the feature is offered only to a Kremio Connect that knows it, the
     ending reaches the flag as plain values, and the new fields need no backfill;
   - `test_workforce_sweeper.py`: `notify_recipients`.

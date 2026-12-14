@@ -90,14 +90,20 @@ class JobInterval(Document):
 
 			costing.stamp_cost(self)
 
-	def before_save(self):
+	def before_validate(self):
 		"""Keep the Kremio sign-out flag (v1.920.0) on a save of a stale copy.
 
 		``workforce/kremio_sign_out.py`` sets the flag with ``db.set_value`` and leaves ``modified``
 		alone, so it can never make a clock-out that loaded the interval a moment earlier fail as
 		"modified after you have opened it". The price is that such a copy, or a form left open, saves
 		without complaint. Nothing ever clears the flag, so a save that would is always one of those,
-		and the stored values win."""
+		and the stored values win.
+
+		``before_validate``, not ``before_save``: v16 runs it before it looks at
+		``flags.ignore_validate`` (``run_before_save_methods``, read at v16.63.2), which skips
+		``validate`` and ``before_save``. No path in this app saves a Job Interval that way today; one
+		that did would otherwise write the flag back to 0. The stored copy is already loaded, under a
+		lock, by ``check_if_latest``."""
 		if self.is_new() or self.get("kremio_signed_out"):
 			return
 		before = self.get_doc_before_save()

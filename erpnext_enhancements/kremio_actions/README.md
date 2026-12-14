@@ -61,7 +61,7 @@ an existing `api.time_kiosk` endpoint when it is wanted.
 | `summary` | `time_kiosk.get_shift_summary` | The clock-out sheet |
 | `photo` | `time_kiosk.record_job_photo` | Registers the photo. Every `photo_count` the app gets (here, `photo_upload`, `status`, `summary`) is uploaded photos only, the same number its clock-out is held to |
 | `photo_upload` | `File`, `time_kiosk.record_job_photo` | Only the caller's own interval and a photo registered on it; JPEG, PNG, HEIC/HEIF or WebP by content as well as name, at most 25 MB; stored private, attached to the interval; idempotent |
-| `sign_in_ended` | `workforce/kremio_sign_out.flag_open_intervals` | Optional (v1.920.0). The person's Kremio sign-in ended: their Open or Paused intervals are flagged for review and they and their supervisor are emailed. Never ends an interval. Kremio Connect calls it as whoever ended the sign-in (Guest for the app's sign-out), so `user` is the token's and this is the one method without `_assert_session` |
+| `sign_in_ended` | `workforce/kremio_sign_out.flag_open_intervals` | Optional (v1.920.0). The person's Kremio sign-in ended: their Open or Paused intervals are flagged for review and they and their supervisor are emailed, unless another live Kremio sign-in remains (`signed_in_elsewhere`: nothing then). Never ends an interval. Kremio Connect calls it as whoever ended the sign-in (Guest for the app's sign-out), so `user` is the token's and this is the one method without `_assert_session` |
 
 **Every time the app sends is epoch milliseconds (UTC)**, and so are `open_spans`,
 `last_event_ms` and `tracking_spans`. `workforce/time_clock.epoch_ms` refuses a boolean, a non-number, a non-finite float

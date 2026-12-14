@@ -13,7 +13,7 @@ provider (``kremio_actions/time_clock.py``) calls :func:`flag_open_intervals`.
 the person stopped working: they may still be on the job, or about to sign in again. So
 ``end_time``, ``status`` and everything else the clock-out, the auto-close and a manager decide are
 left as they are, and so is the row's ``modified``, so a clock-out that loaded the interval before
-this ran still saves (and ``JobInterval.before_save`` keeps such a stale copy from saving the flag
+this ran still saves (and ``JobInterval.before_validate`` keeps such a stale copy from saving the flag
 away). What it writes:
 
 * ``kremio_signed_out`` (the flag), ``kremio_signed_out_at`` and ``kremio_sign_out_note`` on each of
@@ -27,11 +27,12 @@ the Job Interval form.
 two endings at the same moment (two phones) can't both flag it. A later sign-out during the same
 interval changes nothing: the first one is the one to look at.
 
-**Another live sign-in still flags.** ``signed_in_elsewhere``, Kremio Connect's hint that the
-person holds another recent Kremio sign-in (a second phone, say), is not proof: it misses a phone
-idle for an hour and counts the same phone's previous token for a minute after a refresh. And a
-phone that is signed in can still clock them out, which ends the interval the normal way. So the
-interval is flagged either way, and the note and the email say which it was.
+**Another live sign-in: no flag, no email.** When Kremio Connect reports ``signed_in_elsewhere``
+(the person still holds another live Kremio sign-in: another phone that used the app within the
+hour, never the same phone's own earlier tokens), the person can still clock out from it, so
+nothing is flagged and nobody is emailed. The ending is written to the ``kremio_sign_out`` log
+file and nothing else: ``frappe.log_error`` would make an Error Log row, and those are emailed as
+alerts. If that other phone is lost or forgotten, the hourly auto-close still ends the interval.
 
 Kremio Connect calls this inside the request that ended the sign-in, as whoever made it (Guest for
 the app's sign-out), so every write ignores permissions; ``user`` comes from the token, not the
@@ -62,24 +63,27 @@ def has_flag_columns():
 		return False
 
 
-def note_text(reason, signed_in_elsewhere):
+def note_text(reason):
 	how = _(HOW.get(reason) or "Kremio sign-in ended")
-	elsewhere = (
-		_("Another recent Kremio sign-in remained (a second phone, perhaps), which can still clock them out.")
-		if signed_in_elsewhere
-		else _("No other recent Kremio sign-in remained.")
-	)
 	return _(
-		"{0} while still clocked in. Nothing was changed: check whether they were still working. {1}"
-	).format(how, elsewhere)
+		"{0} while still clocked in, with no other Kremio sign-in left. Nothing was changed: check whether they were still working."
+	).format(how)
 
 
 def flag_open_intervals(user, reason, ended_ms, signed_in_elsewhere=False):
 	"""Flag ``user``'s Open and Paused Job Intervals for review and email about each one.
 
 	Returns the names flagged now; an interval flagged before is left alone and not returned.
+	Nothing at all when another live Kremio sign-in remains (``signed_in_elsewhere``).
 	"""
-	if not user or not has_flag_columns():
+	if not user:
+		return []
+	if signed_in_elsewhere:
+		frappe.logger("kremio_sign_out").info(
+			{"event": "sign_in_ended_with_another_live_sign_in", "user": user, "reason": reason}
+		)
+		return []
+	if not has_flag_columns():
 		return []
 	found = time_clock.employee_for(user)
 	if not found:
@@ -89,7 +93,7 @@ def flag_open_intervals(user, reason, ended_ms, signed_in_elsewhere=False):
 		ended_at = time_clock.ms_to_site_naive(ended_ms)
 	except time_clock.BadInput:  # Kremio Connect sends an int; if not, the flag still matters more
 		ended_at = now_datetime()
-	note = note_text(reason, signed_in_elsewhere)
+	note = note_text(reason)
 
 	flagged = []
 	candidates = frappe.get_all(
@@ -114,12 +118,12 @@ def flag_open_intervals(user, reason, ended_ms, signed_in_elsewhere=False):
 			{"kremio_signed_out": 1, "kremio_signed_out_at": ended_at, "kremio_sign_out_note": note},
 			update_modified=False,
 		)
-		_notify(current, employee_name, reason, ended_at, signed_in_elsewhere)
+		_notify(current, employee_name, reason, ended_at)
 		flagged.append(current.name)
 	return flagged
 
 
-def _notify(row, employee_name, reason, ended_at, signed_in_elsewhere):
+def _notify(row, employee_name, reason, ended_at):
 	"""Tell the employee and their supervisor, as the auto-close does. Never raises."""
 	try:
 		from frappe.utils import format_datetime, get_url_to_form
@@ -144,12 +148,6 @@ def _notify(row, employee_name, reason, ended_at, signed_in_elsewhere):
 					(_("Started"), format_datetime(row.start_time)),
 					(_("How the sign-in ended"), _(HOW.get(reason) or "Kremio sign-in ended")),
 					(_("When"), format_datetime(ended_at)),
-					(
-						_("Another Kremio sign-in"),
-						_("Yes, recent: it can still clock them out")
-						if signed_in_elsewhere
-						else _("None recent"),
-					),
 				]
 			)
 			+ email_style.p(

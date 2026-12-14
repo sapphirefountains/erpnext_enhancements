@@ -8,13 +8,15 @@ HR Manager gets the whole company. Content is YESTERDAY (site date):
 
 * hours per person — Completed intervals, net of pauses;
 * intervals the sweeper auto-closed (the hours are an estimate);
-* intervals whose Kremio sign-in ended while they were open (``kremio_signed_out``, v1.920.0);
+* intervals whose Kremio sign-in ended while they were open (``kremio_signed_out``, v1.920.0),
+  chosen by when the sign-in ended rather than when the interval started, so a flag set after a
+  day's digest ran still reaches the next one, and each flag reaches exactly one;
 * intervals whose tracking health is ``Gaps`` or ``None`` (the phone was not reporting);
 * off-site clock-ins (``offsite_start``);
 * the team's Time Correction Requests still ``Requested`` — whatever day they are about.
 
-A recipient whose team had no intervals AND no pending requests gets nothing: an empty
-digest trains people to delete the digest. Gated by
+A recipient whose team had no intervals, no Kremio sign-outs AND no pending requests gets
+nothing: an empty digest trains people to delete the digest. Gated by
 ``Time Kiosk Settings.send_supervisor_digest``; cron ``45 6 * * *`` in hooks.py, after the
 06:00 dispatch digest and before the 06:30 briefing has anything to say about it.
 
@@ -42,17 +44,19 @@ def send_supervisor_digests(day=None):
 
 	day = getdate(day) if day else add_days(getdate(nowdate()), -1)
 	intervals = _intervals_for(day)
+	signed_out = _signed_out_during(day)
 	requests = _pending_requests()
 	employees = _active_employees()
 
 	sent = 0
 	for recipient, team in _recipients(employees).items():
 		team_intervals = [i for i in intervals if i.employee in team]
+		team_signed_out = [i for i in signed_out if i.employee in team]
 		team_requests = [r for r in requests if r.employee in team]
-		if not team_intervals and not team_requests:
+		if not team_intervals and not team_requests and not team_signed_out:
 			continue
 		try:
-			if _send_one(recipient, day, team_intervals, team_requests, employees):
+			if _send_one(recipient, day, team_intervals, team_requests, employees, team_signed_out):
 				sent += 1
 		except Exception:
 			frappe.log_error(title=f"Supervisor digest: {recipient}")
@@ -99,15 +103,28 @@ def _recipients(employees):
 
 def _intervals_for(day):
 	start, end = f"{day} 00:00:00", f"{day} 23:59:59.999999"
-	fields = ["name", "employee", "project", "start_time", "end_time", "status", "total_paused_seconds",
-	          "auto_closed", "tracking_health", "tracking_coverage_pct", "offsite_start", "start_distance_m"]
-	if _has_column("Job Interval", "kremio_signed_out"):
-		fields += ["kremio_signed_out", "kremio_signed_out_at"]
 	return frappe.get_all(
 		"Job Interval",
 		filters={"start_time": ["between", [start, end]]},
-		fields=fields,
+		fields=["name", "employee", "project", "start_time", "end_time", "status", "total_paused_seconds",
+		        "auto_closed", "tracking_health", "tracking_coverage_pct", "offsite_start", "start_distance_m"],
 		order_by="employee asc, start_time asc",
+	)
+
+
+def _signed_out_during(day):
+	"""Intervals whose Kremio sign-in ended during ``day`` while they were open (v1.920.0), whatever
+	day they started. By the sign-out's time, not the start's: an interval started the evening
+	before and flagged after that morning's digest ran would otherwise reach no digest at all.
+	Empty until ``bench migrate`` adds the columns."""
+	if not all(_has_column("Job Interval", f) for f in ("kremio_signed_out", "kremio_signed_out_at")):
+		return []
+	start, end = f"{day} 00:00:00", f"{day} 23:59:59.999999"
+	return frappe.get_all(
+		"Job Interval",
+		filters={"kremio_signed_out": 1, "kremio_signed_out_at": ["between", [start, end]]},
+		fields=["name", "employee", "project", "start_time", "end_time", "status", "kremio_signed_out_at"],
+		order_by="employee asc, kremio_signed_out_at asc",
 	)
 
 
@@ -141,7 +158,7 @@ def _net_hours(interval):
 # ------------------------------------------------------------------ email
 
 
-def _send_one(user, day, intervals, requests, employees):
+def _send_one(user, day, intervals, requests, employees, signed_out=()):
 	row = frappe.db.get_value("User", user, ["email", "enabled"], as_dict=True)
 	if not row or not row.enabled or not row.email:
 		return False
@@ -151,7 +168,7 @@ def _send_one(user, day, intervals, requests, employees):
 		return (emp.employee_name if emp else None) or employee
 
 	project_titles = {}
-	projects = sorted({i.project for i in intervals if i.project})
+	projects = sorted({i.project for i in [*intervals, *signed_out] if i.project})
 	if projects:
 		project_titles = dict(
 			frappe.get_all("Project", filters={"name": ["in", projects]}, fields=["name", "project_name"], as_list=True)
@@ -161,7 +178,6 @@ def _send_one(user, day, intervals, requests, employees):
 	for i in intervals:
 		hours[i.employee] = hours.get(i.employee, 0.0) + _net_hours(i)
 	auto_closed = [i for i in intervals if cint(i.auto_closed)]
-	signed_out = [i for i in intervals if cint(i.get("kremio_signed_out"))]
 	gaps = [i for i in intervals if i.tracking_health in ("Gaps", "None")]
 	offsite = [i for i in intervals if cint(i.offsite_start)]
 	still_open = [i for i in intervals if i.status in ("Open", "Paused")]

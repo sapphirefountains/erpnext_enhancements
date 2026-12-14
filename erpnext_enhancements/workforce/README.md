@@ -37,7 +37,7 @@ The kiosk **PWA shell** lives in [`../www/`](../www/README.md); the backend endp
 | `corrections.py` | Reviewing a Time Correction Request: apply, re-sync, email |
 | `time_edits.py` | Approval of hand edits (v1.833.0): marks an interval `Waiting` when its own employee changes its times or enters it by hand, tells the approver, `get_waiting_edits` (GET, the approvals page) and `approve_time_edit` / `send_back_time_edit` (POST) for the employee's `reports_to` supervisor, an HR Manager or a System Manager who is neither that employee nor the editor. Sending back a late Kremio clock-out that replaced the auto-close's end puts that end back (v1.913.0). See *Editing time* |
 | `sweeper.py` | Hourly auto-close of forgotten clock-outs. Keeps the guessed end in `auto_close_end` too (v1.913.0), which a late clock-out from the Kremio app may replace. See *Sweeper* |
-| `kremio_sign_out.py` | **Signed out of Kremio while clocked in** (v1.920.0): flags the person's Open or Paused intervals (`kremio_signed_out`) and emails them and their supervisor when their Kremio sign-in ends. Never ends an interval. See *Signed out of Kremio while clocked in* |
+| `kremio_sign_out.py` | **Signed out of Kremio while clocked in** (v1.920.0): flags the person's Open or Paused intervals (`kremio_signed_out`) and emails them and their supervisor when their Kremio sign-in ends and no other live one remains. Never ends an interval. See *Signed out of Kremio while clocked in* |
 | `digest.py` | The 06:45 supervisor digest |
 | `photo_gate.py` | The job-photo capture gate (WP-2) |
 | `kiosk_offline.py` | The Time Kiosk offline marker (v1.753.2): the `ee_kiosk_key` cookie that says whose kept kiosk a shared phone may show and replay offline, its `on_login`/`on_logout` hooks, the `X-Kiosk-Key` echo on kiosk answers, and the check that refuses another person's queued location points. See `../www/README.md` (`kiosk-sw.js`) |
@@ -526,15 +526,21 @@ sweeper's or a manager's to set, and until someone sets it the sweeper closes th
 
 - **The row's `modified` is left alone,** so a clock-out that loaded the interval a moment before
   still saves.
-- **A stale copy can't clear the flag.** `JobInterval.before_save` puts a stored flag back, because
-  nothing ever clears it.
+- **A stale copy can't clear the flag.** `JobInterval.before_validate` puts a stored flag back,
+  because nothing ever clears it. `before_validate` because v16 runs it even under
+  `flags.ignore_validate`, which skips `before_save`.
 - **Once per interval**, re-read under a row lock.
-- **It flags even when Kremio Connect reports another recent sign-in** (`signed_in_elsewhere`, a
-  hint), and the note says so.
+- **Another live Kremio sign-in: no flag, no email.** When Kremio Connect reports
+  `signed_in_elsewhere` (another phone that used the app within the hour, never the same phone's
+  own earlier tokens), the person can still clock out from it. The ending goes to the
+  `kremio_sign_out` log file only, never `log_error`, whose rows are emailed as alerts. A lost or
+  forgotten second phone leaves the interval to the auto-close.
 - **The person and their `reports_to` are emailed**, through `sweeper.notify_recipients`, the same
   recipients as the auto-close.
 - **Where the flag shows:** the digest, My Day (a "Signed out of Kremio" badge) and the form's
-  banner.
+  banner. The digest lists a flag under the day the sign-in ended, not the day the interval
+  started, so one set after that morning's digest went out reaches the next one, and each flag
+  reaches one digest.
 - **Until `bench migrate` adds the columns, nothing happens:** every reader checks `has_column`
   first.
 
@@ -543,10 +549,11 @@ sweeper's or a manager's to set, and until someone sets it the sweeper closes th
 `digest.send_supervisor_digests`, cron `45 6 * * *`, gated by
 `Time Kiosk Settings.send_supervisor_digest`. Every `reports_to` user gets their team; every
 enabled HR Manager gets the company. Yesterday's hours per person (Completed, net of pauses),
-auto-closed intervals, intervals with health `Gaps`/`None`, off-site clock-ins, and the team's
-`Requested` correction requests, with links to the Location Timeline and the request list. A
-recipient with no intervals and no pending requests gets nothing — an empty digest trains
-people to delete the digest.
+auto-closed intervals, intervals whose Kremio sign-in ended yesterday while they were open
+(v1.920.0, by the sign-out's day, whatever day they started), intervals with health
+`Gaps`/`None`, off-site clock-ins, and the team's `Requested` correction requests, with links to
+the Location Timeline and the request list. A recipient with none of these gets nothing — an
+empty digest trains people to delete the digest.
 
 ## The job-photo capture gate (WP-2, v1.241.0)
 
