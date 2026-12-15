@@ -78,7 +78,7 @@ breaks on the day of the flip.
   It fetches with the VM's deploy key, so it needs the item above first.
 - [ ] **Cloud Build's connection:** the Google Cloud Build GitHub App's repository access includes
   `erpnext_enhancements`, and is limited to the repositories Cloud Build builds (step 3).
-- [ ] **CI and Release:** v1.926.3 is on main, and the owner has picked how CI meets Free's $12
+- [ ] **CI and Release:** v1.927.1 is on main, and the owner has picked how CI meets Free's $12
   ([Actions minutes and billing](#actions-minutes-and-billing), step 1).
 - [ ] **Secret scanning:** buy Secret Protection, or accept that it switches off.
 - [ ] **No new reader since this list was made.** On main, run:
@@ -355,7 +355,7 @@ week, December 8-14, after v1.880.0 moved the small jobs to slim:
   run had been created after main's previous commit landed. That run had tested the very tree
   that merged.
 
-### What v1.926.3 changes
+### What v1.927.1 changes
 
 - **A merge to main skips the unit tests, F821 and eslint when its PR's run already passed on the
   same tree.**
@@ -400,11 +400,11 @@ A month at each pace, in dollars of compute:
 | --- | --- | --- |
 | Measured, one unit-test job | $64 | $45 |
 | On main today, two unit-test jobs | about $75 | about $52 |
-| After v1.926.3 | **about $57**: the $12 runs out about day 6 | **about $41**: about day 9 |
+| After v1.927.1 | **about $57**: the $12 runs out about day 6 | **about $41**: about day 9 |
 | Plus unit tests on a PR only once it is labeled ready (about 1.2 runs a PR) | about $29 | about $19 |
 | Plus unit tests off the PR path, nightly on main instead | about $14 | about $10 |
 
-- **The PR runs are the cost.** After v1.926.3, a PR push costs about $0.077, and $0.065 of that
+- **The PR runs are the cost.** After v1.927.1, a PR push costs about $0.077, and $0.065 of that
   is the unit tests. A merge costs about $0.017.
 - **Per merged PR, about $0.27 to $0.32.** $12 covers about 37 to 44 merged PRs a month, or 28 to
   33 with a quarter in reserve. December ran 30 to 49 a week.

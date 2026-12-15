@@ -65,7 +65,7 @@ concurrency:
 permissions:
   contents: read
 
-# What it costs once private (v1.880.0, v1.926.3; infra/docs/private-repo.md has the figures). The
+# What it costs once private (v1.880.0, v1.927.1; infra/docs/private-repo.md has the figures). The
 # org stays on GitHub Free: $12 of compute a month, ubuntu-latest $0.006 a minute and ubuntu-slim
 # $0.002, each job rounded up to a minute, runs blocked at $12. Slim runs these jobs 3-4x slower
 # (lint 12s -> 44s), so it pays only for jobs that stay under a minute or two. The unit tests (here
@@ -158,7 +158,7 @@ jobs:
   # real had never once run. Fixed in v1.250.1; this stops it recurring.
   #
   # Deliberately ONE gating rule. The full `ruff check` runs after it as an advisory step
-  # (v1.926.3; it was the job "Lint (ruff, advisory)", one more billed minute a run). It runs
+  # (v1.927.1; it was the job "Lint (ruff, advisory)", one more billed minute a run). It runs
   # with `--exit-zero`, not `continue-on-error`, which would leave a "Process completed with
   # exit code 1." annotation on a green job. It never turns this job red, so a red X still
   # means F821. Its backlog (148 at v1.306.0,
@@ -2726,7 +2726,7 @@ jobs:
         run: |
           python -m pip install "PyYAML~=6.0.2"
           python -m unittest erpnext_enhancements.tests.test_upstream_auto -v
-      # Main's skip of a merge its PR already tested (v1.926.3): the script, and both files' wiring.
+      # Main's skip of a merge its PR already tested (v1.927.1): the script, and both files' wiring.
       - name: Merge already tested (scripts/ci_merge_tested.py)
         run: python -m unittest erpnext_enhancements.tests.test_ci_merge_tested -v
       # The deploy account's narrow sudo (v1.871.0, TASK-2026-03352). Google's guest agent gives

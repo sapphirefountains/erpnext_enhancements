@@ -39,7 +39,7 @@ concurrency:
 jobs:
   release:
     name: Tag and publish release
-    # ubuntu-slim since v1.926.3: about 20 seconds of work, one billed minute at a third of
+    # ubuntu-slim since v1.927.1: about 20 seconds of work, one billed minute at a third of
     # ubuntu-latest's price once the repository is private (infra/docs/private-repo.md). The
     # checkout is shallow; the "already released?" check asks the remote for the tag instead of
     # fetching the whole history and every tag to look for it locally.

@@ -7,7 +7,7 @@ into main *as main stood then* (`.github/workflows/ci.yml`'s header says why tha
 But when main has not moved since that run, the merge is the same tree, file for file, and the
 re-run repeats a test that already passed. Measured over 2026-12-01..14: 88 of 91 merges were
 that case. Once the repository is private, each repeat costs about $0.07 of a $12 monthly
-allowance (v1.926.3, `infra/docs/private-repo.md`).
+allowance (v1.927.1, `infra/docs/private-repo.md`).
 
 So the PR run records what it tested and the push run compares. The PR's unit-test job prints
 the tree it checked out as a notice annotation titled "Tested tree", and this script, run by

@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.926.3] - 2026-12-15
+## [1.927.1] - 2026-12-15
 
 CI on GitHub Free: cut what costs and protects nothing, and measure what is left. The repository goes
 private on or after December 22 (TASK-2026-03480), and the owner decided on 2026-12-15 that the

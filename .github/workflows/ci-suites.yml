@@ -40,7 +40,7 @@ permissions:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # On a push to main, the same question ci.yml's `merge-tested` asks (v1.926.3): did this file's
+  # On a push to main, the same question ci.yml's `merge-tested` asks (v1.927.1): did this file's
   # own PR run already pass on this exact tree? `unit-tests-2` runs unless the answer is "true",
   # which includes any error. scripts/ci_merge_tested.py; tests/test_ci_merge_tested.py holds the
   # wiring of both files.
