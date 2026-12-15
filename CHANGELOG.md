@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.925.0] - 2026-12-15
+## [1.926.0] - 2026-12-15
 
 Personal 1-on-1 email templates: emails a person writes to one customer that read as a note from
 them, not as a mailing. Asked for by the operations manager on 2026-12-15, on top of the template
@@ -64,6 +64,138 @@ seeded templates, one Jinja global, one add-on option. Nothing is sent by any of
   which draws nothing. A caveat: the Desk's Text Editor (Quill) turns a `<br>` inside a paragraph into
   two paragraphs when someone edits the template there and saves, so a template edited that way goes
   back to two; the email editor keeps it as written. Only a nameless sender would see the difference.
+
+## [1.925.0] - 2026-12-15
+
+Plan a Trip: a room card can now add a new hotel, give a hotel its address, or correct the
+address, without leaving the page. The operations manager asked for it: a hotel booked for the
+first time meant leaving the trip for the Supplier form and then the Address form. On 2026-12-15
+no hotel on production had an address, neither the 4 used on trips nor the 15 hotel vendors
+QuickBooks brought over, so every room printed a bare hotel name on the itinerary, the Trip
+Sheet, the contacts card and the trip emails.
+
+MINOR: four new endpoints and one patch. No schema change and no new Custom Field.
+
+### Added
+
+- **`travel_management/hotels.py`**, four endpoints:
+  - `create_hotel` (POST) makes the hotel's **Supplier** (`supplier_type` Company, group
+    **Lodging** when the site has it, the address's country). It then makes its **Address**
+    (title the hotel's name, type Billing, primary, one Dynamic Link to the Supplier) and sets
+    `supplier_primary_address` to that Address.
+    - The order matters. ERPNext refuses a primary address that is not already linked to the
+      Supplier (`validate_primary_contact_and_address`).
+    - The link matters too. Trip Accommodation's `address` is fetched from
+      `supplier_primary_address`, so an Address that is only linked prints on no trip.
+  - `save_hotel_address` (POST) gives a hotel its first address, or corrects the one it has.
+    - A correction edits the hotel's Address in place.
+    - **Not when that Address also serves anyone else**: a Customer, a Lead or another Supplier
+      linked to it, or a Project that names it in any Link-to-Address field (its Primary Address,
+      its Customer / Lead Address; the fields are read from Project's meta, Custom Fields
+      included). A Project takes its site and its Time Kiosk point from those, and is re-geocoded
+      when the Address changes. A room card speaks only for the hotel, so the hotel gets a new Address of
+      its own, the primary-address link moves to it, and the shared one is left exactly as it was.
+      The new one is not flagged `is_primary_address`: flagging it would make Frappe unflag the
+      shared one for the other parties too (`Address.validate_preferred_address`).
+    - A first address at the same place as one the hotel already has on file uses that one,
+      rather than making a second.
+    - A correction must name the Address the page was shown. If someone else has changed the
+      hotel's primary address since, the request is refused rather than editing the wrong record.
+  - `use_hotel_address` (POST) makes an Address already linked to the hotel, but never named as
+    its primary address, the primary one. Nothing on the Address changes.
+  - `get_hotel` (GET) returns the room card's line under a hotel: its address, its phone, how many
+    trips have a room there, whether the address is shared, the addresses it has on file when
+    none is its primary one, and which buttons the person may see.
+- **The room card**:
+  - *Add a new hotel*. The Hotel box's own "Create a new Supplier" opens the same form.
+  - *Add its address* for a hotel with none; *Change address* for one that has one.
+  - A hotel with addresses linked to it but none made its main address lists them with *Use this
+    address*, above *Add a different address*.
+  - The form has a *Find the address* box with the app's Google address autocomplete. A
+    suggestion fills the street, suite, city, state, ZIP and country boxes and the map point. When
+    the suggestion names a place, it also fills an empty hotel name.
+  - A suggestion with no street (a town or an area) fills the city and the rest but keeps no map
+    point, because the point would be the town's.
+  - Every box can be typed by hand. That is also the fallback with no Maps key, or none with
+    Places on it: the autocomplete box is then a plain text box.
+  - Before a correction, the card says which trips it changes, with the count. For a shared
+    address it says the hotel gets its own instead.
+- **Which trips show the new address, and when.** A room on a trip holds the name of its hotel's
+  Address, fetched from `supplier_primary_address` each time the trip is saved.
+  - **A correction made in place** shows at once on every trip whose room holds that Address.
+  - **A hotel's first address, or a hotel made here**, shows at once on the trip open on the page
+    (its next save stores it) and wherever a trip falls back to the hotel's own address for a
+    room with none: the contacts card, the Map and the Trip Sheet's hotel list. A trip saved
+    earlier, while the hotel had no address, keeps a blank address on its room until it is saved
+    again. Until then its itinerary and calendar invite show the hotel's name with no address.
+  - **A correction that gives the hotel a new Address** (the shared case): trips saved earlier
+    keep the old Address on their rooms until each is saved again.
+- **Duplicates are checked before anything is made**, over every Supplier the person can read.
+  No hotel on production had a Supplier Group, so the check cannot be limited to one.
+  - The same name, in any case or spacing, is refused: a Supplier's name is its record name.
+  - These are offered with *Use this one*, and a new hotel is made only after *No, it's a
+    different hotel: add it*:
+    - a similar name: the same words once "Hotel", "Inn", "The" and the like are set aside; or
+      one name's words inside the other's, when that is at least two words; or a near-miss
+      spelling;
+    - a Supplier with an Address at the same place: Google's place id, or the same street in the
+      same city.
+  - Changing the name or the street after the check makes the page check again.
+  - A switched-off Supplier is named only for the same name.
+- **Patch `seed_lodging_supplier_group`**: the Supplier Group **Lodging**, under "All Supplier
+  Groups", insert-only and wrapped so it cannot raise. It moves no existing Supplier into it.
+  It writes one production record; the operations manager approved it on 2026-12-15.
+- **`tests/test_travel_hotels.py`**, 87 bench-free tests with their own CI step. They cover the
+  rules, the three writing endpoints against a stub site (a shared Address left untouched, one a
+  Project names counted as shared, an
+  address on file used rather than copied), the permission refusals, and the page's method names,
+  classes and wording.
+
+### Security
+
+- **The endpoints run on the person's own permissions and grant none.** No `ignore_permissions`
+  anywhere; a test fails the build on one.
+  - Each endpoint first requires the right to plan trips (Travel Trip create).
+  - Adding a hotel also requires Supplier create and write and Address create. The page hides its
+    buttons on the same three rights.
+  - Correcting a shared address requires Address create and Supplier write, since that is what it
+    does. Correcting an unshared one requires write on that Address.
+  - Every insert and save is then permission-checked as usual.
+  - On production the staff who book travel already have these rights through their purchasing
+    and accounts roles. That is how the existing hotels were made. Someone without them is told
+    to ask purchasing or accounts.
+- **The one write that is not a document save** is the primary-address link: a `db_set` after an
+  explicit write check on the Supplier. ERPNext's own `Supplier.create_primary_address` sets it
+  the same way. A full `save()` would re-run every validation on a vendor QuickBooks imported,
+  and an old record failing one would refuse the address for an unrelated reason.
+- Only the seven address fields reach the Address from the request. Each is trimmed and capped
+  at 140 characters, and the hotel's name at 120, since it is also the Address's title and
+  "<title>-Billing-1" must fit a record name. The country must be one on file and the phone must
+  look like one. A place id is kept only with a usable point.
+- Every value a refusal repeats back (a country, an address, a hotel's name) is HTML-escaped, and
+  so is the hotel's name in the page's confirmation messages.
+- A corrected address drops a Google point and place id. A hand-placed point (source "Manual") is
+  kept. This is the Address form's own rule, so a map pin never outlives the address it was
+  picked for.
+
+### Notes
+
+- **No phone number from Google.** The autocomplete asks Google only for the address, the point
+  and the place id; a place's phone number is a dearer field on every pick. So the front desk
+  phone is typed by hand. No Google key, API restriction or IAM setting changes.
+- **QuickBooks.** Nothing in this app pushes a Supplier to QuickBooks.
+  - A later QuickBooks Vendor pull with exactly this name links to the hotel made here
+    (`mapping._match_supplier`).
+  - A differently spelled one becomes a second Supplier, which Record Matching offers to link.
+  - So the hotel's real name, the one on its bills, is worth typing.
+- **Existing hotels stay ungrouped.** Filing them under Lodging is a data change on production
+  and is not part of this release.
+- **Supplier read is enough to see a hotel's address** on the room card, as before this release.
+- **Google spells some countries differently from ERPNext** ("Türkiye", "Czechia"). The refusal
+  names the country it was given, and the person picks ERPNext's spelling in the Country box.
+- **The same-address check reads every Address in the city that starts with the same house
+  number**, uncapped, so a match cannot be missed in a big city. With no house number it reads
+  the whole city.
 
 ## [1.924.0] - 2026-12-15
 

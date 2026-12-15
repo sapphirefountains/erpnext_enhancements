@@ -1506,6 +1506,55 @@ a.tp-pdoc:hover {
 	color: var(--sf-link);
 }
 
+/* ---- A room's hotel ----------------------------------------------------------------------
+ * Under the Hotel box: the hotel's address line with its "Change address" or "Add its address"
+ * link, and the form that adds a hotel or its address (hotels.py). The form is a panel in the
+ * card, edged in the primary colour so it reads as one thing being filled in; what the server
+ * found before making a hotel ("this may already be in the system") is a .tp-notice in it, one
+ * row per hotel, each with its own "Use this one". */
+
+.tp-hotel {
+	min-width: 0;
+}
+
+.tp-hotel-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 12px;
+}
+
+.tp-hotel-form {
+	border: var(--sf-border-hairline) solid var(--sf-rule);
+	border-left: 4px solid var(--sf-primary);
+	border-radius: var(--sf-radius-none);
+	padding: 12px;
+	margin-top: 4px;
+}
+
+.tp-hotel-form-head {
+	margin-bottom: var(--sf-space-10);
+}
+
+.tp-hotel-form-head b {
+	color: var(--sf-text-strong);
+}
+
+.tp-hotel-match {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	padding: 8px 0 0;
+	margin-top: 8px;
+	border-top: var(--sf-border-hairline) solid var(--sf-rule);
+}
+
+.tp-hotel-match .tp-btn {
+	margin-left: auto;
+	white-space: nowrap;
+}
+
 /* ---- Phones ----------------------------------------------------------------------------- */
 
 @media (max-width: 767px) {
