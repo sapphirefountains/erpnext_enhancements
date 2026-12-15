@@ -81,7 +81,9 @@ new Python package. Not run on a bench, and no email of any kind was sent while 
   already has part 1.
 - **`frm.dashboard.add_section` returns the section's body**, not the section, so the panel finds its
   section by a class of its own to replace it; and frappe never resets form handlers, so the one script
-  listed on three doctypes registers its handlers once.
+  listed on three doctypes registers its handlers once. The section is cleared through
+  `frm.dashboard.parent`, the wrapper frappe's `FormDashboard` keeps, so the Customer form's node harness
+  (`scripts/test_customer_related_lists.mjs`) gives its stub form a dashboard with one.
 - The guard that nothing writes frappe's Email Unsubscribe now allows one read of it: an audience
   leaves those addresses out.
 - *Open Opportunity* treats ERPNext's own Converted and Closed as closed too, beside Lost and Closed
