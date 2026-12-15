@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.923.0] - 2026-12-15
+## [1.924.0] - 2026-12-15
 
 Plan a Trip: a room card can now add a new hotel, give a hotel its address, or correct the
 address, without leaving the page. The operations manager asked for it: a hotel booked for the
@@ -138,6 +138,81 @@ MINOR: four new endpoints and one patch. No schema change and no new Custom Fiel
 - **The same-address check reads every Address in the city that starts with the same house
   number**, uncapped, so a match cannot be missed in a big city. With no house number it reads
   the whole city.
+
+## [1.923.0] - 2026-12-15
+
+The personal email library: a shared set of starter Email Templates with merge fields, the helpers
+they need, and one house signature for every member of staff. Options P1 and S1 of
+`docs/email-templates-plan.md`, picked by the operations manager on 2026-12-15; P2 (the same
+templates inside Gmail through the add-on) is the next PR and renders these same templates. MINOR:
+new Jinja globals, three endpoints, a User form button and an insert-only seed patch. **Nothing is
+sent by any of it**: a template does nothing until a person picks it in a draft and presses Send.
+
+### Added
+
+- **Sixteen starter Email Templates** (`email_library.STARTER_TEMPLATES`, seeded by
+  `patches/seed_starter_email_templates.py`). Named by team and scoped by `reference_doctype`, so the
+  Desk composer's **Email Template** picker offers only the ones that fit the open record: Sales
+  (Thanks for reaching out, offered everywhere; Design meeting or site visit; Your quote; Quote
+  follow-up; Checking in), PM (Welcome and next steps; Before we arrive; Progress update; Walkthrough
+  and handover), Service (Your visit is scheduled; What we found today; Startup or winterization; Your
+  plan renews soon), Rent (Your date is on hold; Event site details) and Billing (Friendly payment
+  reminder). Short, written as a person writes, with gaps only the sender can fill in square brackets.
+  No price, phone number, address or name in the wording. Each is created only when no template of
+  that name exists, so an edited one is never put back; one whose DocType the site lacks is skipped and
+  named. Cannot raise, safe twice.
+- **Merge helpers** for those templates, as `ee_*` Jinja globals registered one by one in `hooks.py`.
+  frappe renders an Email Template with the record's fields as top-level names, not as `doc`, so the
+  helpers take `doctype` and `name`. `ee_greeting_name(doctype, name)` is the first name of the
+  record's Contact, else its Lead's or Customer's primary contact, else its Project's, read from the
+  saved record after a read check (a global is reachable from any template), and `there` otherwise.
+  `ee_sender()`, `ee_sender_phone()` and `ee_person(user or employee)` name the person writing and the
+  staff on the record. `ee_date(value, with_time=False)` writes `Wednesday, March 3`, adding the year
+  only when it is not this year. Each returns text and never raises, because a raise is an empty
+  composer for the person who picked the template.
+- **The house email signature.** A `signature` macro in `_components.html`: name, title and company,
+  phones, and the web address, as lines of text in the brand palette. An **Email signature** button on
+  a person's own User form (`public/js/user_email_signature.js`) draws it from their User and Employee
+  records. On 2026-12-15 only 3 of 15 staff with a login had a cell number on record, so the dialog
+  lets them fill what is missing for this signature without changing those records. **Copy for Gmail**
+  puts it on the clipboard as rich text, to paste once into Gmail's signature box. **Use in ERPNext**
+  saves it as their own `email_signature`, which the Desk composer appends (1 of 19 staff had one).
+  Three endpoints in `email_library.py`: `my_signature` (GET), `draw_signature` and
+  `use_signature_in_erpnext` (POST, because the values are a name and phone numbers). The HTML is
+  always drawn on the server. The save takes only the typed values, writes only the caller's own User
+  row, and refuses Guest and portal accounts.
+- `tests/test_email_library.py` (bench-free pytest, its own CI step), with 194 cases. The Desk round
+  trip is checked against the code at frappe v16.63.2: the save-time `nh3` sanitizer was run over
+  every body and changed nothing. The Text Editor writes `<`, `>` and `&` back as entities and every
+  pair of whitespace characters as ` &nbsp;` (`text_editor.js` `get_input_value`), so none may appear
+  inside a Jinja tag, or a template would stop rendering the first time someone edits it in the
+  Desk. The tests also pin:
+  - the public-repository rules;
+  - that every `ee_*` a template calls is defined and registered;
+  - rendering against a full and an empty record, with free text escaped;
+  - the greeting's search order and fallbacks, and the dates;
+  - the endpoints' HTTP methods, the own-record-only save and the User script's IIFE (doctype_js
+    concatenates every app's User script);
+  - the seed's insert-only behaviour.
+
+  `tests/test_email_design.py` also covers the signature macro: escaping once, the `class="btn"` link
+  reset, lines and not layout, and empty arguments.
+
+### Why the templates are plain
+
+A personal template keeps `use_html` off and plain paragraphs in `response`. With `use_html` on, the
+composer swaps its message box for an HTML code editor. Gmail's composer, where P2 puts the same
+templates, keeps paragraphs, lists and bold and drops layout. A person's email also carries no
+letterhead: it is a letter from them, not a notification. `docs/email-design-system.md` has a new
+section, "Personal email: templates and signatures", with the rules.
+
+### For the operations manager
+
+- Review the wording of the sixteen templates (Email Template list, or `email_library.py`) before
+  merging. After the deploy, edit them in the Desk; the seed never overwrites them.
+- Each person who wants the signature opens **My Settings → Email signature** once.
+- **Not checked in a browser or on a bench yet.** Still to try: the composer picker on a real record,
+  the dialog's copy into a real Gmail signature, and the seed on TEST.
 
 ## [1.922.0] - 2026-12-15
 
