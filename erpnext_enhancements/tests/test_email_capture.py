@@ -237,6 +237,7 @@ def install_frappe_stub():
 	frappe.get_roles = lambda user=None: ["Desk User"]
 	frappe.has_permission = lambda *a, **k: True
 	frappe.log_error = lambda *a, **k: None
+	frappe.get_traceback = lambda with_context=False: ""
 	frappe.clear_messages = lambda: None
 	frappe.parse_json = lambda value: json.loads(value) if isinstance(value, str) else value
 	frappe.enqueue = lambda *a, **k: None
@@ -1467,6 +1468,33 @@ def test_the_endpoint_never_shows_a_validation_message_or_a_traceback(env, monke
 	out = env.api.addon("log", "tok", {})
 	assert out["ok"] is False and out["error"] == "failed" and "attribute" not in out["message"]
 	assert order == ["rollback", "Email capture: the add-on's request failed"]
+
+
+def test_the_error_log_never_gets_the_requests_email_text(env, monkeypatch):
+	"""frappe's log_error, given no message, logs get_traceback(with_context=True): every frame's
+	variables in developer mode (16.63.2), and this request's are the emails themselves."""
+	monkeypatch.setattr(env.capture, "load_config", lambda: _settings_cfg(env))
+	monkeypatch.setattr(env.capture, "identify", lambda token, cfg: STAFF)
+	asked, logged = [], []
+	env.frappe.get_traceback = lambda with_context=False: (
+		asked.append(with_context) or "Traceback: AttributeError"
+	)
+	env.frappe.log_error = lambda *a, **k: logged.append(k)
+
+	def crash(*a, **k):
+		raise AttributeError("'list' object has no attribute 'get'")
+
+	monkeypatch.setattr(env.capture, "log_thread", crash)
+	env.api.addon("log", "tok", {"messages": [{"subject": "Payroll", "body_text": "salary details"}]})
+	assert asked == [False], "the traceback is asked for without its frames' variables"
+	assert logged == [
+		{"title": "Email capture: the add-on's request failed", "message": "Traceback: AttributeError"}
+	]
+	# A message, given, is what log_error stores; without one it would fetch the traceback itself.
+	env.frappe.get_traceback = lambda with_context=False: ""
+	logged.clear()
+	env.api.addon("log", "tok", {})
+	assert logged[0]["message"] == "Email capture: the add-on's request failed"
 
 
 # ------------------------------------------------------------------------------------- shape
@@ -2906,6 +2934,7 @@ def test_lookup_shows_the_watch_and_where_its_new_emails_go(env, kept, monkeypat
 		"last_logged": "2026-12-15 09:00:00",
 		"account": {"name": "ACME", "title": "ACME"},
 		"target": {"doctype": "Project", "name": "PRJ-00001", "status": "Active", "open": True},
+		"reachable": True,
 	}
 	# A closed destination still takes new emails; the card is told it is closed.
 	kept.statuses["PRJ-00001"] = "Completed"
@@ -2918,13 +2947,26 @@ def test_lookup_shows_the_watch_and_where_its_new_emails_go(env, kept, monkeypat
 	out = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())
 	assert out["status"] == "ready" and out["account"]["name"] == "ACME"
 	assert env.capture.describe(STAFF, _settings_cfg(env), "t2", _thread())["status"] == "unknown"
+	# A record now another Account's is not where a new email can go: log_thread would refuse it.
+	kept.belongs["PRJ-00001"] = "GLOBEX"
+	watch = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())["watch"]
+	assert watch["target"] is None and watch["reachable"] is False
+	assert watch["account"]["name"] == "ACME", "the Account is still shown"
+	kept.belongs["PRJ-00001"] = "ACME"
 	# What the person can no longer open is not shown, and the watch can still be stopped.
 	kept.denied.add(("Project", "PRJ-00001"))
-	assert env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())["watch"]["target"] is None
+	watch = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())["watch"]
+	assert watch["target"] is None and watch["reachable"] is False
 	kept.denied.add(("Customer", "ACME"))
 	out = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())
 	assert out["watch"]["account"] is None and out["watch"]["name"] == row.name
+	assert out["watch"]["reachable"] is False
 	assert out["status"] == "unknown"
+	# Kept logged to the Account alone: reachable while the Account can be opened.
+	kept.denied.clear()
+	kept.captures[0].update(target_doctype=None, target_name=None)
+	watch = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())["watch"]
+	assert watch["target"] is None and watch["reachable"] is True
 
 
 def test_undo_ends_the_watch_on_each_thread_it_undoes(env, kept):

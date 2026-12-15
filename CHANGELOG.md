@@ -164,7 +164,7 @@ TEST proves it. MINOR: two new DocTypes, two add-on actions and a mode of `log`.
   addresses match none today.
 - `scripts/gmail_addon_harness.mjs` holds the node VM loader both add-on tests now share;
   `scripts/test_gmail_addon_keep_logging.mjs` runs the real `Code.gs` through it, in its own CI step.
-  The pytest suite gains 33 tests.
+  The pytest suite gains 34 tests.
 
 ### Changed
 
@@ -187,9 +187,20 @@ TEST proves it. MINOR: two new DocTypes, two add-on actions and a mode of `log`.
   joined it later, say), the add-on calls `unwatch` and sends nothing more. Review found the first
   version read every body of the thread before ERPNext could refuse it, which section 6 of the
   document says opening never does.
-- **An email that fails to land ends the watch** (`stopped: "failed"`). The emails logged before it
-  stay, and the card says to press **Log** to try it by hand. Without this, one email whose landing
-  raises would write an Error Log on every open of the thread.
+- **An email that fails to land ends the watch** (`stopped: "failed"`). The thread's other new emails
+  are still logged, and the card says to press **Log** to try the stuck one by hand. Without this, one
+  email whose landing raises would write an Error Log on every open of the thread.
+- **Nothing is sent to a destination the person can no longer use.** `lookup`'s watch carries
+  `reachable`: the person can open the Account and the record, and the record is still the
+  Account's, the same checks `log_thread` makes. While it is false, the catch-up sends no log and no
+  body, and the card says new emails can no longer be logged where the thread was logged, with
+  **Stop**. The first version checked only the Account, so a record the person lost access to, or
+  one moved to another Account, still had the new emails' bodies sent before ERPNext refused them.
+- **The Error Log gets no email text from a failed add-on request.** `_refused` logs the traceback
+  without its frames' variables (`get_traceback(with_context=False)`). With no message, frappe's
+  `log_error` logs `get_traceback(with_context=True)`, which in developer mode (frappe 16.63.2)
+  includes every frame's variables, and this endpoint's are the request's `payload`: each email's
+  subject, addresses and body. True since v1.911.0; found in review of #1635.
 - **Disabling a User ends their watches** (a User `on_update` hook, `email_capture.on_user_update`,
   which never raises). Enabling the User again does not restart them, the same as turning capture
   back on.

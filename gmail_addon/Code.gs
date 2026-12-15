@@ -499,8 +499,10 @@ function catchUp_(thread, r, opts) {
     forgetHourly_(thread.id);
     return { notice: "Stopped keeping this thread logged. " + (SKIP[r.reason] || "It is not logged any more."), changed: true, error: "", logged: 0 };
   }
-  // Where it goes is out of reach (the card says so): send nothing until the person decides.
-  if (!r.watch.account) return { notice: "", changed: false, error: "", logged: 0 };
+  // Where it goes is out of reach (the card says so): the person can no longer open the Account or
+  // the record, or the record now belongs to another Account. ERPNext would refuse the log, so send
+  // nothing, not even a body, until the person decides.
+  if (!r.watch.account || r.watch.reachable === false) return { notice: "", changed: false, error: "", logged: 0 };
   var fresh = freshIds_(r);
   if (!Object.keys(fresh).length) return { notice: "", changed: false, error: "", logged: 0 };
   addBodies_(thread.messages, thread.gmail, fresh);
@@ -734,8 +736,11 @@ function logStateSection_(r, account) {
 
 /** Where a kept-logged thread's new emails go, in one sentence. */
 function watchSentence_(w) {
-  var where = w.target ? w.target.name : w.account ? w.account.title || w.account.name : "";
-  if (!where) return "Keep logging is on, but you can no longer open where this thread was logged. Stop it, or log it again.";
+  var where = w.reachable === false ? "" : w.target ? w.target.name : w.account ? w.account.title || w.account.name : "";
+  if (!where) {
+    return "Keep logging is on, but new emails can no longer be logged where this thread was logged: you " +
+      "cannot open it, or it now belongs to another Account. Nothing is sent. Stop it, or log it again.";
+  }
   var closed = w.target && w.target.open === false;
   var when = w.hourly ? " each time you open it, and about once an hour while Gmail is closed." : " each time you open it.";
   var sentence = "Keep logging is on: new emails on this thread are logged to " + where +
