@@ -11,7 +11,8 @@
 //
 // Typing over an hours or stipend figure ticks the line's "Keep Typed Hours", so a later
 // refresh leaves the correction alone. Only a change the person makes fires the event:
-// a reload from the server replaces the lines without firing it.
+// a reload from the server replaces the lines without firing it. The server ticks the same
+// box on save (mark_typed_lines) for a change that never passed through this form.
 
 const EE_PAYROLL_METHOD = "erpnext_enhancements.workforce.doctype.payroll_hours_period.payroll_hours_period";
 

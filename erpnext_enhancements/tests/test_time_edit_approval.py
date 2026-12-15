@@ -83,6 +83,12 @@ def _install_frappe_stub():
 	frappe.PermissionError = type("PermissionError", (Exception,), {})
 	frappe.DoesNotExistError = type("DoesNotExistError", (Exception,), {})
 
+	def _no_settings_doctype(*args, **kwargs):
+		# Payroll Export Settings not created yet: get_payroll_settings uses its defaults.
+		raise frappe.DoesNotExistError(args[0] if args else "")
+
+	frappe.get_cached_doc = _no_settings_doctype
+
 	def _throw(message, exc=None, *args, **kwargs):
 		if isinstance(exc, type) and issubclass(exc, Exception):
 			raise exc(message)

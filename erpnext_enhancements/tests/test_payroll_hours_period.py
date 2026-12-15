@@ -14,7 +14,13 @@ This suite pins what decides which figures reach it:
 * **The download is recorded.** It stamps who, when and how often, and a second download
   needs a reason.
 * **The settings' defaults are the JSON's.** ``get_payroll_settings`` falls back to
-  ``DEFAULTS`` for a Single nobody has saved, so the two must agree.
+  ``DEFAULTS`` for a Single nobody has saved, so the two must agree. It falls back whole
+  only while the doctype or its table is missing; any other failure raises rather than
+  quietly paying the period under the default rules.
+* **Pay data stays put.** No role can share or email a period or the settings, and an
+  Exported period can be deleted only by a System Manager.
+* **A correction made outside the form is kept too.** Hours written through the API or an
+  import tick Keep Typed Hours on save; a refresh, and a change to a typed amount, do not.
 
 Own CI step: it installs its own ``frappe`` stub in ``sys.modules``. Every name, number and
 code here is invented.
@@ -68,6 +74,7 @@ class _Document:
 		self.__dict__["db_writes"] = []
 		self.__dict__["comments"] = []
 		self.__dict__["onload"] = {}
+		self.__dict__["flags"] = _Dict()
 		for line in lines:
 			self.append("lines", line)
 
@@ -107,6 +114,12 @@ class _Document:
 	def check_permission(self, ptype):
 		return True
 
+	def is_new(self):
+		return not self.__dict__.get("_saved")
+
+	def get_doc_before_save(self):
+		return self.__dict__.get("_before_save")
+
 
 def _install_frappe_stub():
 	if getattr(sys.modules.get("frappe"), "_ee_payroll_period_stub", False):
@@ -127,11 +140,13 @@ def _install_frappe_stub():
 	frappe.response = {}
 	frappe.PermissionError = type("PermissionError", (Exception,), {})
 	frappe.DuplicateEntryError = type("DuplicateEntryError", (Exception,), {})
+	frappe.DoesNotExistError = type("DoesNotExistError", (Exception,), {})
 	frappe.whitelist = lambda *a, **k: (lambda fn: fn)
 	frappe._ = lambda value, *a, **k: value
 
 	def _get_cached_doc(*args, **kwargs):
-		raise LookupError("no settings saved")
+		# What get_meta raises for a doctype migrate has not created yet.
+		raise frappe.DoesNotExistError("DocType Payroll Export Settings not found")
 
 	frappe.get_cached_doc = _get_cached_doc
 	frappe.get_all = lambda *a, **k: []
@@ -340,6 +355,62 @@ def test_every_period_field_the_controller_writes_exists():
 		assert name in fields, name
 
 
+def test_no_role_can_share_or_email_pay_data():
+	"""Share hands the record to any user; email sends it out of ERPNext. Pay data does
+	neither: the file goes to the payroll company by a person uploading it."""
+	for name in ("payroll_hours_period", "payroll_export_settings"):
+		for perm in _json(name, f"{name}.json")["permissions"]:
+			assert not perm.get("share"), f"{name}: {perm['role']} can share"
+			assert not perm.get("email"), f"{name}: {perm['role']} can email"
+
+
+# ---------------------------------------------------------------- the settings
+
+
+class _TableMissing(Exception):
+	pass
+
+
+def test_the_settings_fall_back_to_the_defaults_before_the_doctype_exists():
+	assert payroll_export_settings.get_payroll_settings() == payroll_export_settings.DEFAULTS
+
+
+def test_the_settings_fall_back_to_the_defaults_when_the_table_is_missing(monkeypatch):
+	def _missing(*a, **k):
+		raise _TableMissing(1146, "Table 'tabSingles' doesn't exist")
+
+	monkeypatch.setattr(frappe, "get_cached_doc", _missing)
+	monkeypatch.setattr(frappe.db, "is_table_missing", lambda error: isinstance(error, _TableMissing),
+	                    raising=False)
+	assert payroll_export_settings.get_payroll_settings() == payroll_export_settings.DEFAULTS
+
+
+@pytest.mark.parametrize("has_check", [True, False])
+def test_any_other_settings_failure_raises_rather_than_using_the_defaults(monkeypatch, has_check):
+	"""A lock wait or a dropped connection must not pay the period under default rounding
+	and default paid time off."""
+	def _timeout(*a, **k):
+		raise RuntimeError("Lock wait timeout exceeded")
+
+	monkeypatch.setattr(frappe, "get_cached_doc", _timeout)
+	if has_check:
+		monkeypatch.setattr(frappe.db, "is_table_missing", lambda error: False, raising=False)
+	else:
+		monkeypatch.delattr(frappe.db, "is_table_missing", raising=False)
+	with pytest.raises(RuntimeError):
+		payroll_export_settings.get_payroll_settings()
+
+
+def test_stored_settings_win_and_a_blank_falls_back(monkeypatch):
+	stored = _Dict(hours_rounding="Nearest quarter hour", pto_sick=0, salaried_period_hours=None, firm_code="")
+	monkeypatch.setattr(frappe, "get_cached_doc", lambda *a, **k: stored)
+	settings = payroll_export_settings.get_payroll_settings()
+	assert settings["hours_rounding"] == "Nearest quarter hour"
+	assert settings["pto_sick"] == 0, "an unticked box is a choice, not a blank"
+	assert settings["salaried_period_hours"] == payroll_export_settings.DEFAULTS["salaried_period_hours"]
+	assert settings["firm_code"] == ""
+
+
 # ---------------------------------------------------------------- merge_lines
 
 
@@ -544,3 +615,84 @@ def test_the_download_endpoint_is_role_gated(records, monkeypatch):
 	with pytest.raises(Thrown) as error:
 		php.export_csv("PAY-2026-12-01")
 	assert error.value.exc is frappe.PermissionError
+
+
+# ---------------------------------------------------------------- deleting
+
+
+@pytest.mark.parametrize("roles, status, refused", [
+	(["HR Manager"], "Exported", True),
+	(["Accounts Manager", "HR Manager"], "Exported", True),
+	(["System Manager"], "Exported", False),
+	(["HR Manager"], "Draft", False),
+])
+def test_only_a_system_manager_deletes_an_exported_period(records, monkeypatch, roles, status, refused):
+	doc = made_period()
+	doc.status = status
+	monkeypatch.setattr(frappe, "roles", roles)
+	if refused:
+		with pytest.raises(Thrown) as error:
+			doc.on_trash()
+		assert error.value.exc is frappe.PermissionError
+	else:
+		doc.on_trash()
+
+
+# ---------------------------------------------------------------- Keep Typed Hours on save
+
+
+def saved(doc):
+	"""``doc`` as frappe holds it after a save: named rows, and a copy to compare with."""
+	for number, line in enumerate(doc.lines, 1):
+		if not line.get("name"):
+			line.name = f"row-{number}"
+	doc._saved = True
+	doc._before_save = _Document(lines=[dict(line) for line in doc.lines])
+	return doc
+
+
+def kept(doc):
+	return {line.employee: bool(line.keep_typed_values) for line in doc.lines}
+
+
+def test_a_period_filled_from_the_records_keeps_no_line(records):
+	assert kept(made_period()) == {"EMP-1": False, "EMP-2": False}
+
+
+def test_hours_written_through_the_api_are_kept(records):
+	doc = saved(made_period())
+	next(line for line in doc.lines if line.employee == "EMP-1").regular_hours = 76.0
+	doc.validate()
+	assert kept(doc) == {"EMP-1": True, "EMP-2": False}
+
+
+def test_an_imported_period_keeps_the_hours_it_was_given(records):
+	doc = PayrollHoursPeriod(doctype="Payroll Hours Period", name="PAY-2026-12-01", from_date="2026-12-01",
+	                         lines=[row("EMP-1", "Doe  Jane", "10", 70.0), row("EMP-2", "Able  Sam", "11", 0.0)])
+	doc.before_insert()
+	doc.validate()
+	assert kept(doc) == {"EMP-1": True, "EMP-2": False}
+
+
+def test_a_refresh_and_a_typed_amount_keep_nothing(records):
+	doc = saved(made_period())
+	records.rows = [row("EMP-1", "Doe  Jane", "10", 78.0, 2.5), row("EMP-2", "Able  Sam", "11", 72.0, pto=8.0)]
+	doc.fill_from_records()
+	doc.validate()
+	assert kept(doc) == {"EMP-1": False, "EMP-2": False}
+	assert next(line for line in doc.lines if line.employee == "EMP-1").regular_hours == 78.0
+
+	doc = saved(doc)
+	next(line for line in doc.lines if line.employee == "EMP-2").bonus = 250.0
+	doc.validate()
+	assert kept(doc) == {"EMP-1": False, "EMP-2": False}
+
+
+def test_a_refresh_excuses_only_its_own_save(records):
+	doc = saved(made_period())
+	doc.fill_from_records()
+	doc.validate()
+	doc = saved(doc)
+	next(line for line in doc.lines if line.employee == "EMP-2").pto_hours = 16.0
+	doc.validate()
+	assert kept(doc) == {"EMP-1": False, "EMP-2": True}

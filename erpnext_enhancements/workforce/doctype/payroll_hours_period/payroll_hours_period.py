@@ -13,11 +13,13 @@ The lifecycle:
 2. **Checked and completed.** The person running payroll types what ERPNext does not hold
    (Bonus, Commission, Additional Hourly hours, Services, Per Diem) and corrects anything
    that is wrong. Typing over an hours figure ticks the line's **Keep Typed Hours** (the
-   form script does it), so a later **Refresh from Records** does not undo the correction.
+   form script does it, and ``mark_typed_lines`` does the same for a change made through the API
+   or an import), so a later **Refresh from Records** does not undo the correction.
    The form shows what to fix before the file can be written (``review``).
 3. **Downloaded.** ``export_csv`` refuses while anything in ``review`` blocks, unless
    Payroll Export Settings allows it; writes the file with ``payroll_timesheet.build_csv``;
    stamps the period Exported with who and when; and asks why on every later download.
+   An Exported period can then be deleted only by a System Manager (``on_trash``).
 
 Nothing here sends the file anywhere. The person downloads it and uploads it to the firm.
 """
@@ -163,9 +165,19 @@ class PayrollHoursPeriod(Document):
 
 	def validate(self):
 		self.set_period()
+		self.mark_typed_lines()
 		self.fill_identities()
 		self.sort_lines()
 		self.set_totals()
+
+	def on_trash(self):
+		"""A downloaded period is the record of what the payroll company was sent, so once it
+		is Exported only a System Manager may delete it."""
+		if self.status == "Exported" and "System Manager" not in frappe.get_roles():
+			frappe.throw(
+				_("This period's payroll file has been downloaded, so the period is the record of what was sent. Only a System Manager can delete it."),
+				frappe.PermissionError,
+			)
 
 	def onload(self):
 		try:
@@ -209,10 +221,35 @@ class PayrollHoursPeriod(Document):
 		"""Lay the records' current figures over the lines (``merge_lines``)."""
 		rows = [row for row in payroll_export.build_rows(self.from_date, self.to_date) if row.get("is_employee_row")]
 		merged, summary = merge_lines(self.line_dicts(), rows)
+		# These figures come from the records, not from a person: mark_typed_lines leaves them.
+		self.flags.lines_from_records = True
 		self.set("lines", [])
 		for line in merged:
 			self.append("lines", line)
 		return summary
+
+	def mark_typed_lines(self):
+		"""Tick Keep Typed Hours on a line whose hours or stipend were written by anything but
+		a refresh. The form ticks it as the person types; this catches the same change made
+		through the API, a data import or a script, so the next refresh does not undo it.
+
+		A line already saved is typed when a computed figure differs from its saved value. A
+		new line is typed when it carries any computed figure at all."""
+		if self.flags.pop("lines_from_records", None):
+			return
+		before = None if self.is_new() else self.get_doc_before_save()
+		previous = {line.get("name"): line for line in ((before.get("lines") if before else None) or [])
+		            if line.get("name")}
+		for line in self.get("lines") or []:
+			if cint(line.get("keep_typed_values")):
+				continue
+			old = previous.get(line.get("name")) if line.get("name") else None
+			if old is None:
+				typed = any(flt(line.get(key)) for key in COMPUTED_FIELDS)
+			else:
+				typed = any(abs(flt(line.get(key)) - flt(old.get(key))) > 0.005 for key in COMPUTED_FIELDS)
+			if typed:
+				line.keep_typed_values = 1
 
 	def fill_identities(self):
 		"""A line picked by hand fills its number, name and S/H from the Employee."""

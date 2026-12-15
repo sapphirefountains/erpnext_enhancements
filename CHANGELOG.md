@@ -31,6 +31,10 @@ Single, two Employee fields and two endpoints. No patch.
     **Keep Typed Hours**, and **Refresh from Records** leaves that line's figures alone. A refresh
     never touches the typed amounts, keeps hand-added lines and adds anyone new. It drops an
     untyped line only for someone no longer on the file.
+    - The form ticks the box as the person types. The server ticks it too on any save that
+      changes an hours or stipend figure (`mark_typed_lines`), so hours written through the API,
+      a data import or a script are kept as well. A save made by a refresh ticks nothing, and
+      neither does a change to a typed amount.
   - **Pay date.** It defaults to the period end plus three days, moved back off a weekend or a paid
     holiday, and stays editable.
   - **Check Before Export.**
@@ -54,6 +58,8 @@ Single, two Employee fields and two endpoints. No patch.
     anything blocks, unless the settings allow it. It stamps the period Exported with who, when and
     how many times, and needs a reason on every download after the first. A comment records each
     download. Nothing sends the file anywhere.
+  - **Deleting.** Once a period is Exported it is the record of what the firm was sent, so only a
+    System Manager can delete it (`on_trash`). A Draft deletes as usual.
 - **`workforce/payroll_timesheet.py`**, frappe-free: the file itself.
   - CRLF after every line, including the last, and no byte-order mark.
   - The seven-row header block, with the firm and client codes quoted.
@@ -80,6 +86,9 @@ Single, two Employee fields and two endpoints. No patch.
   - `get_payroll_settings()` falls back to `DEFAULTS` for a field with no stored value and never
     writes one, so it is right before anyone has saved the Single (the CLAUDE.md Singles trap).
     `DEFAULTS` is checked against the JSON.
+  - It falls back to `DEFAULTS` whole only for `DoesNotExistError` or a missing table, that is
+    before the migrate that creates the doctype. Any other failure raises. A lock wait or a
+    dropped connection must not quietly pay a period under the default rounding and paid-PTO rules.
 - **Employee fields:**
   - **Middle Initial (payroll file)** (`custom_payroll_middle_initial`), so the firm's name format
     needs no change to `employee_name`. Blank falls back to Middle Name's first letter.
@@ -111,6 +120,9 @@ Single, two Employee fields and two endpoints. No patch.
 
 ### Security
 
+- **Pay data cannot be shared or emailed from ERPNext.** Neither Payroll Hours Period nor Payroll
+  Export Settings gives any role Share or Email, HR Manager and Accounts Manager included. The
+  file reaches the firm only when a person uploads it.
 - **The payroll firm's identifiers are out of the working tree.**
   - Its name, firm code and client code are gone from code, tests, docs and the two older CHANGELOG
     entries that named them.
@@ -128,13 +140,19 @@ Single, two Employee fields and two endpoints. No patch.
   - Line ends, field counts, totals ranges, column order and number formats.
   - Name format and sort, and every refusal.
   - File name, periods, pay date, rounding, PTO and holiday hours.
-- `tests/test_payroll_hours_period.py` (pytest, own frappe stub, own CI step, 27 tests).
+- `tests/test_payroll_hours_period.py` (pytest, own frappe stub, own CI step, 42 tests).
   - A refresh keeps typed amounts, kept hours and hand-added lines, and drops only untyped stale
     lines.
   - Each block and note.
   - The download's stamp, fingerprint and reason.
   - The role gate.
   - The settings' `DEFAULTS` equal the JSON.
+  - The settings fall back to `DEFAULTS` before the doctype or its table exists, and raise on any
+    other failure; stored values win and a blank falls back.
+  - No role can share or email a period or the settings.
+  - Only a System Manager deletes an Exported period.
+  - Hours written through the API or an import tick Keep Typed Hours; a refresh and a typed amount
+    do not, and a refresh excuses only its own save.
   - Every value column is computed or typed, and is a field of the line.
   - The form script marks the same columns as typed as the server.
 - `tests/test_field_systems.py` drops the old layout's checks. It now pins:

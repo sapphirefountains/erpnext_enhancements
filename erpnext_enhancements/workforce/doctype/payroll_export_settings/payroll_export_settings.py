@@ -80,17 +80,33 @@ class PayrollExportSettings(Document):
 
 
 def get_payroll_settings():
-	"""The settings as a dict, ``DEFAULTS`` filling any field with no stored value."""
+	"""The settings as a dict, ``DEFAULTS`` filling any field with no stored value.
+
+	Falls back to ``DEFAULTS`` whole only while the doctype does not exist yet (before the
+	migrate that creates it), so the report still opens. Any other failure raises: a
+	transient database error must not quietly swap the rounding and paid-PTO rules for the
+	defaults in the middle of a payroll period."""
 	try:
 		doc = frappe.get_cached_doc("Payroll Export Settings")
-	except Exception:
-		# Before migrate has created the doctype: the defaults, so a report still opens.
+	except frappe.DoesNotExistError:
 		return dict(DEFAULTS)
+	except Exception as error:
+		if _is_table_missing(error):
+			return dict(DEFAULTS)
+		raise
 	resolved = {}
 	for key, default in DEFAULTS.items():
 		value = doc.get(key)
 		resolved[key] = default if value in (None, "") else value
 	return resolved
+
+
+def _is_table_missing(error):
+	check = getattr(getattr(frappe, "db", None), "is_table_missing", None)
+	try:
+		return bool(check and check(error))
+	except Exception:
+		return False
 
 
 def paid_pto_types(settings):

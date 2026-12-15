@@ -686,7 +686,8 @@ nothing here multiplies an hour by a premium. The firm's CSV has no Qualified OT
 - **Made:** lines are filled from the records. The pay date defaults to the period end plus
   **Pay Date: Days After Period End** (3), moved back off a weekend or paid holiday; it is
   editable.
-- **Corrected:** typing over an hours or stipend figure ticks **Keep Typed Hours** on that line.
+- **Corrected:** typing over an hours or stipend figure ticks **Keep Typed Hours** on that line;
+  the server ticks it on any save that changes one, so the API and a data import get the same.
   **Refresh from Records** then leaves the line's figures alone. It never touches the typed
   amounts, keeps hand-added lines, adds anyone new, and drops untyped lines for people no
   longer on the file.
@@ -699,7 +700,8 @@ nothing here multiplies an hour by a premium. The firm's CSV has no Qualified OT
   through and the period's comment says so.
 - **Downloaded:** `export_csv` is a POST, gated on `_may_export`. It stamps Exported, who,
   when, the count and a fingerprint of the file. Every later download asks why, and the reason
-  is kept as a comment.
+  is kept as a comment. From then on only a System Manager can delete the period. No role can
+  share or email a period or the settings.
 
 The **Payroll Hours Export** report shows the same figures read-only, with a button to the
 period and the internal workbook (Internal Costing, Waiting for Approval).
