@@ -25,12 +25,25 @@ class CampaignAudience(Document):
 				title=_("Audience not saved"),
 			)
 		# Filling deletes every member the recipe does not find, so an audience may only ever point at
-		# its own group. The field is read-only, but an API update or a Data Import can still write it.
-		group = self.get("email_group")
-		if group and group != self.name:
+		# the group its first fill made. The field is read-only, but an API update or a Data Import can
+		# still write it, and a group of the audience's own name is not necessarily its own: a sign-up
+		# list called "Newsletter" exists before an audience called "Newsletter" does. So no save sets
+		# or changes it; only the fill writes it (``audiences._group_for``, through ``db_set``).
+		group = self.get("email_group") or None
+		if self.is_new():
+			stored = None
+		else:
+			before = self.get_doc_before_save()
+			stored = (
+				before.get("email_group")
+				if before
+				else frappe.db.get_value(self.doctype, self.name, "email_group")
+			) or None
+		if group != stored or (group and group != self.name):
 			frappe.throw(
-				_("An audience fills only its own Email Group, {0}. Clear the Email Group field.").format(
-					frappe.utils.escape_html(self.name)
-				),
+				_(
+					"An audience's Email Group is made by its first fill and named after the audience, {0}. "
+					"A save cannot set, change or clear it."
+				).format(frappe.utils.escape_html(self.name)),
 				title=_("Audience not saved"),
 			)

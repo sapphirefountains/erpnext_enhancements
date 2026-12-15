@@ -933,6 +933,7 @@ FRESH = (
 	PKG,
 	"erpnext_enhancements.email_style",
 	"erpnext_enhancements.marketing.doctype.marketing_email_settings",
+	"erpnext_enhancements.marketing.doctype.campaign_audience",
 )
 
 
@@ -1878,7 +1879,7 @@ def test_approval_reads_the_saved_campaign_not_the_forms_copy(env, monkeypatch):
 	env.frappe.roles = ["Marketing Manager"]
 	# The request carries different content than what was saved.
 	posted = _newsletter(env, **dict(saved, subject="Something nobody reviewed"))
-	posted.approve_campaign(modified="2026-12-15 09:00:00")
+	posted.approve_campaign(modified="2026-12-15 09:00:00", fingerprint=_shown(env))
 	stored = env.frappe.docs["NEWS-1"]
 	assert stored.custom_campaign_status == "Approved"
 	assert stored.custom_approved_by == "approver@example.com"
@@ -1893,15 +1894,37 @@ def test_approval_refuses_a_stale_view_and_the_author(env, monkeypatch):
 	)
 	env.frappe.roles = ["Marketing Manager"]
 	env.frappe.session.user = "approver@example.com"
+	shown = _shown(env)
 	with pytest.raises(ValidationError, match="changed after you opened it"):
-		_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 08:59:59")
+		_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 08:59:59", fingerprint=shown)
 	env.frappe.session.user = "author@example.com"
 	with pytest.raises(ValidationError, match="you wrote it"):
-		_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 09:00:00")
+		_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 09:00:00", fingerprint=shown)
 	_browser(env, monkeypatch, value=False)
 	env.frappe.session.user = "approver@example.com"
 	with pytest.raises(ValidationError, match="signed-in browser"):
-		_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 09:00:00")
+		_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 09:00:00", fingerprint=shown)
+
+
+def _shown(env, name="NEWS-1"):
+	"""The fingerprint the form was given when it drew the campaign."""
+	return env.newsletter.campaign_status(name)["fingerprint"]
+
+
+def test_approval_refuses_what_the_form_did_not_show(env, monkeypatch):
+	_browser(env, monkeypatch)
+	env.frappe.docs["NEWS-1"] = FakeDoc(
+		**_campaign(modified="2026-12-15 09:00:00", modified_by="editor@example.com")
+	)
+	env.frappe.roles = ["Marketing Manager"]
+	env.frappe.session.user = "approver@example.com"
+	# A form open from before this rule sends no fingerprint, and another one is not this one.
+	for fingerprint in (None, "", "0" * 64):
+		with pytest.raises(ValidationError, match="changed after you opened it"):
+			_newsletter(env, name="NEWS-1").approve_campaign(
+				modified="2026-12-15 09:00:00", fingerprint=fingerprint
+			)
+	assert env.frappe.docs["NEWS-1"].get("custom_campaign_status") in (None, "", "Draft")
 
 
 def test_send_now_and_the_test_read_the_saved_campaign(env, monkeypatch):
@@ -2908,6 +2931,60 @@ def test_a_campaign_without_an_audience_keeps_its_fingerprint(rules):
 	assert rules.approval_hash(widened) != rules.approval_hash(
 		{**doc, rules.AUDIENCE_RECIPES: {"A": {"include_leads": 0}}}
 	)
+
+
+def test_an_audience_widened_while_the_approver_reads_is_not_approved(env, monkeypatch):
+	_browser(env, monkeypatch)
+	audience, doc = _audience_campaign(env, monkeypatch, status="Draft")
+	doc.custom_approved_by = doc.custom_approval_hash = None
+	doc.modified, doc.modified_by = "2026-12-15 09:00:00", "editor@example.com"
+	env.frappe.roles = ["Marketing Manager"]
+	env.frappe.session.user = "approver@example.com"
+	status = env.newsletter.campaign_status("NEWS-1")
+	assert status["audiences"] == ["Maintenance customers"]
+	# The author widens the audience while the approver reads; the Newsletter itself is untouched.
+	audience.relationship = "Any Account"
+	with pytest.raises(ValidationError, match="changed after you opened it"):
+		_newsletter(env, name="NEWS-1").approve_campaign(
+			modified="2026-12-15 09:00:00", fingerprint=status["fingerprint"]
+		)
+	assert doc.custom_campaign_status == "Draft" and doc.db_sets == []
+	# Reloaded, the form shows the audience as it now stands, and that can be approved.
+	_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 09:00:00", fingerprint=_shown(env))
+	assert doc.custom_campaign_status == "Approved"
+	assert not env.rules.approval_stale(env.audiences.reviewed(doc))
+
+
+def _audience_controller(**values):
+	module = importlib.import_module(
+		"erpnext_enhancements.marketing.doctype.campaign_audience.campaign_audience"
+	)
+	return module.CampaignAudience(
+		doctype="Campaign Audience", name="Newsletter", audience_name="Newsletter", **_NARROW, **values
+	)
+
+
+def test_a_save_never_points_an_audience_at_a_group(env):
+	# A sign-up list called "Newsletter" exists before an audience of that name does; a fill deletes
+	# every member its recipe does not find, so naming it on insert would empty that list.
+	with pytest.raises(ValidationError, match="cannot set, change or clear"):
+		_audience_controller(email_group="Newsletter", __islocal=1).validate()
+	_audience_controller(__islocal=1).validate()
+	# Saved, its group is the one its first fill made: a save keeps it as it is.
+	for before, after in ((None, "Newsletter"), ("Newsletter", None), ("Newsletter", "Other")):
+		doc = _audience_controller(email_group=after)
+		doc.get_doc_before_save = lambda before=before: FakeDoc(email_group=before)
+		with pytest.raises(ValidationError, match="cannot set, change or clear"):
+			doc.validate()
+	doc = _audience_controller(email_group="Newsletter")
+	doc.get_doc_before_save = lambda: FakeDoc(email_group="Newsletter")
+	doc.validate()
+	# With no before-copy, the stored row decides, never the request.
+	env.db.tables["Campaign Audience"].append({"name": "Newsletter", "email_group": None})
+	doc = _audience_controller(email_group="Newsletter")
+	doc.get_doc_before_save = lambda: None
+	with pytest.raises(ValidationError, match="cannot set, change or clear"):
+		doc.validate()
 
 
 def test_the_recipe_fields_are_the_audiences_choices(env):

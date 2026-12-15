@@ -175,6 +175,8 @@ REVIEWED_FIELDS = (
 	"send_from",
 	"custom_reply_to",
 	"custom_pillar",
+	# The UTM Campaign the website links are tagged with (``tracking.campaign_tag``, v1.928.0).
+	"campaign",
 )
 #: Same rule for the Newsletter's two tables: the audience and the attachments.
 REVIEWED_TABLES = {"email_group": "email_group", "attachments": "attachment"}

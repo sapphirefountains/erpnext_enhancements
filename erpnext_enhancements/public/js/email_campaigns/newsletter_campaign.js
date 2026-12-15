@@ -40,6 +40,13 @@
 			parts.push(
 				__("A Marketing Manager who did not write it, and did not make the latest change, approves it before it can be sent.")
 			);
+			if ((s.audiences || []).length) {
+				parts.push(
+					__("Its Email Groups are filled by the audiences {0}, and their recipes as they stand now are part of the approval.", [
+						s.audiences.map(esc).join(", "),
+					])
+				);
+			}
 		} else if (s.status === "Approved") {
 			parts.push(__("Approved by {0}. Start sending sends it at the pace set in Marketing Email Settings.", [esc(s.approved_by)]));
 		} else if (s.status === "Sending") {
@@ -130,9 +137,13 @@
 	}
 
 	function approve(frm) {
+		// The fingerprint campaign_status gave when this view was drawn (refresh). The server refuses
+		// the approval when the campaign or one of its audiences' recipes has moved on since, and when
+		// there is none, so an audience widened while this form was open is never approved unseen.
+		const seen = { modified: frm.doc.modified, fingerprint: frm.campaign_fingerprint || null };
 		frappe.confirm(
-			__("Approve this campaign exactly as it is now: its subject, content, sender and Email Groups? Any later change takes the approval back."),
-			() => reload_after(frm, run(frm, "approve_campaign", { modified: frm.doc.modified }))
+			__("Approve this campaign exactly as it is now: its subject, content, sender, Email Groups and the recipes of the audiences that fill them? Any later change takes the approval back."),
+			() => reload_after(frm, run(frm, "approve_campaign", seen))
 		);
 	}
 
@@ -162,6 +173,8 @@
 			// Campaigns are not scheduled: the server refuses the box (newsletter.py).
 			frm.remove_custom_button(__("Schedule sending"), __("Send"));
 
+			// Set again below from this refresh's own status, never carried over from an earlier view.
+			frm.campaign_fingerprint = null;
 			const status = frm.doc.custom_campaign_status || "Draft";
 			const can_write = frappe.model.can_write("Newsletter");
 			const clean = !frm.is_dirty();
@@ -177,7 +190,12 @@
 			if (status === "Sending" && can_write) {
 				frm.add_custom_button(__("Stop sending"), () => stop(frm));
 			}
-			load_status(frm).then((s) => s && show(frm, s));
+			load_status(frm).then((s) => {
+				if (s) {
+					frm.campaign_fingerprint = s.fingerprint;
+					show(frm, s);
+				}
+			});
 		},
 
 		// Called by the newsletter app's refresh. The interval keeps the app's name, sending_status,

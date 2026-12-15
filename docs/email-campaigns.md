@@ -46,8 +46,12 @@ customer Contacts (they keep their address in `custom_email`).
    (`marketing/publish/workflow.py`): from a signed-in browser (never an API key, token or job),
    never the author, never the person who made the latest change, and only for the version they
    opened. The approval records who, when and a fingerprint of everything reviewed: subject,
-   content, sender, Reply-To, pillar, Email Groups and attachments. **Any later change to those
-   takes the approval back** and the campaign returns to Draft. Who created a campaign cannot be
+   content, sender, Reply-To, pillar, UTM Campaign, Email Groups and attachments. **Any later change
+   to those takes the approval back** and the campaign returns to Draft. It does not cover what lies
+   outside the campaign: the Email Account's own footer, the advertisement notice in Marketing Email
+   Settings, and any other Newsletter field the content prints through `{{ doc.<field> }}` (a
+   placeholder such as `{{ doc.route }}` prints a field nobody approved). Keep campaign content to the
+   person placeholders. Who created a campaign cannot be
    changed by a save, because it decides who may approve it.
 4. **Start sending** (*Send*). Allowed only for an approved, unchanged campaign while *Send
    campaigns* is on. It locks the campaign, reads it again and checks it as stored, so an edit saved
@@ -121,10 +125,11 @@ timeline.
 
 A **Campaign Audience** is a saved recipe of who a campaign is for. It fills its own Email Group
 (named after the audience; an existing group of that name is never taken over), and a campaign picks
-it by that group. An audience fills only that group: one whose Email Group field points anywhere else
-(frappe lets an API update or a Data Import write a read-only field) is refused on save and on fill,
-because a fill deletes every member the recipe does not find and would empty, say, a website sign-up
-list. The group is filled again when someone presses *Start sending* (campaigns are never
+it by that group. An audience fills only that group. Its Email Group field is written by its first
+fill and by nothing else: a save that sets, changes or clears it is refused (frappe lets an API update
+or a Data Import write a read-only field, and a group of the audience's own name may be someone
+else's), and a fill refuses any group but its own, because a fill deletes every member the recipe
+does not find and would empty, say, a website sign-up list. The group is filled again when someone presses *Start sending* (campaigns are never
 scheduled), so the campaign goes to the people the recipe finds that day. The refill runs under the
 campaign's row lock, after the approval check; if it fails, *Start sending* shows the error and the
 campaign does not start. Consent is checked again for each address as it is queued either way.
@@ -133,7 +138,11 @@ the recipe of every audience that fills one of the campaign's Email Groups (`aud
 Change a recipe, or add or delete such an audience, and the campaign needs approving again before
 *Start sending* goes; a sending run stops a campaign whose audience changed mid-send, because a fill
 by hand would otherwise send the rest to people nobody approved. Edit an audience that an approved
-campaign uses only when that campaign should go back for approval.
+campaign uses only when that campaign should go back for approval. *Approve* checks the recipes as
+the form was given them when it was drawn: the form sends that fingerprint back, and an audience
+saved while the approver was reading (it does not touch the Newsletter, so the Newsletter's own
+version cannot show it) refuses the approval until the form is reloaded. The Draft line names the
+audiences whose recipes the approval covers.
 Newsletter Manager and System Manager
 make and fill audiences; Marketing Manager can read them. A recipe that can find nobody (no Account
 type ticked, neither Accounts nor Leads included) is refused when it is saved.

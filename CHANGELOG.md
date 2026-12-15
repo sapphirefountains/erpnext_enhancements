@@ -32,9 +32,10 @@ new Python package. Not run on a bench, and no email of any kind was sent while 
   that sends to it, so the campaign goes to who the recipe finds that day. A recipe that can find nobody
   is refused when saved. Newsletter Manager writes; Marketing Manager reads.
 - **An audience fills only its own Email Group.** A fill deletes every member the recipe does not
-  find, and frappe lets an API update or a Data Import write the read-only *Email Group* field, so an
-  audience pointed at any other group (a website sign-up list, another audience's) is refused on save
-  and on fill.
+  find, and frappe lets an API update or a Data Import write the read-only *Email Group* field. So no
+  save may set, change or clear that field: only the audience's first fill writes it, making a group
+  named after the audience, and refusing when a group of that name already exists. A fill also
+  refuses any group but its own.
 - **The refill runs under the campaign's row lock**, after the approval check, so a campaign that
   cannot start never pays for one. A refill that fails shows its error and the campaign does not
   start. (Campaigns are never scheduled: part 1 removed the newsletter app's scheduled send.)
@@ -113,6 +114,18 @@ new Python package. Not run on a bench, and no email of any kind was sent while 
   - **Leading spaces** are handled in part 1's lookups (`lower(trim(column))`). A read-only check on
     prod on 2026-12-15 found no address starting with whitespace, and none with a tab or newline, in
     Contact, Lead, Contact Email or Email Unsubscribe; Email Group Member was empty.
+- **Re-review fixes before merge.**
+  - **Approve checked only the Newsletter's own version**, and an audience is saved without touching
+    the Newsletter, so an audience widened while the approver was reading would have been approved.
+    The form now sends back the approval fingerprint it was given when it was drawn
+    (`campaign_status`), and *Approve* refuses when that is missing or no longer matches. The Draft
+    line names the audiences the approval covers.
+  - **An audience could be pointed at an existing Email Group of its own name** through an API save,
+    and a fill would then have emptied that group of everyone its recipe did not find. A save can no
+    longer set the field at all (above).
+  - **The UTM Campaign is part of the approval fingerprint**: the website links are tagged with it.
+    What the fingerprint does not cover is listed in the guide: the Email Account's footer, the
+    advertisement notice, and Newsletter fields the content prints through `{{ doc.<field> }}`.
 
 ## [1.927.0] - 2026-12-15
 

@@ -123,16 +123,27 @@ class CampaignNewsletter:
 		frappe.msgprint(_("Test sent to {0}.").format(frappe.utils.escape_html(address)), alert=True)
 
 	@frappe.whitelist(methods=["POST"])
-	def approve_campaign(self, modified=None):
-		"""Approve the campaign as it stood when the approver opened it."""
+	def approve_campaign(self, modified=None, fingerprint=None):
+		"""Approve the campaign as it stood when the approver opened it.
+
+		``modified`` is the saved version the form showed, and ``fingerprint`` the approval fingerprint
+		``campaign_status`` gave the form at the same time. Both must still hold. The fingerprint also
+		covers the recipe of each audience that fills one of the campaign's Email Groups
+		(``audiences.reviewed``), and an audience is saved without touching the Newsletter, so
+		``modified`` alone would approve an audience widened while the approver was reading. A form
+		that sends no fingerprint is refused the same way."""
 		from erpnext_enhancements.marketing.publish import approval
 
 		doc = _saved(self)
 		# An approver reviews; they need not be able to edit. The rule checks below decide.
 		doc.check_permission("read")
 		user = frappe.session.user
-		unchanged = bool(modified) and str(frappe.utils.get_datetime(modified)) == str(
-			frappe.utils.get_datetime(doc.modified)
+		current = rules.approval_hash(audiences.reviewed(doc))
+		unchanged = (
+			bool(modified)
+			and str(frappe.utils.get_datetime(modified)) == str(frappe.utils.get_datetime(doc.modified))
+			and bool(fingerprint)
+			and str(fingerprint) == current
 		)
 		problems = rules.approval_problems(
 			doc.as_dict(), user, frappe.get_roles(user), approval.browser_request(), unchanged
@@ -143,7 +154,9 @@ class CampaignNewsletter:
 				"custom_campaign_status": rules.APPROVED,
 				"custom_approved_by": user,
 				"custom_approved_on": frappe.utils.now(),
-				"custom_approval_hash": rules.approval_hash(audiences.reviewed(doc)),
+				# What was checked against the form's copy, not a second read: an audience saved in
+				# between then makes the campaign stale rather than approved.
+				"custom_approval_hash": current,
 			}
 		)
 		doc.add_comment("Info", frappe.utils.escape_html(f"Approved for sending by {user}."))
@@ -171,11 +184,15 @@ def campaign_status(name):
 	doc = frappe.get_doc("Newsletter", name)
 	doc.check_permission("read")
 	counts = recipients.counts(doc.name)
+	reviewed = audiences.reviewed(doc)
 	return {
 		"status": rules.status_of(doc.as_dict()),
 		"approved_by": doc.get("custom_approved_by"),
 		"approved_on": doc.get("custom_approved_on"),
-		"stale": rules.approval_stale(audiences.reviewed(doc)),
+		"stale": rules.approval_stale(reviewed),
+		# What an approval made from this view covers; the form sends it back with Approve.
+		"fingerprint": rules.approval_hash(reviewed),
+		"audiences": sorted(reviewed.get(rules.AUDIENCE_RECIPES) or {}),
 		"stopped_reason": doc.get("custom_stopped_reason"),
 		"recipients": doc.get("total_recipients") or 0,
 		"queued": counts["queued"],
