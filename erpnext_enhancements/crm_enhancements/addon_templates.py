@@ -192,7 +192,8 @@ def render_template(user, choice=None, template=None, doctype=None, name=None):
 
 	Every check runs before the record is loaded: the template must exist, be readable and be offered
 	in Gmail; a record must be of the template's DocType (or a Contact or Account for one with none)
-	and readable by the person. Nothing is stored."""
+	and readable by the person. The record's fields reach the template only after frappe's field-level
+	read permissions have removed the ones the person cannot read. Nothing is stored."""
 	if isinstance(choice, str) and choice:
 		parts = choice.split(SEP, 2)
 		if len(parts) != 3:
@@ -213,7 +214,7 @@ def render_template(user, choice=None, template=None, doctype=None, name=None):
 			raise capture.CaptureRefused("bad_request", _("That record does not fit this template."))
 		if not capture.can_read(doctype, name, user):
 			raise capture.CaptureRefused("permission", _("You cannot open that record."))
-		context = frappe.get_doc(doctype, name).as_dict()
+		context = merge_fields(frappe.get_doc(doctype, name))
 	elif reference and reference not in OPEN_DOCTYPES:
 		raise capture.CaptureRefused(
 			"bad_request", _("This template needs a {0} to draw on.").format(_(reference))
@@ -222,6 +223,32 @@ def render_template(user, choice=None, template=None, doctype=None, name=None):
 	formatted = doc.get_formatted_email(context)
 	html = formatted.get("message") or ""
 	return {"ok": True, "subject": formatted.get("subject") or "", "html": html, "text": plain_text(html)}
+
+
+def merge_fields(record):
+	"""``record`` as a template's context, holding only what the person may read.
+
+	frappe's ``apply_fieldlevel_read_permissions`` deletes every field of the record and of its child
+	rows above the session's permlevel access, as the Desk form hides them: a Project's money totals sit
+	at permlevel 3 on purpose, and must not reach a draft through a template that names one. The add-on
+	endpoint has already switched the session to the person. ``as_dict`` then reads a deleted number back
+	as 0.0 (``get_valid_dict`` casts every float-like field), which a template would print as if it were
+	the figure, so each deleted field is blanked instead. Not removed: frappe renders with
+	``DebugUndefined``, which prints a missing name back as its own placeholder."""
+	tables = [t.fieldname for t in record.meta.get_table_fields(include_computed=True)]
+	children = {f: list(record.get(f) or []) for f in tables}
+	had = {id(d): set(vars(d)) for d in [record, *(c for rows in children.values() for c in rows)]}
+	record.apply_fieldlevel_read_permissions()
+	context = record.as_dict()
+	pairs = [(record, context)]
+	# Not strict: a table the person cannot read at all comes back empty while its rows were loaded.
+	for f in tables:
+		pairs += zip(children[f], context.get(f) or [], strict=False)
+	for doc, values in pairs:
+		for fieldname in had[id(doc)] - set(vars(doc)):
+			if fieldname in values:
+				values[fieldname] = ""
+	return context
 
 
 _BLOCK_END = re.compile(r"</(p|div|ul|ol|h[1-6])\s*>", re.IGNORECASE)

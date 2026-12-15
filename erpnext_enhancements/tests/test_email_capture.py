@@ -1697,6 +1697,52 @@ class _Template:
 		}
 
 
+class _Row:
+	"""A child row: its fields are attributes, as on a Document."""
+
+	def __init__(self, **values):
+		self.__dict__.update(values)
+
+
+class _Record:
+	"""Enough of a Document for a merge, with its fields as attributes as on a Document.
+	``apply_fieldlevel_read_permissions`` deletes the hidden ones from the record and its child rows, as
+	frappe's does for the session's roles, and ``as_dict`` reads a deleted money field back as 0.0, as
+	frappe's ``get_valid_dict`` does for every float-like field."""
+
+	MONEY = ("grand_total", "rate")
+
+	def __init__(self, doctype, name, hidden, calls):
+		self.doctype, self.name = doctype, name
+		self.customer_name, self.grand_total = "Acme Water", "permlevel-total"
+		self.items = [_Row(item_name="Pump", rate="permlevel-rate")]
+		self._hidden, self._calls = hidden, calls
+		self.meta = types.SimpleNamespace(
+			get_table_fields=lambda include_computed=False: [types.SimpleNamespace(fieldname="items")]
+		)
+
+	def get(self, fieldname, default=None):
+		return self.__dict__.get(fieldname, default)
+
+	def apply_fieldlevel_read_permissions(self):
+		self._calls.append("filter")
+		for doc in [self, *self.items]:
+			for fieldname in self._hidden:
+				doc.__dict__.pop(fieldname, None)
+
+	def as_dict(self):
+		self._calls.append("as_dict")
+
+		def valid(doc, fields):
+			return _Dict({f: doc.__dict__.get(f, 0.0 if f in self.MONEY else None) for f in fields})
+
+		out = valid(self, ("name", "customer_name", "grand_total"))
+		out.update(
+			doctype=self.doctype, items=[valid(r, ("item_name", "rate")) for r in self.get("items") or []]
+		)
+		return out
+
+
 @pytest.fixture()
 def templates_world(env, world, monkeypatch):
 	"""``world`` (BUYER is CONT-1 at ACME) plus the template library and ACME's records."""
@@ -1713,6 +1759,8 @@ def templates_world(env, world, monkeypatch):
 	world.loaded = []
 	world.template_calls = []
 	world.unreadable_templates = set()
+	world.hidden = set()
+	world.record_calls = []
 
 	def get_list(doctype, filters=None, fields=None, order_by=None, limit_page_length=None):
 		world.list_calls.append((doctype, filters, tuple(fields or ())))
@@ -1734,8 +1782,7 @@ def templates_world(env, world, monkeypatch):
 				calls=world.template_calls,
 			)
 		world.loaded.append((doctype, name))
-		record = _Dict(doctype=doctype, name=name, customer_name="Acme Water")
-		return types.SimpleNamespace(as_dict=lambda: record)
+		return _Record(doctype, name, world.hidden, world.record_calls)
 
 	env.frappe.get_list = get_list
 	env.frappe.get_doc = get_doc
@@ -1879,6 +1926,30 @@ def test_render_template_renders_as_frappe_does_and_adds_plain_text(env, templat
 	assert templates_world.loaded == [("Quotation", "SAL-QTN-0001")]
 	# Nothing is written.
 	assert not [e for e in templates_world.log if e[0] in ("insert", "save", "db_set")]
+
+
+def test_render_template_drops_fields_the_person_cannot_read(env, templates_world):
+	# Field-level permissions apply to a merge as they do on the form: a Project's money totals sit at
+	# permlevel 3 on purpose, and a template that names one must not carry it into a draft.
+	choice = "Sales - Your quote::Quotation::SAL-QTN-0001"
+	templates_world.hidden = {"grand_total", "rate"}
+	templates_world.t.render_template(STAFF, choice=choice)
+	context = next(c for c in templates_world.template_calls if c[0] == "render")[2]
+	assert "permlevel-" not in repr(context)
+	# Blank, not frappe's 0.0 (which a template would print as the figure) and not missing (which
+	# frappe's DebugUndefined would print back as the placeholder).
+	assert context["grand_total"] == "" and context["items"][0]["rate"] == ""
+	assert context["customer_name"] == "Acme Water" and context["items"][0]["item_name"] == "Pump"
+	# The filter runs on the record before it becomes the context, never after.
+	assert templates_world.record_calls == ["filter", "as_dict"]
+
+	# Nothing hidden: the same values do reach the template, so the check above is not passing by the
+	# accident of a fixture that never had them.
+	templates_world.hidden.clear()
+	templates_world.template_calls.clear()
+	templates_world.t.render_template(STAFF, choice=choice)
+	context = next(c for c in templates_world.template_calls if c[0] == "render")[2]
+	assert context["grand_total"] == "permlevel-total" and context["items"][0]["rate"] == "permlevel-rate"
 
 
 def test_plain_text_of_a_template_keeps_its_paragraphs_and_list(env):

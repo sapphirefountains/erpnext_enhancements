@@ -52,6 +52,12 @@ template in the Desk under the same naming without a release.
   with none), and the person can read the record (DocType, then existence, then the record, through
   `email_capture.can_read`, which never turns a refusal into an existence test). Records are listed
   through `frappe.get_list`, so the person's own permissions decide what is offered.
+- **Field-level permissions apply to the merge.** The record's fields reach the template only after
+  frappe's `apply_fieldlevel_read_permissions` has removed the ones the person cannot read, on the
+  record and on its child rows, as the Desk form does. A Project's money totals sit at permlevel 3
+  on purpose; a template naming one renders it blank for someone without that level. Blank rather
+  than removed: `as_dict` would read a removed number back as 0.0, which a draft would print as if it
+  were the figure, and a missing name prints back as its own placeholder (`DebugUndefined`).
 - **Nothing is stored and nothing is sent.** The add-on writes into a draft only when the person
   presses a button, and `tests/test_email_capture.py` fails the build if `Code.gs` ever calls a send,
   or if the manifest gains a scope that can send or reach the mailbox.

@@ -239,8 +239,9 @@ An OAuth client ID is not a secret: Google prints it in every token it issues fo
 - **Templates (v1.922.0) store nothing and send nothing.** **Reply with a template** sends the open
   thread's headers, as opening it already does; **Insert a template** sends the draft's To and Cc
   addresses, which is all the compose window shares (`draftAccess: METADATA`: never the draft's text).
-  ERPNext renders the template as the person, against a record they can read, and the add-on writes
-  the result into the draft. The person edits it and sends it from Gmail. Templates log nothing, so
+  ERPNext renders the template as the person, against a record they can read, with the fields they
+  cannot read removed first (field-level permissions: a Project's money totals sit at permlevel 3),
+  and the add-on writes the result into the draft. The person edits it and sends it from Gmail. Templates log nothing, so
   they need no opt-in, and they are offered to a person a System Manager turned capture off for; the
   **Turn On Email Capture** switch stops them along with everything else.
 - **No mailbox access on the server.** The add-on's Gmail scope (`gmail.addons.current.message.readonly`)
