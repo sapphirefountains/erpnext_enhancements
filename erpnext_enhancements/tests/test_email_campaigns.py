@@ -94,6 +94,56 @@ def test_consent_of_and_the_advertisement_line(rules):
 	assert rules.ad_notice("An advert.", "Subscribed") == ""
 
 
+def test_only_the_person_can_take_back_their_own_unsubscribe(rules):
+	for source in ("Unsubscribe page", "One-click unsubscribe"):
+		mine = {"value": "Unsubscribed", "box": 1, "source": source}
+		for value, box, importing in (
+			("Unsubscribed", 0, False),  # the box unticked
+			("Not asked", 1, False),  # the field moved
+			("Not asked", 0, True),  # an import with an old column
+			("Subscribed", 0, False),
+		):
+			problem = rules.consent_edit(mine, value, box, importing=importing)[3]
+			assert problem and "only they can take that back" in problem, (source, value, box)
+		# Saving the record with the refusal as it stands is not a change.
+		assert rules.consent_edit(mine, "Unsubscribed", 1) == ("Unsubscribed", 1, None, None)
+	# Staff can undo a refusal staff made: it records nobody's request but their own.
+	staff = {"value": "Unsubscribed", "box": 1, "source": "Staff edit"}
+	assert rules.consent_edit(staff, "Unsubscribed", 0) == ("Not asked", 0, "Unsubscribed box", None)
+	assert rules.consent_edit(staff, "Not asked", 0, importing=True) == ("Not asked", 0, "Data Import", None)
+
+
+def test_nobody_but_the_person_can_subscribe_them(rules):
+	for before in (None, {"value": "Not asked", "box": 0, "source": ""}):
+		for importing in (False, True):
+			problem = rules.consent_edit(before, "Subscribed", 0, importing=importing)[3]
+			assert problem and "Only the person can subscribe" in problem
+	# A Subscribed already on record (from before this rule) stays, and can be taken away.
+	legacy = {"value": "Subscribed", "box": 0, "source": "Staff edit"}
+	assert rules.consent_edit(legacy, "Subscribed", 0) == ("Subscribed", 0, None, None)
+	assert rules.consent_edit(legacy, "Unsubscribed", 0)[3] is None
+	assert rules.consent_edit(None, None, 1) == ("Unsubscribed", 1, "Unsubscribed box", None)
+	assert rules.consent_edit(None, "Unsubscribed", 0, importing=True)[2] == "Data Import"
+
+
+def test_the_creator_of_a_campaign_cannot_change(rules):
+	assert rules.owner_change_problem("author@example.com", "author@example.com") is None
+	assert rules.owner_change_problem("author@example.com", " Author@Example.com ") is None
+	problem = rules.owner_change_problem("author@example.com", "someone-else@example.com")
+	assert problem and "cannot be changed" in problem
+	assert rules.owner_change_problem("author@example.com", None)
+	assert rules.owner_change_problem("author@example.com", "")
+
+
+def test_a_campaign_whose_content_moved_is_unapproved(rules):
+	doc = _campaign(custom_campaign_status="Sending")
+	assert rules.content_unapproved(doc), "no fingerprint at all"
+	doc["custom_approval_hash"] = rules.approval_hash(doc)
+	assert not rules.content_unapproved(doc)
+	assert rules.content_unapproved(dict(doc, message="<p>Edited</p>"))
+	assert rules.content_unapproved(dict(doc, email_group=[{"email_group": "Everyone"}]))
+
+
 @pytest.mark.parametrize(
 	"value,expected",
 	[
@@ -322,8 +372,16 @@ class PermissionError_(Exception):
 
 
 def _ci(value):
-	"""MariaDB's default collation: case ignored, trailing spaces ignored."""
+	"""MariaDB's default collation: case ignored, trailing spaces ignored. Leading spaces count."""
 	return str(value or "").lower().rstrip()
+
+
+def _matches(where, column, row_value, wanted):
+	"""One address column against ``wanted`` (already normalised), as MariaDB compares it: through
+	``lower(trim(column))`` when the query asks for that, the raw column otherwise."""
+	if f"lower(trim(`{column}`))" in where:
+		return str(row_value or "").strip().lower() in wanted
+	return _ci(row_value) in wanted
 
 
 class FakeDB:
@@ -355,6 +413,7 @@ class FakeDB:
 				"last_name",
 				"full_name",
 				"custom_marketing_email",
+				"custom_marketing_email_source",
 			},
 			"Lead": {
 				"name",
@@ -367,6 +426,15 @@ class FakeDB:
 				"lead_name",
 				"company_name",
 				"custom_marketing_email",
+				"custom_marketing_email_source",
+			},
+			"Email Group Member": {"name", "email_group", "email", "unsubscribed"},
+			"Email Unsubscribe": {
+				"name",
+				"email",
+				"reference_doctype",
+				"reference_name",
+				"global_unsubscribe",
 			},
 			"Newsletter": {"name", "custom_campaign_status"},
 			"Campaign Recipient": {
@@ -494,7 +562,31 @@ class FakeDB:
 			return [
 				_Dict(parent=r["parent"], email_id=r["email_id"])
 				for r in self.tables["Contact Email"]
-				if _ci(r["email_id"]) in wanted
+				if _matches(q, "email_id", r["email_id"], wanted)
+			]
+		if q.startswith("select distinct email from `tabCampaign Recipient` where status = %(failed)s and"):
+			wanted = set(values["emails"])
+			return [
+				r["email"]
+				for r in self.tables["Campaign Recipient"]
+				if r.get("status") == values["failed"] and _matches(q, "email", r["email"], wanted)
+			]
+		if q.startswith("select email from `tabEmail Group Member` where unsubscribed = 1 and"):
+			wanted = {_ci(e) for e in values["emails"]}
+			return [
+				r["email"]
+				for r in self.tables["Email Group Member"]
+				if r["unsubscribed"] == 1 and _matches(q, "email", r["email"], wanted)
+			]
+		if q.startswith(
+			"select email from `tabEmail Unsubscribe` where (global_unsubscribe = 1 or reference_doctype in"
+		):
+			wanted = {_ci(e) for e in values["emails"]}
+			return [
+				r["email"]
+				for r in self.tables["Email Unsubscribe"]
+				if (r.get("global_unsubscribe") or r.get("reference_doctype") in values["references"])
+				and _matches(q, "email", r["email"], wanted)
 			]
 		if "from `tabDynamic Link` dl" in q:
 			names = set(values["names"])
@@ -517,9 +609,10 @@ class FakeDB:
 			elif where.startswith("name = %s"):
 				keep = lambda row: row["name"] == values[0]  # noqa: E731
 			else:
-				fields = re.findall(r"`(\w+)` in %\(emails\)s", where)
+				fields = re.findall(r"`(\w+)`\)*\s*in %\(emails\)s", where)
+				assert fields, where
 				wanted = {_ci(e) for e in values["emails"]}
-				keep = lambda row: any(_ci(row.get(f)) in wanted for f in fields)  # noqa: E731
+				keep = lambda row: any(_matches(where, f, row.get(f), wanted) for f in fields)  # noqa: E731
 			return [_Dict({c: row.get(c) for c in columns}) for row in self.tables[doctype] if keep(row)]
 		raise AssertionError(f"unexpected query: {q}")
 
@@ -530,10 +623,19 @@ class FakeDB:
 			if row["name"] == name:
 				row.update(values)
 
-	def get_value(self, doctype, name, field, *a, **k):
+	def get_value(self, doctype, name, field, *a, as_dict=False, **k):
 		if doctype == "User":
 			return name if "@" in str(name) else None
-		return None
+		if doctype == "Newsletter":
+			row = self.docs[name].as_dict() if name in self.docs else None
+		else:
+			row = next((r for r in self.tables.get(doctype, []) if r.get("name") == name), None)
+		if row is None:
+			return None
+		if isinstance(field, (list, tuple)):
+			found = {f: row.get(f) for f in field}
+			return _Dict(found) if as_dict else tuple(found.values())
+		return row.get(field)
 
 	def delete(self, doctype, filters):
 		self.deleted.append((doctype, filters))
@@ -983,6 +1085,146 @@ def _validated(env, before, **after):
 	return doc
 
 
+SELF_UNSUBSCRIBED = {
+	"custom_marketing_email": "Unsubscribed",
+	"unsubscribed": 1,
+	"custom_marketing_email_on": datetime.datetime(2026, 12, 1, 8, 0),
+	"custom_marketing_email_source": "One-click unsubscribe",
+	"custom_marketing_email_ip": "198.51.100.7",
+}
+
+
+def test_a_persons_own_unsubscribe_survives_staff_and_imports(env):
+	for after in (
+		{"custom_marketing_email": "Unsubscribed", "unsubscribed": 0},
+		{"custom_marketing_email": "Not asked", "unsubscribed": 0},
+		{"custom_marketing_email": "Subscribed", "unsubscribed": 0},
+	):
+		with pytest.raises(ValidationError, match="only they can take that back"):
+			_validated(env, SELF_UNSUBSCRIBED, **after)
+	env.frappe.flags.in_import = True
+	with pytest.raises(ValidationError, match="only they can take that back"):
+		_validated(env, SELF_UNSUBSCRIBED, custom_marketing_email="Not asked", unsubscribed=0)
+
+
+def test_staff_and_imports_cannot_subscribe_anyone(env):
+	with pytest.raises(ValidationError, match="Only the person can subscribe"):
+		_validated(
+			env,
+			{"custom_marketing_email": "Not asked", "unsubscribed": 0},
+			custom_marketing_email="Subscribed",
+		)
+	env.frappe.flags.in_import = True
+	with pytest.raises(ValidationError, match="Only the person can subscribe"):
+		_validated(env, None, custom_marketing_email="Subscribed", unsubscribed=0)
+
+
+def test_the_consent_stamp_is_written_by_a_change_and_never_by_the_request(env):
+	# Nothing changed: the date, source and IP stay as stored, whatever the form posted. Without this,
+	# one save could relabel a person's own unsubscribe "Staff edit" and the next could clear it.
+	doc = _validated(
+		env,
+		SELF_UNSUBSCRIBED,
+		custom_marketing_email="Unsubscribed",
+		unsubscribed=1,
+		custom_marketing_email_on="2020-01-01 00:00:00",
+		custom_marketing_email_source="Staff edit",
+		custom_marketing_email_ip="",
+	)
+	assert doc.custom_marketing_email_source == "One-click unsubscribe"
+	assert doc.custom_marketing_email_ip == "198.51.100.7"
+	assert doc.custom_marketing_email_on == SELF_UNSUBSCRIBED["custom_marketing_email_on"]
+	# A new record cannot arrive already wearing a person's own unsubscribe.
+	doc = _validated(
+		env,
+		None,
+		custom_marketing_email="Not asked",
+		unsubscribed=0,
+		custom_marketing_email_source="One-click unsubscribe",
+		custom_marketing_email_ip="203.0.113.1",
+	)
+	assert doc.get("custom_marketing_email_source") is None and doc.get("custom_marketing_email_ip") is None
+	doc = _validated(
+		env,
+		None,
+		custom_marketing_email="Unsubscribed",
+		custom_marketing_email_source="One-click unsubscribe",
+	)
+	assert doc.custom_marketing_email_source == "Staff edit"
+	# An import is stamped as one.
+	env.frappe.flags.in_import = True
+	doc = _validated(
+		env, {"custom_marketing_email": "Not asked", "unsubscribed": 0}, custom_marketing_email="Unsubscribed"
+	)
+	assert (doc.unsubscribed, doc.custom_marketing_email_source) == (1, "Data Import")
+
+
+def test_without_a_before_copy_the_stored_row_decides(env):
+	env.db.tables["Contact"].append(dict(SELF_UNSUBSCRIBED, name="C-9"))
+	doc = FakeDoc(doctype="Contact", name="C-9", custom_marketing_email="Not asked", unsubscribed=0)
+	doc.meta = types.SimpleNamespace(has_field=lambda f: True)
+	doc.get_doc_before_save = lambda: None
+	with pytest.raises(ValidationError, match="only they can take that back"):
+		env.consent.on_validate(doc)
+
+
+def test_a_persons_own_unsubscribe_replaces_a_staff_one(env):
+	_people(env.db)
+	for row in env.db.tables["Contact"]:
+		row.update(
+			custom_marketing_email="Unsubscribed", unsubscribed=1, custom_marketing_email_source="Staff edit"
+		)
+	changed = env.consent.unsubscribe("pat@example.com", "Unsubscribe page", ip="198.51.100.7")
+	assert changed["records"] == 4, "three Contacts relabelled as the person's own, and the Lead"
+	assert {r["custom_marketing_email_source"] for r in env.db.tables["Contact"] if r["name"] != "C-3"} == {
+		"Unsubscribe page"
+	}
+	assert env.consent.unsubscribe("pat@example.com", "One-click unsubscribe")["records"] == 0
+
+
+def test_an_address_with_no_contact_keeps_its_refusal_in_every_other_list(env):
+	_people(env.db)
+	env.db.tables["Email Group Member"] += [
+		{"name": "EGM-9", "email_group": "Old list", "email": " Ann@Example.com", "unsubscribed": 1},
+	]
+	env.db.tables["Email Unsubscribe"] += [
+		{"name": "EU-1", "email": "bo@example.com", "global_unsubscribe": 1},
+		{
+			"name": "EU-2",
+			"email": "cy@example.com",
+			"reference_doctype": "Newsletter",
+			"reference_name": "N-0",
+		},
+		{
+			"name": "EU-3",
+			"email": "di@example.com",
+			"reference_doctype": "Sales Invoice",
+			"reference_name": "S",
+		},
+	]
+	asked = ["ann@example.com", "bo@example.com", "cy@example.com", "di@example.com", "lee@example.com"]
+	assert env.consent.refusals_elsewhere(asked) == {
+		"ann@example.com": "Email Group Member",
+		"bo@example.com": "Email Unsubscribe",
+		"cy@example.com": "Email Unsubscribe",
+	}
+	assert env.consent.refused(asked) == {"ann@example.com", "bo@example.com", "cy@example.com"}
+	# Tables a site does not have yet are skipped, never assumed.
+	del env.db.columns["Email Unsubscribe"]
+	assert set(env.consent.refusals_elsewhere(asked)) == {"ann@example.com"}
+
+
+def test_an_address_stored_with_a_leading_space_is_still_found(env):
+	# MariaDB ignores case and trailing spaces in a comparison, never leading ones.
+	_people(env.db)
+	env.db.tables["Contact"][0]["custom_email"] = "  Pat@Example.com"
+	env.db.tables["Contact Email"][0]["email_id"] = " PAT@example.com"
+	env.db.tables["Lead"][0]["email_id"] = " lee@example.com"
+	found = env.consent.records_for(["pat@example.com", "lee@example.com"])
+	assert {r["name"] for r in found["pat@example.com"]} == {"C-1", "C-2", "C-3", "L-2"}
+	assert {r["name"] for r in found["lee@example.com"]} == {"L-1"}
+
+
 def test_a_staff_edit_is_stamped_and_kept_in_step_with_the_box(env):
 	doc = _validated(
 		env,
@@ -1217,8 +1459,10 @@ def test_no_email_goes_without_its_unsubscribe_link(env):
 def test_start_needs_an_approval_and_someone_to_send_to(env):
 	_people(env.db)
 	_settings(env)
+	draft = FakeDoc(**_campaign(recipients=["pat@example.com"]))
+	env.frappe.docs["NEWS-1"] = draft
 	with pytest.raises(ValidationError):
-		env.sending.start(FakeDoc(**_campaign(recipients=["pat@example.com"])))
+		env.sending.start(draft)
 	doc = _approved(env)
 	doc.subject = "Changed after approval"
 	with pytest.raises(ValidationError):
@@ -1235,6 +1479,52 @@ def test_start_needs_an_approval_and_someone_to_send_to(env):
 	assert doc.custom_campaign_status == "Sending"
 	assert (doc.email_sent, doc.total_recipients, doc.schedule_sending) == (1, 3, 0)
 	assert env.frappe.sent == [], "starting queues nothing; the job does"
+
+
+def test_start_checks_the_campaign_as_stored_under_its_lock_not_the_callers_copy(env):
+	_people(env.db)
+	_settings(env)
+	callers_copy = _approved(env)
+	# A save lands after the caller read it: the content is edited, which takes the approval back.
+	edited = dict(callers_copy.as_dict(), message="<p>Not what was approved</p>")
+	edited.update(custom_campaign_status="Draft", custom_approval_hash=None, custom_approved_by=None)
+	env.frappe.docs["NEWS-1"] = FakeDoc(**edited)
+	reads = []
+	get_doc = env.frappe.get_doc
+	env.frappe.get_doc = lambda *a, **k: reads.append(len(env.db.locks)) or get_doc(*a, **k)
+	commits = env.db.commits
+	with pytest.raises(ValidationError, match="approval"):
+		env.sending.start(callers_copy)
+	assert env.db.locks == [("NEWS-1", commits + 1)], "committed, then locked"
+	assert reads == [1], "read only once the lock is held"
+	assert env.frappe.docs["NEWS-1"].custom_campaign_status == "Draft", "nothing written over the edit"
+	assert callers_copy.db_sets == [] and env.frappe.docs["NEWS-1"].db_sets == []
+	# Unchanged, it starts, and the copy it wrote to is the one it read under the lock.
+	stored = _approved(env)
+	assert env.sending.start(FakeDoc(**stored.as_dict())) is stored
+	assert stored.custom_campaign_status == "Sending"
+
+
+def test_a_sending_campaign_whose_content_moved_is_stopped_before_anything_goes(env):
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env, custom_campaign_status="Sending")
+	doc.message = "<p>Changed by a path that skipped validate</p>"
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
+	assert env.frappe.sent == [] and env.db.tables["Campaign Recipient"] == []
+	assert doc.custom_campaign_status == "Stopped"
+	assert "no longer matches what was approved" in doc.custom_stopped_reason
+
+
+def test_a_run_skips_an_address_refused_in_another_list(env):
+	_people(env.db)
+	_settings(env)
+	_approved(env, custom_campaign_status="Sending", recipients=["pat@example.com", "lee@example.com"])
+	env.db.tables["Email Group Member"].append(
+		{"name": "EGM-8", "email_group": "Another list", "email": "lee@example.com", "unsubscribed": 1}
+	)
+	todo, _consents = env.sending.outstanding(env.frappe.docs["NEWS-1"])
+	assert todo == ["pat@example.com"]
 
 
 def _queue(env, name, recipient, status):
@@ -1446,6 +1736,7 @@ def test_the_form_replaces_the_newsletter_apps_endless_poller():
 		encoding="utf-8"
 	)
 	assert "update_sending_status(frm)" in script and "update_sending_progress(" in script
+	assert 'frm.remove_custom_button(__("Schedule sending"), __("Send"));' in script
 	assert "frm.sending_status = setInterval" in script, "the app's on_hide clears it by that name"
 	assert 'status !== "Sending"' in script
 
@@ -1546,56 +1837,53 @@ def test_send_now_and_the_test_read_the_saved_campaign(env, monkeypatch):
 		_newsletter(env, **{"name": "new", "__islocal": 1}).send_emails()
 
 
-def test_the_scheduled_send_waits_quietly_until_approved(env, monkeypatch):
-	_settings(env)
-	started = []
-	monkeypatch.setattr(env.sending, "start", lambda doc, **k: started.append(doc))
-	env.frappe.flags.is_scheduler_running = True
-	_newsletter(env, **_campaign()).queue_all()
-	assert started == []
-	_people(env.db)
-	approved = _campaign(custom_campaign_status="Approved", recipients=["pat@example.com"])
-	approved["custom_approval_hash"] = env.rules.approval_hash(approved)
-	_newsletter(env, **approved).queue_all()
-	assert len(started) == 1
-
-
-def test_a_scheduled_send_nobody_can_receive_clears_its_schedule_instead_of_raising(env, monkeypatch):
-	# The newsletter app answers a raise by resetting email_sent and logging an error, every hour.
-	_settings(env)
-	monkeypatch.setattr(env.sending, "start", lambda doc: pytest.fail("nothing to start"))
-	env.frappe.flags.is_scheduler_running = True
-	approved = _campaign(custom_campaign_status="Approved", recipients=[], schedule_sending=1)
-	approved["custom_approval_hash"] = env.rules.approval_hash(approved)
-	doc = _newsletter(env, **approved)
-	doc.queue_all()
-	assert doc.schedule_sending == 0
-	assert "nobody on its Email Groups can receive it" in doc.comments[-1]
-
-
-def test_a_scheduled_send_goes_ahead_when_its_audiences_cannot_be_refilled(env, monkeypatch):
-	# A lock wait or a Redis outage in the refill must not raise into the newsletter app's hourly loop.
+def test_the_hourly_run_never_starts_a_campaign_and_clears_its_schedule(env, monkeypatch):
+	# An approved, scheduled campaign would otherwise start itself with nobody there to press Send.
+	# Nor may it raise: the newsletter app answers that by resetting email_sent and logging an error,
+	# every hour.
 	_people(env.db)
 	_settings(env)
-	started = []
-	monkeypatch.setattr(env.sending, "start", lambda doc, **k: started.append(k))
-
-	def broken(doc):
-		raise RuntimeError("lock wait timeout")
-
-	monkeypatch.setattr(env.audiences, "refill_for", broken)
+	monkeypatch.setattr(env.sending, "start", lambda doc: pytest.fail("the scheduler never starts one"))
 	env.frappe.flags.is_scheduler_running = True
-	approved = _campaign(
-		custom_campaign_status="Approved", recipients=["pat@example.com"], schedule_sending=1
-	)
-	approved["custom_approval_hash"] = env.rules.approval_hash(approved)
-	doc = _newsletter(env, **approved)
-	rollbacks = env.db.rollbacks
-	doc.queue_all()
-	assert started == [{"refill": False}]
-	assert env.db.rollbacks == rollbacks + 1
-	assert "Campaign audiences not refilled" in env.frappe.errors
-	assert "as they were last filled" in doc.comments[-1]
+	for status in ("Draft", "Approved"):
+		values = _campaign(
+			custom_campaign_status=status,
+			recipients=["pat@example.com"],
+			schedule_sending=1,
+			schedule_send="2026-12-15 10:00:00",
+		)
+		values["custom_approval_hash"] = env.rules.approval_hash(values)
+		doc = _newsletter(env, **values)
+		doc.queue_all()
+		assert (doc.schedule_sending, doc.schedule_send) == (0, None), status
+		assert "campaigns are not scheduled" in doc.comments[-1]
+
+
+def test_a_save_cannot_schedule_a_campaign(env):
+	doc = _newsletter(env, **_campaign(schedule_sending=1, schedule_send="2026-12-16 09:00:00"))
+	doc.get_doc_before_save = lambda: FakeDoc(**_campaign())
+	with pytest.raises(ValidationError, match="Campaigns are not scheduled"):
+		doc.validate()
+
+
+def test_a_save_cannot_change_who_created_the_campaign(env):
+	# frappe sets owner on insert only; an API save writes whatever the request carried.
+	doc = _newsletter(env, **_campaign(owner="approver@example.com"))
+	doc.get_doc_before_save = lambda: FakeDoc(**_campaign())
+	with pytest.raises(ValidationError, match="cannot be changed"):
+		doc.validate()
+	# With no before-copy, the stored row decides, never the request.
+	env.frappe.docs["NEWS-1"] = FakeDoc(**_campaign())
+	doc = _newsletter(env, **_campaign(owner="approver@example.com"))
+	doc.get_doc_before_save = lambda: None
+	with pytest.raises(ValidationError, match="cannot be changed"):
+		doc.validate()
+	doc = _newsletter(env, **_campaign(owner=" Author@Example.com"))
+	doc.get_doc_before_save = lambda: FakeDoc(**_campaign())
+	doc.validate()
+	new = _newsletter(env, **{**_campaign(owner="anyone@example.com"), "__islocal": 1})
+	new.get_doc_before_save = lambda: None
+	new.validate()
 
 
 def test_an_ordinary_save_cannot_set_the_status_and_an_edit_voids_the_approval(env):
@@ -1770,14 +2058,23 @@ def test_the_settings_doctype_matches_the_rules(rules):
 
 
 def test_nothing_writes_a_global_unsubscribe_or_a_single_value():
+	# Email Unsubscribe is read (one constant in consent.py, one select in audiences.py) and written
+	# nowhere: a row there stops every email frappe sends to the address, contracts and payment links
+	# included.
 	for path in (APP / "marketing" / "email_campaigns").glob("*.py"):
 		source = path.read_text(encoding="utf-8")
 		code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#"))
 		code = re.sub(r'"""[\s\S]*?"""', "", code)
 		# Reading it is allowed: an audience leaves those addresses out (audiences.py, v1.924.0).
 		code = re.sub(r'"select [^"]*from `tabEmail Unsubscribe` [^"]*"', "", code)
-		assert "Email Unsubscribe" not in code, path.name
 		assert "set_single_value" not in code, path.name
+		if path.name != "consent.py":
+			assert "Email Unsubscribe" not in code, path.name
+			continue
+		assert code.count('"Email Unsubscribe"') == 1 and 'LIST_REFUSAL = "Email Unsubscribe"' in code
+		writes = re.findall(r"(?:get_doc|new_doc|set_value|delete|insert)\([^)]*LIST_REFUSAL", code)
+		assert writes == []
+		assert code.count("LIST_REFUSAL") == 2, "the constant, and the select in refusals_elsewhere"
 
 
 def test_the_preferences_page_escapes_and_hides_itself():
@@ -1866,6 +2163,24 @@ def test_lead_conditions(ar):
 	assert ar.recipe_problems({"commercial": 0, "residential": 0, "partnership": 0})
 
 
+def test_project_finished_within_has_a_limit_and_never_raises(ar):
+	today = datetime.date(2026, 12, 15)
+	for years in (0, None, "", 1, 100):
+		assert ar.recipe_problems({"finished_within_years": years}) == [], years
+	for years in (101, 2026, 5000, -1, "soon"):
+		(problem,) = ar.recipe_problems({"finished_within_years": years})
+		assert "from 0 (any time) to 100" in problem, years
+	# A value saved before the limit (or past it any other way) is read as the limit, not raised on:
+	# 2026 years back would be the year 0, which datetime.date refuses.
+	assert ar.finished_since(5000, today) == datetime.date(1926, 12, 15)
+	assert ar.finished_since(2, today) == datetime.date(2024, 12, 15)
+	assert ar.finished_since(-3, today) is None and ar.finished_since("soon", today) is None
+	_conditions, params = ar.account_conditions(
+		{"relationship": "Finished Project", "finished_within_years": 5000}, today
+	)
+	assert params["finished_since"] == datetime.date(1926, 12, 15)
+
+
 @pytest.mark.parametrize(
 	"address,ok",
 	[
@@ -1898,13 +2213,16 @@ def test_screening_leaves_each_address_out_for_its_first_reason(ar):
 			"x@dead.example",
 			"accounts@example.com",
 			"kim@unknown.example",
+			"bounced@example.com",
+			"both@example.com",
 		],
 		staff={"someone@gmail.com"},
 		internal_domains=["sapphire.test"],
 		blocked_domains=["example.net"],
 		supplier={"vendor@example.com"},
 		disabled={"gone@example.com", "ops@sapphire.test"},
-		refused={"no@example.com"},
+		refused={"no@example.com", "both@example.com"},
+		failed={"bounced@example.com", "both@example.com"},
 		mail={"example.com": True, "dead.example": False, "unknown.example": None},
 	)
 	assert keep == ["kim@unknown.example", "pat@example.com"], "an unchecked domain stays in"
@@ -1912,7 +2230,8 @@ def test_screening_leaves_each_address_out_for_its_first_reason(ar):
 	assert left["blocked domain"] == ["boss@payroll.example.net"]
 	assert left["supplier contact"] == ["vendor@example.com"]
 	assert left["disabled contact"] == ["gone@example.com"]
-	assert left["refused campaigns"] == ["no@example.com"]
+	assert left["refused campaigns"] == ["both@example.com", "no@example.com"], "a refusal is named first"
+	assert left["an earlier campaign email failed"] == ["bounced@example.com"]
 	assert left["broken address"] == ["broken@"]
 	assert left["no mail server"] == ["x@dead.example"]
 	assert left["role address"] == ["accounts@example.com"]
@@ -2162,6 +2481,16 @@ def test_the_campaigns_panel_refuses_other_doctypes_and_unreadable_records(env):
 		env.recipients.history("Contact", "C-1")
 
 
+def test_the_campaigns_panel_shows_nothing_to_someone_who_cannot_read_the_log(env):
+	# Reading a Customer is not reason enough to see every campaign's subject and recipients.
+	_people(env.db)
+	_logged(env, "pat@example.com", "Sent", "EQ-1").update(contact="C-1", customer="CUST-1")
+	assert env.recipients.history("Contact", "C-1")["rows"]
+	env.frappe.has_permission = lambda doctype, ptype="read", doc=None, **k: doctype != "Campaign Recipient"
+	for doctype, name in (("Contact", "C-1"), ("Customer", "CUST-1")):
+		assert env.recipients.history(doctype, name) == {"rows": []}, doctype
+
+
 def test_addresses_of_reads_every_field_and_the_contact_email_table(env):
 	_people(env.db)
 	assert env.consent.addresses_of("Contact", "C-2") == {"pat@example.com"}
@@ -2189,7 +2518,6 @@ def _recipe_finds(env, monkeypatch, found, mail=None, staff=frozenset()):
 	monkeypatch.setattr(env.audiences, "_staff", lambda: (set(staff), ["example.net"], ["spam.example"]))
 	monkeypatch.setattr(env.audiences, "_supplier_addresses", lambda: set())
 	monkeypatch.setattr(env.audiences, "_disabled_addresses", lambda: set())
-	monkeypatch.setattr(env.audiences, "_globally_unsubscribed", lambda: set())
 	monkeypatch.setattr(env.mx, "has_mail", lambda domains, **k: dict.fromkeys(domains, True) | (mail or {}))
 
 
@@ -2306,6 +2634,27 @@ def test_an_audience_never_fills_a_group_that_is_not_its_own(env, monkeypatch):
 	assert [r["email"] for r in env.db.tables["Email Group Member"]] == ["fan@example.com"]
 
 
+def test_an_address_a_campaign_email_failed_to_is_left_out(env, monkeypatch):
+	_recipe_finds(env, monkeypatch, ["pat@example.com", "gone@example.com", "sam@example.com"])
+	_logged(env, " Gone@Example.com", "Failed", campaign="NEWS-0")
+	_logged(env, "sam@example.com", "Sent", campaign="NEWS-0")
+	result = env.audiences.build({})
+	assert result["keep"] == ["pat@example.com", "sam@example.com"]
+	assert result["left_out"]["an earlier campaign email failed"] == ["gone@example.com"]
+	assert "1 left out: an earlier campaign email failed." in env.audience_rules.summary(
+		result["keep"], result["left_out"]
+	)
+
+
+def test_an_audience_saved_before_the_limit_is_refused_with_its_reason(env, monkeypatch):
+	_recipe_finds(env, monkeypatch, ["pat@example.com"])
+	doc = _audience(env, relationship="Finished Project", finished_within_years=5000)
+	for action in (env.audiences.check, env.audiences.fill):
+		with pytest.raises(ValidationError, match="from 0 \\(any time\\) to 100"):
+			action(doc.name)
+	assert not doc.get("last_checked_on")
+
+
 def test_check_changes_no_group(env, monkeypatch):
 	_recipe_finds(env, monkeypatch, ["pat@example.com"])
 	doc = _audience(env)
@@ -2394,3 +2743,4 @@ def test_the_panel_and_pixel_are_wired(env):
 	assert js.lstrip().startswith("//") and "(function () {" in js
 	assert "recipients.history" in js and 'type: "GET"' in js
 	assert "frappe.__ee_campaign_history_bound" in js, "registered once, whichever form loads it first"
+	assert '!frappe.model.can_read("Campaign Recipient")' in js, "no call for those who cannot read the log"

@@ -79,14 +79,28 @@ def chosen_types(recipe):
 	return tuple(t for t in ACCOUNT_TYPES if _ticked(recipe, t.lower()))
 
 
-def finished_since(years, today):
-	"""The first day a Project must have ended on to count, ``years`` back from ``today``; None for any time."""
+#: The most years "Project finished within" may ask for: past any Project on record, and far short of
+#: the year 1, below which ``datetime.date`` raises.
+MAX_FINISHED_YEARS = 100
+
+
+def _whole_years(value):
+	"""``value`` as a whole number of years, or None when it is not one."""
 	try:
-		years = int(years or 0)
+		return int(value or 0)
 	except (TypeError, ValueError):
-		years = 0
+		return None
+
+
+def finished_since(years, today):
+	"""The first day a Project must have ended on to count, ``years`` back from ``today``; None for any time.
+
+	Never raises: a value past ``MAX_FINISHED_YEARS`` (refused on save, by ``recipe_problems``) counts
+	as that many years, rather than reaching ``datetime.date`` as a year before 1."""
+	years = _whole_years(years) or 0
 	if years <= 0:
 		return None
+	years = min(years, MAX_FINISHED_YEARS)
 	return datetime.date(today.year - years, today.month, min(today.day, 28))
 
 
@@ -163,6 +177,11 @@ def recipe_problems(recipe):
 		problems.append("Pick a business size from the list.")
 	if (recipe.get("lead_scope") or OPEN_LEADS) not in LEAD_SCOPES:
 		problems.append("Pick which Leads from the list.")
+	years = _whole_years(recipe.get("finished_within_years"))
+	if years is None or not 0 <= years <= MAX_FINISHED_YEARS:
+		problems.append(
+			f"Project finished within must be a whole number of years from 0 (any time) to {MAX_FINISHED_YEARS}."
+		)
 	return problems
 
 
@@ -218,11 +237,12 @@ BLOCKED = "blocked domain"
 SUPPLIER = "supplier contact"
 DISABLED = "disabled contact"
 REFUSED = "refused campaigns"
+FAILED = "an earlier campaign email failed"
 INVALID = "broken address"
 NO_MAIL = "no mail server"
 ROLE = "role address"
 #: The order reasons are tried in; an address is counted under the first that applies.
-REASONS = (STAFF, BLOCKED, SUPPLIER, DISABLED, REFUSED, INVALID, NO_MAIL, ROLE)
+REASONS = (STAFF, BLOCKED, SUPPLIER, DISABLED, REFUSED, FAILED, INVALID, NO_MAIL, ROLE)
 
 
 def normalize(email):
@@ -268,18 +288,22 @@ def screen(
 	supplier=(),
 	disabled=(),
 	refused=(),
+	failed=(),
 	mail=None,
 	leave_out_roles=True,
 ):
 	"""``(keep, left_out)``: the addresses that stay, sorted, and ``{reason: [address]}`` for the rest.
 
 	``mail`` is ``{domain: True | False | None}`` from ``mx.has_mail``; ``None`` means not checked,
-	and an address whose domain was not checked stays in."""
+	and an address whose domain was not checked stays in. ``failed`` are addresses a campaign email
+	already failed to (``recipients.failed``): mail servers judge a sender by how often it writes to
+	addresses that do not take mail."""
 	mail = mail or {}
 	staff = {normalize(a) for a in staff}
 	supplier = {normalize(a) for a in supplier}
 	disabled = {normalize(a) for a in disabled}
 	refused = {normalize(a) for a in refused}
+	failed = {normalize(a) for a in failed}
 	keep = []
 	left_out = {reason: [] for reason in REASONS}
 	for address in sorted({normalize(a) for a in addresses} - {""}):
@@ -294,6 +318,8 @@ def screen(
 			reason = DISABLED
 		elif address in refused:
 			reason = REFUSED
+		elif address in failed:
+			reason = FAILED
 		elif not syntax_ok(address):
 			reason = INVALID
 		elif mail.get(domain) is False:

@@ -11,6 +11,7 @@
 //   and nobody else, so there is no address to type;
 // * "Approve" for a Marketing Manager (the server also refuses the author and the last editor);
 // * "Start sending" replaces "Send now" once approved, and "Stop sending" shows while it sends;
+// * "Schedule sending" is removed: a campaign starts only when someone presses Start sending;
 // * the indicator and progress bar follow the campaign's own status. The newsletter app's poller
 //   stopped only once sent + failed reached total_recipients, which a stopped campaign, or one that
 //   finished short because people unsubscribed mid-send, never does: it polled every 5 seconds for as
@@ -158,6 +159,8 @@
 			}
 			frm.remove_custom_button(__("Send a test email"), __("Preview"));
 			frm.remove_custom_button(__("Send now"), __("Send"));
+			// Campaigns are not scheduled: the server refuses the box (newsletter.py).
+			frm.remove_custom_button(__("Schedule sending"), __("Send"));
 
 			const status = frm.doc.custom_campaign_status || "Draft";
 			const can_write = frappe.model.can_write("Newsletter");

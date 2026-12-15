@@ -45,11 +45,14 @@ customer Contacts (they keep their address in `custom_email`).
    never the author, never the person who made the latest change, and only for the version they
    opened. The approval records who, when and a fingerprint of everything reviewed: subject,
    content, sender, Reply-To, pillar, Email Groups and attachments. **Any later change to those
-   takes the approval back** and the campaign returns to Draft.
+   takes the approval back** and the campaign returns to Draft. Who created a campaign cannot be
+   changed by a save, because it decides who may approve it.
 4. **Start sending** (*Send*). Allowed only for an approved, unchanged campaign while *Send
-   campaigns* is on. It counts who can receive it and marks the campaign *Sending*. It queues
-   nothing itself. *Schedule sending* works too: the campaign starts at the first hourly check after
-   that time, once approved.
+   campaigns* is on. It locks the campaign, reads it again and checks it as stored, so an edit saved
+   a moment earlier is what it judges. Then it counts who can receive it and marks the campaign
+   *Sending*. It queues nothing itself. **There is no scheduled send**: the newsletter app's
+   *Schedule sending* is removed from the form and refused on save, and its hourly run clears any
+   schedule it finds. A campaign starts only when someone presses *Start sending*.
 5. **The ten-minute job** (`sending.queue_due_batches`) queues a sixth of *Emails per hour* each run,
    inside the sending window, across every campaign that is sending, oldest approval first. Each run
    works out who is still to get it from the database: the Email Groups' members, less anyone the
@@ -107,8 +110,9 @@ From v1.924.0 each row also holds *Opened on* and *Open count* (from the pixel, 
 *Unsubscribed on*, when the person unsubscribed through that email's link. The Contact, Lead and
 Account forms show their rows in a **Campaigns** panel: a Contact's or Lead's rows are the ones
 naming it and the ones sent to any address it holds, so an email that went to the address before the
-record existed shows too; an Account's are the rows naming it. Anyone who can read the record sees
-its panel. The panel replaces the Communication per email frappe would otherwise put on each
+record existed shows too; an Account's are the rows naming it. The panel shows only to someone who
+can read the Campaign Recipient log (System Manager, Marketing Manager) as well as the record, because
+its rows name every campaign's subject and recipient. The panel replaces the Communication per email frappe would otherwise put on each
 timeline.
 
 ## Audiences
@@ -118,11 +122,11 @@ A **Campaign Audience** is a saved recipe of who a campaign is for. It fills its
 it by that group. An audience fills only that group: one whose Email Group field points anywhere else
 (frappe lets an API update or a Data Import write a read-only field) is refused on save and on fill,
 because a fill deletes every member the recipe does not find and would empty, say, a website sign-up
-list. The group is filled again when the campaign starts, by hand or on its schedule, so the campaign
-goes to the people the recipe finds that day. If that refill fails on a scheduled send (a lock wait,
-Redis down), the campaign goes to its groups as last filled, with a note on its timeline and the
-reason in the Error Log, rather than raising into the newsletter app's hourly retry; consent is
-checked again for each address as it is queued either way. Newsletter Manager and System Manager
+list. The group is filled again when someone presses *Start sending* (campaigns are never
+scheduled), so the campaign goes to the people the recipe finds that day. The refill runs under the
+campaign's row lock, after the approval check; if it fails, *Start sending* shows the error and the
+campaign does not start. Consent is checked again for each address as it is queued either way.
+Newsletter Manager and System Manager
 make and fill audiences; Marketing Manager can read them. A recipe that can find nobody (no Account
 type ticked, neither Accounts nor Leads included) is refused when it is saved.
 
@@ -130,7 +134,7 @@ type ticked, neither Accounts nor Leads included) is refused when it is saved.
 |---|---|
 | Include Account contacts | Contacts linked to an Account (Customer) that is not disabled |
 | Relationship | Any Account, an active maintenance contract, a finished Project (Completed, Invoiced or Paid), either of those, or an open Opportunity (not Lost or Closed Won, nor ERPNext's own Converted or Closed, which its Quotation flow can still write) |
-| Project finished within (years) | 0 = any time. A number counts only Projects with an end date (actual, else expected). On 2026-12-15, 100 of 581 finished Projects had one, so a number leaves most out |
+| Project finished within (years) | 0 = any time, up to 100. A number counts only Projects with an end date (actual, else expected). On 2026-12-15, 100 of 581 finished Projects had one, so a number leaves most out |
 | Business size | Any (including never assessed), Small or larger, Medium or larger, Large. On 2026-12-15, 1,280 of 1,840 Accounts had no size, so any choice but Any leaves most out |
 | Account types | Commercial, Residential, Partnership; for Leads too, by their account type. All three ticked also takes in records with no type. On 2026-12-15, 209 of 226 Leads had no type, so unticking any type leaves most Leads out |
 | Include Leads | Open Leads (not Converted, Lost Quotation or Do Not Contact), or all but Do Not Contact |
@@ -146,10 +150,13 @@ Addresses come from every field that holds one: Contact `email_id`, `custom_emai
 2. the block list in Email Capture Settings;
 3. supplier contacts (a Contact linked to a Supplier);
 4. disabled Contacts (`custom_disabled`);
-5. anyone who refused campaigns, is on frappe's global unsubscribe list, or is marked unsubscribed in
-   the audience's own Email Group. A fill never deletes that member's row: it is what keeps the next
-   fill from adding them back, however they were unsubscribed;
-6. **the list check:** a broken address, a domain with no mail server, then role addresses.
+5. anyone who refused campaigns (see *Consent*: a Contact or Lead, an unsubscribed member of any
+   Email Group, frappe's Email Unsubscribe list), or is marked unsubscribed in the audience's own
+   Email Group. A fill never deletes that member's row: it is what keeps the next fill from adding
+   them back, however they were unsubscribed;
+6. any address an earlier campaign email failed to (a Failed row in the log). frappe keeps no bounce
+   record for mail sent over SMTP, so a bounce that comes back later as a message is not counted;
+7. **the list check:** a broken address, a domain with no mail server, then role addresses.
 
 *Check list* shows the count, what was left out and why, and the first ten people, and changes no
 group. *Fill Email Group* does the same and makes the group hold exactly that list.
@@ -186,9 +193,18 @@ are sent, to the server's own resolver, with no new Python package.
 ## Consent
 
 Every Contact and Lead has **Marketing emails**: *Not asked*, *Subscribed* or *Unsubscribed*, with
-*changed on*, *changed by* (Staff edit, Unsubscribed box, Unsubscribe page, One-click unsubscribe)
-and, for the person's own unsubscribe, the IP address. Audience (a) is opt-out: *Not asked* gets
-campaigns until the person says no.
+*changed on*, *changed by* (Staff edit, Unsubscribed box, Data Import, Unsubscribe page, One-click
+unsubscribe) and, for the person's own unsubscribe, the IP address. Audience (a) is opt-out: *Not
+asked* gets campaigns until the person says no.
+
+- **Only the person can take back their own unsubscribe, and only the person can subscribe.** A
+  save or a Data Import that would clear an unsubscribe made from the unsubscribe page or the
+  one-click button is refused, and so is one that sets *Subscribed*. Staff can still undo a refusal
+  staff made. *Subscribed* matters because it drops the advertisement line. There is no way to
+  re-subscribe yet; when there is, it will be the person's own act.
+- **The date, source and IP are written only by a change of consent**, never from the form or a
+  sheet: a save that leaves the consent alone keeps them as stored. The source is what tells a
+  person's own unsubscribe from a staff one.
 
 - **It is kept in step with the stock Unsubscribed box**, which ERPNext's own Email Campaign reads.
   Changing the field sets the box; ticking the box sets Unsubscribed; unticking it goes back to Not
@@ -197,8 +213,14 @@ campaigns until the person says no.
   campaign goes to it, whichever record the Email Group came from. Every address field counts:
   Contact `email_id`, `custom_email`, `custom_secondary_email_address` and the Contact Email table;
   Lead `email_id`, `custom_contact_email` and `custom_account_email`.
+- **Other lists count too.** An unsubscribed Email Group Member row in *any* group, and an Email
+  Unsubscribe row that is global or was made for a Newsletter or an Email Group, refuse the address
+  as well. That is where the refusal of an address with no Contact or Lead lives.
+- **Addresses are compared trimmed and lower-cased on both sides.** MariaDB ignores case and
+  trailing spaces in a comparison, never leading ones, so a stored " pat@example.com" was missed.
 - **An unsubscribe sets all of them**, plus every Email Group Member for the address, and adds a line
-  to each record's timeline.
+  to each record's timeline. A record staff had already unsubscribed is relabelled as the person's
+  own.
 - **It never writes frappe's global Email Unsubscribe.** That row stops every email frappe sends to
   the address, so it would also stop contracts, sign-off requests, payment links and visit notices.
   A campaign unsubscribe is about campaigns.
@@ -297,9 +319,13 @@ None of these is done by this change.
 - **A sending run and a Stop never overlap.** Each commits, then locks the Newsletter's row with
   `select ... for update` before reading anything else. MariaDB keeps a transaction's snapshot from
   its first plain read, so a read before the lock wait would miss what the other side committed.
-- **The hourly scheduled send never raises.** The newsletter app answers a raise by resetting
-  `email_sent`, logging an error and trying again next hour. So an unapproved campaign waits
-  quietly, and one nobody can receive has its schedule cleared, with a timeline note.
+- **The hourly scheduled send never sends and never raises.** An approved, scheduled campaign would
+  start itself with nobody there, so the run clears the schedule and leaves a timeline note. A
+  raise would make the newsletter app reset `email_sent`, log an error and try again next hour.
+- **Start sending and every run check the content against the approval.** *Start sending* locks
+  and re-reads the campaign before it checks anything; a save that comes after it waits for the
+  lock, finds *Sending*, and is refused. Each ten-minute run compares the fingerprint again and
+  stops the campaign if the content no longer matches.
 - **An Email Account with an "always Bcc" address** gets a copy of every campaign email, with the
   recipient's own working unsubscribe link in it. Prod's account has none (checked 2026-12-15); keep
   it that way for the campaign From address. The one-click headers are added whatever the Bcc.

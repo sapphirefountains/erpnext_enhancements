@@ -29,6 +29,9 @@ SOURCE_STAFF = "Staff edit"
 SOURCE_BOX = "Unsubscribed box"
 SOURCE_LINK = "Unsubscribe page"
 SOURCE_ONE_CLICK = "One-click unsubscribe"
+SOURCE_IMPORT = "Data Import"
+#: An unsubscribe the person made themselves, from a campaign email. Only they can take it back.
+SELF_SOURCES = (SOURCE_LINK, SOURCE_ONE_CLICK)
 
 
 def reconcile(before_value, before_box, value, box):
@@ -53,6 +56,53 @@ def reconcile(before_value, before_box, value, box):
 	if box or value == UNSUBSCRIBED:
 		return UNSUBSCRIBED, 1
 	return value, box
+
+
+def consent_edit(before, asked_value, asked_box, importing=False):
+	"""What a staff save or a Data Import may do to one Contact's or Lead's consent:
+	``(value, box, source, problem)``.
+
+	``before`` is the stored record as ``{"value", "box", "source"}``, or None for a new one.
+	``source`` is what to stamp beside a change (with the time, and no IP), or None when the consent
+	did not change; the stored date, source and IP then stand, whatever the request carried, because
+	those three are written by a change of consent and never by a form or a sheet.
+
+	Two changes are refused, because each speaks for the person without asking them:
+
+	* taking back an unsubscribe the person made themselves (the unsubscribe page or their mail
+	  provider's one-click button, ``SELF_SOURCES``): unticking the box, or setting the field to
+	  anything else, in the form or through an import with an old column;
+	* setting Subscribed. An opt-in is the person's own act, and it is what drops the advertisement
+	  line from a campaign's footer (``ad_notice``), so nobody may record one on their behalf.
+
+	A refusal by staff (the field or the box) can still be undone by staff: it records nobody's
+	request but their own."""
+	before = before or {}
+	before_value = before.get("value") or NOT_ASKED
+	value, box = reconcile(before_value, before.get("box"), asked_value, asked_box)
+	if value == before_value:
+		return value, box, None, None
+	if before_value == UNSUBSCRIBED and before.get("source") in SELF_SOURCES:
+		return (
+			before_value,
+			1,
+			None,
+			f"This person unsubscribed from marketing emails themselves ({before.get('source')}), so it "
+			"stays Unsubscribed: only they can take that back.",
+		)
+	if value == SUBSCRIBED:
+		return (
+			before_value,
+			1 if before_value == UNSUBSCRIBED else 0,
+			None,
+			"Only the person can subscribe to marketing emails. Leave it at Not asked: campaigns still "
+			"reach them, with the line that says the email is an advertisement.",
+		)
+	if importing:
+		source = SOURCE_IMPORT
+	else:
+		source = SOURCE_STAFF if (asked_value or NOT_ASKED) != before_value else SOURCE_BOX
+	return value, box, source, None
 
 
 def may_receive(records, group_unsubscribed=False, globally_unsubscribed=False):
@@ -143,6 +193,42 @@ def approval_hash(doc):
 
 def status_of(doc):
 	return doc.get("custom_campaign_status") or DRAFT
+
+
+def owner_change_problem(before_owner, after_owner):
+	"""Why a save may not go through because it changes who created the campaign, or None.
+
+	``owner`` decides who may approve: never the author (``approval_problems``). Frappe sets it only
+	on insert; on an update it writes whatever the request carried (``PUT /api/resource``,
+	``frappe.client.save``, ``savedocs``), so an author could hand their campaign to someone else
+	and approve it themselves. Refused for everyone, as the Knowledge Base refuses it
+	(``knowledge_base/workflow.owner_change_problem``). Case and surrounding spaces alone are not
+	a change."""
+
+	def person(value):
+		return str(value or "").strip().lower()
+
+	if person(before_owner) == person(after_owner):
+		return None
+	return (
+		f"This campaign was created by {before_owner or 'nobody recorded'}, and who created a campaign "
+		"cannot be changed: it decides who may approve it."
+	)
+
+
+SCHEDULE_PROBLEM = (
+	"Campaigns are not scheduled: one starts only when someone presses Start sending, after a Marketing "
+	"Manager has approved it. Untick Schedule sending."
+)
+
+
+def content_unapproved(doc):
+	"""True when a campaign's content is not what was approved: no fingerprint, or another one.
+
+	The sending job asks this of every Sending campaign on every run, because the status alone does
+	not prove the content: Sending was written by ``start`` after an approval it checked, and nothing
+	that came later may change what goes out."""
+	return not doc.get("custom_approval_hash") or doc.get("custom_approval_hash") != approval_hash(doc)
 
 
 def approval_problems(doc, user, roles, browser, unchanged):
