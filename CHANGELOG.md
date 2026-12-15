@@ -49,7 +49,9 @@ template's or a campaign's words and pictures without touching HTML, as the oper
   moves it. When a template opens, the browser's own version is sent straight back (`check`), and
   one that would not turn back into the stored template opens read-only too.
   `tests/data/email_editor_browser_round_trip.json` is what Chromium wrote back for all 20 starter and
-  personal templates, in the page's own sandboxed frame, and each comes back byte for byte.
+  personal templates, in the page's own sandboxed frame, and each comes back byte for byte. The four
+  personal templates were recorded again (Chromium 156, 2026-12-15) after #1631 moved the sign-off
+  into the closing paragraph after a `<br>`.
 - **frappe 16.63.2 cleans every Text Editor and HTML Editor field on save, inside placeholders too**
   (`BaseDocument._sanitize_content`): `{% if a > 1 %}` saved into an Email Template's `response`
   becomes `{% if a &gt; 1 %}`. The editor writes the strings it makes with `\u003c`-style escapes
