@@ -10,13 +10,18 @@ for the Supplier form and then the Address form, and on 2026-12-15 not one hotel
 had an address (all 4 used on trips, and the 15 hotel vendors QuickBooks brought over).
 
 The operations manager, 2026-12-15: make the hotel, and its address, from the room card, with the
-app's Google address autocomplete. Three endpoints do it:
+app's Google address autocomplete. Four endpoints do it:
 
 * :func:`create_hotel` makes the Supplier and its Address, links them, and makes the Address the
   Supplier's primary address. It checks for the hotel first (:func:`find_matches`).
 * :func:`save_hotel_address` gives an existing hotel its first address, or corrects the one it
-  has. A correction edits that Address in place, so every trip that names the hotel changes with
-  it; the page says so before the person saves.
+  has. A correction edits that Address in place, so every trip whose room holds it changes with
+  it; the page says so before the person saves. An Address that also serves anyone else (a
+  Customer, a Lead, a Project's site) is never edited from here: the hotel gets one of its own and
+  the shared one is left alone. A first address at the same place as one the hotel already has on
+  file uses that one rather than making a second.
+* :func:`use_hotel_address` makes an Address the hotel already has on file, linked but never named
+  as its primary address, the primary one: the card offers those before a new one is typed.
 * :func:`get_hotel` is what the room card shows under a hotel, and what it may offer there.
 
 What this module is careful about
@@ -78,6 +83,7 @@ them, and the endpoints against a ``frappe`` stub, without a bench.
 import re
 import unicodedata
 from difflib import SequenceMatcher
+from html import escape
 
 import frappe
 from frappe import _
@@ -96,8 +102,16 @@ ADDRESS_FIELDS = ("address_line1", "address_line2", "city", "state", "pincode", 
 #: Read back for the room card (``get_hotel``) and for a match's one-line address.
 ADDRESS_READ_FIELDS = ("name", *ADDRESS_FIELDS)
 
+#: Where an Address was placed on the map: Custom Fields, read only where the site has them.
+POINT_FIELDS = ("custom_latitude", "custom_longitude", "custom_location_source", "custom_google_place_id")
+
 #: Frappe's default length for a Data field, which every field above is.
 MAX_LENGTH = 140
+
+#: The longest hotel name taken. The name is also the Address's title, and Frappe names the
+#: Address "<title>-Billing", with "-1", "-2" on a collision, in a 140-character column: 120 leaves
+#: room for both.
+NAME_MAX = 120
 
 #: How many possible duplicates the page is shown at most.
 MAX_MATCHES = 6
@@ -190,9 +204,9 @@ def _label(field):
 	return _(LABELS.get(field, field))
 
 
-def _short_enough(field, value):
-	if len(value) > MAX_LENGTH:
-		frappe.throw(_("{0} is too long: keep it under {1} characters.").format(_label(field), MAX_LENGTH))
+def _short_enough(field, value, limit=MAX_LENGTH):
+	if len(value) > limit:
+		frappe.throw(_("{0} is too long: keep it under {1} characters.").format(_label(field), limit))
 	return value
 
 
@@ -208,7 +222,7 @@ def clean_name(value):
 		frappe.throw(_("The hotel's name is too short."))
 	if "<" in name or ">" in name:
 		frappe.throw(_("A hotel's name can't contain < or >."))
-	return _short_enough("hotel_name", name)
+	return _short_enough("hotel_name", name, NAME_MAX)
 
 
 def usable_point(lat, lng):
@@ -466,20 +480,82 @@ def _supplier(value):
 
 
 def _primary_address(supplier_row):
-	"""The Supplier's primary Address row (:data:`ADDRESS_READ_FIELDS`, plus the point's source),
-	or ``None`` when it has none, or names one that no longer exists."""
+	"""The Supplier's primary Address row (:data:`ADDRESS_READ_FIELDS`, plus whichever of
+	:data:`POINT_FIELDS` the site has), or ``None`` when it has none, or names one that no longer
+	exists."""
 	address_name = (supplier_row or {}).get("supplier_primary_address")
 	if not address_name:
 		return None
-	fields = list(ADDRESS_READ_FIELDS)
-	if _address_has("custom_location_source"):
-		fields.append("custom_location_source")
+	fields = list(ADDRESS_READ_FIELDS) + [field for field in POINT_FIELDS if _address_has(field)]
 	return frappe.db.get_value("Address", address_name, fields, as_dict=True)
 
 
+def _address_links(address_names):
+	"""``{address: [(link_doctype, link_name), ...]}``: every party each Address is linked to."""
+	links = {name: [] for name in address_names}
+	if links:
+		for link in frappe.get_all(
+			"Dynamic Link",
+			filters={"parenttype": "Address", "parent": ["in", list(links)]},
+			fields=["parent", "link_doctype", "link_name"],
+		):
+			links.setdefault(link.parent, []).append((link.link_doctype, link.link_name))
+	return links
+
+
+def is_shared(links, supplier):
+	"""Whether an Address with these links (:func:`_address_links`) serves anyone but this hotel:
+	a Customer, a Lead, a Project's site, another Supplier. Such an Address is never edited from a
+	room card, which can speak only for the hotel."""
+	return any(tuple(link) != ("Supplier", supplier) for link in links)
+
+
+def _linked_addresses(supplier):
+	"""The enabled Addresses linked to the Supplier, each row with its ``links``: the addresses it
+	has on file whether or not one is its primary address. QuickBooks and hand entry both make
+	Suppliers whose Address is linked but never named in ``supplier_primary_address``."""
+	names = list(
+		dict.fromkeys(
+			link.parent
+			for link in frappe.get_all(
+				"Dynamic Link",
+				filters={"parenttype": "Address", "link_doctype": "Supplier", "link_name": supplier},
+				fields=["parent"],
+			)
+		)
+	)
+	if not names:
+		return []
+	fields = [*ADDRESS_READ_FIELDS, "disabled", "is_primary_address"]
+	fields += [field for field in POINT_FIELDS if _address_has(field)]
+	rows = frappe.get_all("Address", filters={"name": ["in", names]}, fields=fields, limit_page_length=0)
+	links = _address_links([row.name for row in rows])
+	found = []
+	for row in rows:
+		if cint(row.get("disabled")):
+			continue
+		row["links"] = links.get(row.name, [])
+		found.append(row)
+	return sorted(found, key=lambda row: row.name)
+
+
+def _primary_flag_ok(linked, supplier):
+	"""Whether a new Address for this hotel may be flagged ``is_primary_address``.
+
+	Frappe's ``Address.validate_preferred_address`` clears the flag, by ``db.set_value``, on every
+	Address flagged primary for any party the new one is linked to. When one of the hotel's
+	flagged Addresses also serves someone else, that would unflag it for them too, so the new one
+	goes unflagged: ``supplier_primary_address`` is what every travel surface reads either way."""
+	return not any(
+		cint(row.get("is_primary_address")) and is_shared(row["links"], supplier) for row in linked
+	)
+
+
 def _trip_count(supplier):
-	"""How many trips have a room at this hotel, saved ones only. A count, no names: the page
-	says it before a correction ("this changes it on 3 trips")."""
+	"""How many saved trips have a room at this hotel. A count, no names: the page says it before
+	a correction ("this changes it on 3 trips"). Every trip counts: a Travel Trip has no cancelled
+	state (Planning, Booked, In Progress, Completed, Closed), and a past trip prints its rooms'
+	addresses too."""
 	rows = frappe.db.sql(
 		"""select count(distinct parent) from `tabTrip Accommodation`
 		where parenttype = 'Travel Trip' and hotel_lodging = %s""",
@@ -496,7 +572,11 @@ def hotel_info(supplier):
 	if not _can("Supplier", "read", row.name):
 		return {"name": row.name, "label": row.name, "readable": False}
 	address = _primary_address(row)
-	answer = {
+	shared = bool(address and is_shared(_address_links([address.name]).get(address.name, []), row.name))
+	linked = [] if address else _linked_addresses(row.name)
+	write_supplier = _can("Supplier", "write", row.name)
+	create_address = _can("Address", "create")
+	return {
 		"name": row.name,
 		"label": row.supplier_name or row.name,
 		"disabled": cint(row.disabled),
@@ -505,12 +585,16 @@ def hotel_info(supplier):
 		"text": _one_line(address),
 		"phone": (address.get("phone") or "") if address else "",
 		"trips": _trip_count(row.name),
-		"can_add_address": bool(
-			not address and _can("Address", "create") and _can("Supplier", "write", row.name)
+		"shared": shared,
+		"linked_addresses": [{"name": r.name, "text": _one_line(r)} for r in linked[:MAX_MATCHES]],
+		"can_add_address": bool(not address and create_address and write_supplier),
+		"can_use_address": bool(linked and write_supplier),
+		# A shared address is corrected by giving the hotel one of its own (save_hotel_address).
+		"can_edit_address": bool(
+			address
+			and ((create_address and write_supplier) if shared else _can("Address", "write", address.name))
 		),
-		"can_edit_address": bool(address and _can("Address", "write", address.name)),
 	}
-	return answer
 
 
 def find_matches(hotel_name, address=None):
@@ -558,9 +642,12 @@ def _match(row, why):
 
 
 def _suppliers_at(address):
-	"""Names of Suppliers with an Address at the same place (:func:`same_place`): the ones with
-	this place id, and the ones in this city, compared street by street here, since a street
-	compared in SQL is compared without its abbreviations sorted out."""
+	"""Names of Suppliers with an Address at the same place (:func:`same_place`).
+
+	Two reads, neither capped, so a match cannot fall off the end of a list in a big city: the
+	Addresses with this Google place id, and the ones in this city whose street starts with the
+	same house number. The street itself is compared here, not in SQL, where "Road" and "Rd" are
+	two streets; with no house number to go on, every Address in the city is compared."""
 	fields = ["name", "address_line1", "city", "pincode"]
 	if _address_has("custom_google_place_id"):
 		fields.append("custom_google_place_id")
@@ -570,13 +657,15 @@ def _suppliers_at(address):
 			"Address",
 			filters={"custom_google_place_id": address["place_id"]},
 			fields=fields,
-			limit_page_length=50,
+			limit_page_length=0,
 		):
 			candidates[row.name] = row
 	if address.get("city"):
-		for row in frappe.get_all(
-			"Address", filters={"city": address["city"]}, fields=fields, limit_page_length=1000
-		):
+		filters = {"city": address["city"]}
+		number = re.match(r"\d+", _text(address.get("address_line1")))
+		if number:
+			filters["address_line1"] = ["like", number.group(0) + "%"]
+		for row in frappe.get_all("Address", filters=filters, fields=fields, limit_page_length=0):
 			candidates[row.name] = row
 	same = [name for name, row in candidates.items() if same_place(row, address)]
 	if not same:
@@ -607,21 +696,43 @@ def _fill_match_addresses(matches, readable):
 
 
 def _check_country(values):
+	"""A country ERPNext has. Google spells some differently ("Türkiye", "Czechia"), so the message
+	names the one it was given: the person picks ERPNext's spelling in the Country box."""
 	if not frappe.db.exists("Country", values["country"]):
-		frappe.throw(_("Pick the country from the list."))
+		frappe.throw(
+			_("ERPNext has no country called {0}. Pick the country from the list in the Country box.").format(
+				escape(values["country"])
+			)
+		)
 
 
-def _new_address(supplier, title, values):
-	"""Insert the hotel's Address: linked to ``supplier`` and its primary address."""
+def _require_address_rights(supplier):
+	"""Address create and write on this Supplier: what giving a hotel an Address of its own takes."""
+	if not (_can("Address", "create") and _can("Supplier", "write", supplier)):
+		frappe.throw(
+			_(
+				"Adding a hotel's address needs permission to create addresses and change suppliers,"
+				" which your account doesn't have. Ask someone in purchasing or accounts to add it."
+			),
+			frappe.PermissionError,
+		)
+
+
+def _new_address(supplier, title, values, primary=True, point=None):
+	"""Insert the hotel's Address, linked to ``supplier`` alone.
+
+	``primary``: flag it ``is_primary_address`` (see :func:`_primary_flag_ok`). ``point``: the
+	location fields to store, when not :func:`point_fields` of ``values``."""
 	doc = {
 		"doctype": "Address",
 		"address_title": title,
 		"address_type": HOTEL_ADDRESS_TYPE,
-		"is_primary_address": 1,
+		"is_primary_address": 1 if primary else 0,
 		"links": [{"link_doctype": "Supplier", "link_name": supplier}],
 	}
 	doc.update({field: values.get(field) or "" for field in ADDRESS_FIELDS})
-	doc.update({k: v for k, v in point_fields(values).items() if _address_has(k)})
+	location = point_fields(values) if point is None else point
+	doc.update({k: v for k, v in location.items() if _address_has(k)})
 	return frappe.get_doc(doc).insert()
 
 
@@ -646,15 +757,25 @@ def _set_primary_address(supplier, address_name):
 	supplier_doc.db_set({"supplier_primary_address": address_name, "primary_address": display or ""})
 
 
+def _hotel_row(supplier):
+	"""The Supplier for a request about an existing hotel, readable by the person, or a refusal."""
+	row = _supplier(supplier)
+	if not row:
+		frappe.throw(_("That hotel isn't in the system any more. Pick it again in the Hotel box."))
+	frappe.has_permission("Supplier", "read", doc=row.name, throw=True)
+	return row
+
+
 # --------------------------------------------------------------------------- endpoints
 
 
 @frappe.whitelist(methods=["GET"])
 def get_hotel(supplier):
 	"""The room card's line under a hotel: ``{name, label, address_name, address, text, phone,
-	trips, can_add_address, can_edit_address}``; ``missing`` for a name no Supplier has,
-	``readable: false`` for one this person cannot read. Never raises for either: the card asks
-	for every hotel it draws, and a dialog per room would be worse than a blank line."""
+	trips, shared, linked_addresses, can_add_address, can_use_address, can_edit_address}``;
+	``missing`` for a name no Supplier has, ``readable: false`` for one this person cannot read.
+	Never raises for either: the card asks for every hotel it draws, and a dialog per room would be
+	worse than a blank line."""
 	_require_planner()
 	return hotel_info(supplier)
 
@@ -698,7 +819,9 @@ def create_hotel(hotel_name, address, confirm_new=0):
 			}
 		).insert()
 	except frappe.DuplicateEntryError:
-		frappe.throw(_("A supplier named {0} already exists. Pick it in the Hotel box instead.").format(name))
+		frappe.throw(
+			_("A supplier named {0} already exists. Pick it in the Hotel box instead.").format(escape(name))
+		)
 	address_doc = _new_address(supplier.name, name, values)
 	_set_primary_address(supplier.name, address_doc.name)
 	return {"created": True, "hotel": hotel_info(supplier.name)}
@@ -715,18 +838,19 @@ def save_hotel_address(supplier, address, address_name=None):
 			It must still be the hotel's primary address, so a page loaded before someone else
 			changed it cannot edit the wrong record.
 
-	A correction edits that Address in place: every trip with a room at this hotel shows the
-	change, which the page says before the person saves. Returns ``{hotel}`` in
-	:func:`get_hotel`'s shape.
+	A correction edits that Address in place, so every trip whose room holds it shows the change,
+	which the page says before the person saves. Not when the Address also serves anyone else (a
+	Customer, a Lead, a Project's site): the room card speaks only for the hotel, so the hotel gets
+	an Address of its own instead and the shared one is left as it is (``separated``). Adding the
+	first address uses one the hotel already has on file at the same place rather than making a
+	second (``adopted``). Returns ``{hotel}`` in :func:`get_hotel`'s shape, plus that flag.
 	"""
 	_require_planner()
-	row = _supplier(supplier)
-	if not row:
-		frappe.throw(_("That hotel isn't in the system any more. Pick it again in the Hotel box."))
-	frappe.has_permission("Supplier", "read", doc=row.name, throw=True)
+	row = _hotel_row(supplier)
 	values = clean_address(address, _home_country())
 	_check_country(values)
 	current = _primary_address(row)
+	label = row.supplier_name or row.name
 
 	if address_name:
 		if not current or not isinstance(address_name, str) or address_name != current.name:
@@ -735,9 +859,19 @@ def save_hotel_address(supplier, address, address_name=None):
 					"This hotel's address was changed by someone else. Reload the page to see it, then try again."
 				)
 			)
-		doc = frappe.get_doc("Address", current.name)
-		if not doc.has_link("Supplier", row.name):
+		links = _address_links([current.name]).get(current.name, [])
+		if ("Supplier", row.name) not in links:
 			frappe.throw(_("That address isn't linked to this hotel. Reload the page and try again."))
+		if is_shared(links, row.name):
+			_require_address_rights(row.name)
+			# Unchanged text keeps the point it was placed with; a pick or changed text, as always.
+			point = point_fields(values)
+			if not point and not point_fields(values, current):
+				point = {field: current.get(field) for field in POINT_FIELDS if current.get(field)}
+			address_doc = _new_address(row.name, label, values, primary=False, point=point)
+			_set_primary_address(row.name, address_doc.name)
+			return {"hotel": hotel_info(row.name), "separated": True}
+		doc = frappe.get_doc("Address", current.name)
 		doc.update({field: values.get(field) or "" for field in ADDRESS_FIELDS})
 		doc.update({k: v for k, v in point_fields(values, current).items() if _address_has(k)})
 		doc.save()
@@ -745,16 +879,37 @@ def save_hotel_address(supplier, address, address_name=None):
 
 	if current:
 		frappe.throw(
-			_("This hotel already has an address: {0}. Reload the page to see it.").format(_one_line(current))
+			_("This hotel already has an address: {0}. Reload the page to see it.").format(
+				escape(_one_line(current))
+			)
 		)
-	if not (_can("Address", "create") and _can("Supplier", "write", row.name)):
-		frappe.throw(
-			_(
-				"Adding a hotel's address needs permission to create addresses and change suppliers,"
-				" which your account doesn't have. Ask someone in purchasing or accounts to add it."
-			),
-			frappe.PermissionError,
-		)
-	address_doc = _new_address(row.name, row.supplier_name or row.name, values)
+	_require_address_rights(row.name)
+	linked = _linked_addresses(row.name)
+	same = [found for found in linked if same_place(found, values)]
+	if same:
+		_set_primary_address(row.name, same[0].name)
+		return {"hotel": hotel_info(row.name), "adopted": True}
+	address_doc = _new_address(row.name, label, values, primary=_primary_flag_ok(linked, row.name))
 	_set_primary_address(row.name, address_doc.name)
+	return {"hotel": hotel_info(row.name)}
+
+
+@frappe.whitelist(methods=["POST"])
+def use_hotel_address(supplier, address_name):
+	"""Make an Address the hotel already has on file its primary address.
+
+	For a hotel whose Address is linked to it but was never named in ``supplier_primary_address``
+	(a QuickBooks import, or one typed on the Address form): the room card offers those before a
+	new one is typed, so the hotel does not end up with two. Nothing on the Address changes.
+	Returns ``{hotel}`` in :func:`get_hotel`'s shape.
+	"""
+	_require_planner()
+	row = _hotel_row(supplier)
+	if _primary_address(row):
+		frappe.throw(_("This hotel already has an address. Reload the page to see it."))
+	if not isinstance(address_name, str) or address_name not in {
+		found.name for found in _linked_addresses(row.name)
+	}:
+		frappe.throw(_("That address isn't one of this hotel's. Reload the page and try again."))
+	_set_primary_address(row.name, address_name)
 	return {"hotel": hotel_info(row.name)}

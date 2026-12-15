@@ -1834,5 +1834,5 @@ erpnext_enhancements.patches.clear_blank_assign_json
 erpnext_enhancements.patches.backfill_time_clock_notice_defaults
 # v1.923.0 -- Plan a Trip makes a hotel on the room card: the Supplier Group "Lodging" it is filed under, a leaf
 # under "All Supplier Groups". Insert-only (an existing group of that name is left alone); moves no Supplier into it.
-# Writes one production record: needs the operations manager's OK before merge. Wrapped; cannot raise; safe twice.
+# Writes one production record (the operations manager approved it, 2026-12-15). Wrapped; cannot raise; safe twice.
 erpnext_enhancements.patches.seed_lodging_supplier_group

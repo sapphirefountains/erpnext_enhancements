@@ -73,6 +73,7 @@ class World:
 			"custom_location_source",
 		}
 		self.writes = []  # (action, doctype, name, kwargs)
+		self.reads = []  # (doctype, filters, limit_page_length) of every get_all
 
 	def allowed(self, doctype, ptype):
 		return (doctype, ptype) in self.perms
@@ -88,7 +89,10 @@ class World:
 		}
 		return name
 
-	def add_address(self, supplier, primary=True, **fields):
+	def add_address(self, supplier, primary=True, also=(), flagged=None, **fields):
+		"""An Address linked to ``supplier`` (and to each ``(doctype, name)`` in ``also``); its
+		``supplier_primary_address`` when ``primary``; ``is_primary_address`` as ``flagged``, else
+		as ``primary``."""
 		title = fields.pop("address_title", supplier)
 		name = _address_name(title, "Billing")
 		row = {
@@ -96,7 +100,9 @@ class World:
 			"name": name,
 			"address_title": title,
 			"address_type": "Billing",
-			"links": [{"link_doctype": "Supplier", "link_name": supplier}],
+			"is_primary_address": int(primary if flagged is None else flagged),
+			"links": [{"link_doctype": "Supplier", "link_name": supplier}]
+			+ [{"link_doctype": doctype, "link_name": party} for doctype, party in also],
 		}
 		for field in hotels.ADDRESS_FIELDS:
 			row[field] = fields.get(field, "")
@@ -142,6 +148,10 @@ def _matches(row, filters):
 		have = row.get(key)
 		if isinstance(want, (list, tuple)) and want and want[0] == "in":
 			if have not in want[1]:
+				return False
+		elif isinstance(want, (list, tuple)) and want and want[0] == "like":
+			pattern = "^" + ".*".join(re.escape(part) for part in want[1].split("%")) + "$"
+			if not re.match(pattern, str(have or ""), re.I):
 				return False
 		elif have != want:
 			return False
@@ -274,6 +284,7 @@ def _install_frappe_stub():
 		return [row for row in rows if _matches(row, filters)]
 
 	def get_all(doctype, filters=None, fields=None, limit_page_length=None, **kwargs):
+		WORLD.reads.append((doctype, dict(filters or {}), limit_page_length))
 		fields = fields or ["name"]
 		return [_Dict({f: row.get(f) for f in fields}) for row in _rows(doctype, filters)]
 
@@ -380,9 +391,11 @@ class TestCleanName(unittest.TestCase):
 				hotels.clean_name(bad)
 
 	def test_refuses_too_long(self):
+		# The name is also the Address's title, and "<title>-Billing-1" must fit a 140 name.
 		with self.assertRaises(FRAPPE.ValidationError):
-			hotels.clean_name("H" * (hotels.MAX_LENGTH + 1))
-		self.assertEqual(len(hotels.clean_name("H" * hotels.MAX_LENGTH)), hotels.MAX_LENGTH)
+			hotels.clean_name("H" * (hotels.NAME_MAX + 1))
+		self.assertEqual(len(hotels.clean_name("H" * hotels.NAME_MAX)), hotels.NAME_MAX)
+		self.assertLessEqual(hotels.NAME_MAX + len("-Billing-99"), 140)
 
 
 class TestCleanAddress(unittest.TestCase):
@@ -878,7 +891,192 @@ class TestPermissions(SiteCase):
 	def test_writing_endpoints_are_post_only(self):
 		self.assertEqual(hotels.create_hotel._whitelisted, ["POST"])
 		self.assertEqual(hotels.save_hotel_address._whitelisted, ["POST"])
+		self.assertEqual(hotels.use_hotel_address._whitelisted, ["POST"])
 		self.assertEqual(hotels.get_hotel._whitelisted, ["GET"])
+
+
+class TestSharedAddress(SiteCase):
+	"""An Address that also serves a Customer, a Lead or a job site is never edited from a room
+	card: the hotel gets one of its own, and the shared one is left exactly as it was."""
+
+	def setUp(self):
+		super().setUp()
+		WORLD.add_supplier("Hotel Nova")
+		self.shared = WORLD.add_address(
+			"Hotel Nova",
+			also=[("Customer", "Palm Court Events"), ("Project", "PROJ-0001")],
+			**address(),
+			custom_latitude=36.1365,
+			custom_longitude=-115.1525,
+			custom_location_source="Google",
+			custom_google_place_id="ChIJ-test_place01",
+		)
+		self.before = json.loads(json.dumps(WORLD.records["Address"][self.shared]))
+		WORLD.writes = []
+
+	def test_get_hotel_says_so(self):
+		info = hotels.get_hotel("Hotel Nova")
+		self.assertTrue(info["shared"])
+		self.assertTrue(info["can_edit_address"])
+		WORLD.add_supplier("Hotel Vela")
+		WORLD.add_address("Hotel Vela", **address(address_line1="1 Vela Way"))
+		self.assertFalse(hotels.get_hotel("Hotel Vela")["shared"])
+
+	def test_correction_gives_the_hotel_its_own_address(self):
+		answer = hotels.save_hotel_address(
+			"Hotel Nova", address(address_line1="3001 Paradise Road"), address_name=self.shared
+		)
+		self.assertTrue(answer["separated"])
+		# Nothing was saved over the shared Address, and nothing about it changed.
+		self.assertNotIn(("save", "Address"), [(w[0], w[1]) for w in WORLD.writes])
+		self.assertEqual(WORLD.records["Address"][self.shared], self.before)
+
+		mine = self.supplier("Hotel Nova")["supplier_primary_address"]
+		self.assertNotEqual(mine, self.shared)
+		row = WORLD.records["Address"][mine]
+		self.assertEqual(row["links"], [{"link_doctype": "Supplier", "link_name": "Hotel Nova"}])
+		self.assertEqual(row["address_line1"], "3001 Paradise Road")
+		# Unflagged: flagging it would make Frappe unflag the shared one for the customer too.
+		self.assertEqual(row["is_primary_address"], 0)
+		# Changed text: no point carried over from the old place.
+		self.assertFalse(row.get("custom_latitude"))
+		self.assertEqual(answer["hotel"]["address_name"], mine)
+		self.assertFalse(answer["hotel"]["shared"])
+
+	def test_unchanged_text_keeps_its_point(self):
+		hotels.save_hotel_address("Hotel Nova", address(phone="702-555-0142"), address_name=self.shared)
+		row = WORLD.records["Address"][self.supplier("Hotel Nova")["supplier_primary_address"]]
+		self.assertEqual((row["custom_latitude"], row["custom_location_source"]), (36.1365, "Google"))
+		self.assertEqual(row["phone"], "702-555-0142")
+
+	def test_needs_address_create_not_address_write(self):
+		WORLD.perms.discard(("Address", "write"))
+		self.assertTrue(hotels.get_hotel("Hotel Nova")["can_edit_address"])
+		hotels.save_hotel_address("Hotel Nova", address(city="Henderson"), address_name=self.shared)
+		self.assertEqual(WORLD.records["Address"][self.shared], self.before)
+
+	def test_refused_without_address_create(self):
+		WORLD.perms.discard(("Address", "create"))
+		self.assertFalse(hotels.get_hotel("Hotel Nova")["can_edit_address"])
+		with self.assertRaises(FRAPPE.PermissionError):
+			hotels.save_hotel_address("Hotel Nova", address(city="Henderson"), address_name=self.shared)
+		self.assertEqual(WORLD.writes, [])
+		self.assertEqual(WORLD.records["Address"][self.shared], self.before)
+
+	def test_another_supplier_counts_as_sharing(self):
+		self.assertTrue(
+			hotels.is_shared([("Supplier", "Hotel Nova"), ("Supplier", "Nova Holdings")], "Hotel Nova")
+		)
+		self.assertFalse(hotels.is_shared([("Supplier", "Hotel Nova")], "Hotel Nova"))
+
+
+class TestAddressesOnFile(SiteCase):
+	"""A hotel whose Address is linked but never named as its primary address."""
+
+	def setUp(self):
+		super().setUp()
+		WORLD.add_supplier("Hotel Nova")
+		self.on_file = WORLD.add_address("Hotel Nova", primary=False, **address())
+		WORLD.writes = []
+
+	def test_get_hotel_offers_it(self):
+		info = hotels.get_hotel("Hotel Nova")
+		self.assertIsNone(info["address"])
+		self.assertEqual(
+			info["linked_addresses"],
+			[{"name": self.on_file, "text": "3000 Paradise Road, Las Vegas, NV 89109"}],
+		)
+		self.assertTrue(info["can_use_address"])
+
+	def test_a_disabled_one_is_not_offered(self):
+		WORLD.records["Address"][self.on_file]["disabled"] = 1
+		self.assertEqual(hotels.get_hotel("Hotel Nova")["linked_addresses"], [])
+
+	def test_use_it(self):
+		answer = hotels.use_hotel_address("Hotel Nova", self.on_file)
+		self.assertEqual(self.supplier("Hotel Nova")["supplier_primary_address"], self.on_file)
+		self.assertEqual([(w[0], w[1]) for w in WORLD.writes], [("db_set", "Supplier")])
+		self.assertEqual(answer["hotel"]["address_name"], self.on_file)
+		self.assertEqual(len(WORLD.records["Address"]), 1)
+
+	def test_use_refuses_an_address_not_the_hotels(self):
+		WORLD.add_supplier("Hotel Vela")
+		other = WORLD.add_address("Hotel Vela", primary=False, **address(address_line1="1 Vela Way"))
+		for bad in (other, "No Such-Billing", ["x"], None):
+			with self.subTest(bad=bad), self.assertRaises(FRAPPE.ValidationError):
+				hotels.use_hotel_address("Hotel Nova", bad)
+		self.assertEqual(WORLD.writes, [])
+
+	def test_use_refuses_when_it_already_has_one(self):
+		WORLD.records["Supplier"]["Hotel Nova"]["supplier_primary_address"] = self.on_file
+		with self.assertRaises(FRAPPE.ValidationError):
+			hotels.use_hotel_address("Hotel Nova", self.on_file)
+
+	def test_use_needs_supplier_write(self):
+		WORLD.perms.discard(("Supplier", "write"))
+		self.assertFalse(hotels.get_hotel("Hotel Nova")["can_use_address"])
+		with self.assertRaises(FRAPPE.PermissionError):
+			hotels.use_hotel_address("Hotel Nova", self.on_file)
+		self.assertIsNone(self.supplier("Hotel Nova")["supplier_primary_address"])
+
+	def test_adding_the_same_place_uses_the_one_on_file(self):
+		answer = hotels.save_hotel_address("Hotel Nova", address(address_line1="3000 PARADISE RD"))
+		self.assertTrue(answer["adopted"])
+		self.assertEqual(self.supplier("Hotel Nova")["supplier_primary_address"], self.on_file)
+		self.assertEqual(len(WORLD.records["Address"]), 1)
+
+	def test_adding_a_different_place_makes_a_new_one(self):
+		answer = hotels.save_hotel_address("Hotel Nova", address(address_line1="1 Vela Way"))
+		self.assertNotIn("adopted", answer)
+		mine = self.supplier("Hotel Nova")["supplier_primary_address"]
+		self.assertNotEqual(mine, self.on_file)
+		self.assertEqual(WORLD.records["Address"][mine]["is_primary_address"], 1)
+
+	def test_a_new_one_is_unflagged_when_a_flagged_one_is_shared(self):
+		WORLD.records["Address"][self.on_file]["is_primary_address"] = 1
+		WORLD.records["Address"][self.on_file]["links"].append(
+			{"link_doctype": "Customer", "link_name": "Palm Court"}
+		)
+		hotels.save_hotel_address("Hotel Nova", address(address_line1="1 Vela Way"))
+		mine = self.supplier("Hotel Nova")["supplier_primary_address"]
+		self.assertEqual(WORLD.records["Address"][mine]["is_primary_address"], 0)
+
+
+class TestSameAddressInABigCity(SiteCase):
+	def test_no_cap_and_narrowed_by_house_number(self):
+		for i in range(1500):
+			WORLD.records["Address"][f"Cust-{i}"] = {
+				"name": f"Cust-{i}",
+				"address_line1": f"{4000 + i} Flamingo Road",
+				"city": "Las Vegas",
+				"pincode": "89109",
+				"links": [{"link_doctype": "Customer", "link_name": f"C{i}"}],
+			}
+		WORLD.add_supplier("Palm Court Partners")
+		WORLD.add_address("Palm Court Partners", **address(address_line1="3000 Paradise Rd."))
+		WORLD.reads = []
+		self.assertEqual(
+			hotels._suppliers_at(hotels.clean_address(address(), "United States")), ["Palm Court Partners"]
+		)
+		city_reads = [r for r in WORLD.reads if r[0] == "Address" and "city" in r[1]]
+		self.assertEqual(len(city_reads), 1)
+		self.assertEqual(city_reads[0][1]["address_line1"], ["like", "3000%"])
+		self.assertEqual(city_reads[0][2], 0)  # uncapped
+		self.assertTrue(all(r[2] in (0, None) for r in WORLD.reads if r[0] == "Address"))
+
+
+class TestMessagesAreEscaped(SiteCase):
+	def test_country_name_is_escaped(self):
+		with self.assertRaises(FRAPPE.ValidationError) as caught:
+			hotels.create_hotel("Hotel Nova", address(country="<img src=x onerror=alert(1)>"))
+		self.assertNotIn("<img", str(caught.exception))
+		self.assertIn("&lt;img", str(caught.exception))
+
+	def test_country_message_says_what_to_do(self):
+		with self.assertRaises(FRAPPE.ValidationError) as caught:
+			hotels.create_hotel("Hotel Nova", address(country="Türkiye"))
+		self.assertIn("Türkiye", str(caught.exception))
+		self.assertIn("Country box", str(caught.exception))
 
 
 # --------------------------------------------------------------------------- the page
@@ -895,8 +1093,8 @@ class TestThePage(unittest.TestCase):
 	def test_methods_the_page_calls_exist(self):
 		self.assertIn('const TP_HOTELS = "erpnext_enhancements.travel_management.hotels.";', self.js)
 		called = set(re.findall(r"\$\{TP_HOTELS\}(\w+)", self.js))
-		called |= set(re.findall(r'"(create_hotel|save_hotel_address|get_hotel)"', self.js))
-		self.assertEqual(called, {"get_hotel", "create_hotel", "save_hotel_address"})
+		called |= set(re.findall(r'"(create_hotel|save_hotel_address|get_hotel|use_hotel_address)"', self.js))
+		self.assertEqual(called, {"get_hotel", "create_hotel", "save_hotel_address", "use_hotel_address"})
 		for method in called:
 			self.assertTrue(getattr(getattr(hotels, method), "_whitelisted", None), method)
 		# get_hotel answers GET only, and frappe.call sends POST unless told otherwise: a POST
@@ -914,6 +1112,21 @@ class TestThePage(unittest.TestCase):
 
 	def test_the_correction_warns_about_other_trips(self):
 		self.assertIn("This changes the hotel's own address", self.js)
+		# One trip, several, none, and an address shared with another record each say their own.
+		self.assertIn("on all {0} trips with a room at this hotel", self.js)
+		self.assertIn("on the one trip with a room at this hotel", self.js)
+		self.assertIn("every trip that books a room here", self.js)
+		self.assertIn("This address is also used by another record", self.js)
+
+	def test_a_pick_with_no_street_keeps_no_point(self):
+		self.assertRegex(self.js, r"form\.pick =\s*fill\.address_line1 && tp_usable_point\(")
+
+	def test_alerts_escape_the_hotel_name(self):
+		for block in re.findall(r"frappe\.show_alert\(\{.*?\}\);", self.js, re.S):
+			if "hotel" in block or "info.label" in block:
+				self.assertNotRegex(block, r"\[(?:hotel|info)\.label")
+		self.assertIn("const label = tp_esc(hotel.label || hotel.name);", self.js)
+		self.assertIn("[tp_esc(info.label || info.name)]", self.js)
 
 	def test_the_buttons_ask_for_the_same_rights_as_the_server(self):
 		start = self.js.index("can_add_hotels() {")

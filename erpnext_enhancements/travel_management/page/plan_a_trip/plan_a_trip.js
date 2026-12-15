@@ -4834,13 +4834,59 @@ class TripPlanner {
 					.on("click", () => this.open_hotel_form(card, $area, "edit", info.address || {}));
 			}
 		} else if (!info.failed && !info.missing && info.readable !== false) {
-			$(`<span class="tp-muted">${__("No address on file for this hotel.")}</span>`).appendTo($line);
+			const linked = info.linked_addresses || [];
+			if (linked.length) {
+				// Addresses linked to the hotel but never made its own (a QuickBooks import, say):
+				// offered first, so the hotel does not end up with the same address twice.
+				$(`<span class="tp-muted">${__("This hotel has no main address. On file:")}</span>`).appendTo($line);
+				linked.forEach((address) => {
+					const $row = $('<div class="tp-hotel-match"></div>').appendTo($area);
+					$(`<div class="tp-muted">${tp_esc(address.text || address.name)}</div>`).appendTo($row);
+					if (writable && info.can_use_address) {
+						$(`<button type="button" class="tp-btn">${__("Use this address")}</button>`)
+							.appendTo($row)
+							.on("click", (event) => this.use_linked_address(card, $area, hotel, address, event.currentTarget));
+					}
+				});
+			} else {
+				$(`<span class="tp-muted">${__("No address on file for this hotel.")}</span>`).appendTo($line);
+			}
 			if (writable && info.can_add_address) {
-				$(`<button type="button" class="tp-btn-link">${__("Add its address")}</button>`)
-					.appendTo($line)
+				const $add = linked.length ? $('<div class="tp-hotel-line"></div>').appendTo($area) : $line;
+				$(`<button type="button" class="tp-btn-link">${
+					linked.length ? __("Add a different address") : __("Add its address")
+				}</button>`)
+					.appendTo($add)
 					.on("click", () => this.open_hotel_form(card, $area, "add", {}));
 			}
 		}
+	}
+
+	use_linked_address(card, $area, hotel, address, button) {
+		// hotels.use_hotel_address: that Address becomes the hotel's main one; nothing on it changes.
+		$(button).prop("disabled", true);
+		frappe
+			.call({ method: `${TP_HOTELS}use_hotel_address`, args: { supplier: hotel, address_name: address.name } })
+			.then(
+				(r) => {
+					const info = r && r.message && r.message.hotel;
+					if (!info || !info.name) return;
+					this.adopt_hotel_info(info);
+					if (card.values.hotel_lodging === info.name) card.address = info.text || "";
+					frappe.show_alert({
+						message: __("{0} now has its address.", [tp_esc(info.label || info.name)]),
+						indicator: "green",
+					});
+					this.render();
+				},
+				() => $(button).prop("disabled", false)
+			);
+	}
+
+	adopt_hotel_info(info) {
+		// The server's answer is the hotel as it now is: every room naming it redraws from it.
+		this.hotel_info[info.name] = info;
+		this.hotel_requests[info.name] = $.Deferred().resolve().promise();
 	}
 
 	open_hotel_form(card, $area, mode, preset) {
@@ -4882,16 +4928,24 @@ class TripPlanner {
 				: __("Change the address of {0}", [form.hotel]);
 		$(`<div class="tp-hotel-form-head"><b>${tp_esc(title)}</b></div>`).appendTo($box);
 		if (form.mode === "edit") {
-			// The Address is the hotel's own, not this trip's: say so before anyone saves.
+			// The Address is the hotel's own, not this trip's: say so before anyone saves. One that
+			// also serves a customer, a lead or a job site is left alone (hotels.save_hotel_address).
 			const trips = Number(info.trips) || 0;
-			$(`<div class="tp-notice">${tp_esc(
-				trips > 1
-					? __(
-							"This changes the hotel's own address, so it changes on all {0} trips with a room at this hotel, not only this one.",
-							[trips]
-					  )
-					: __("This changes the hotel's own address, so it changes on every trip with a room at this hotel, not only this one.")
-			)}</div>`).appendTo($box);
+			const note = info.shared
+				? __(
+						"This address is also used by another record, such as a customer or a job site, so it stays as it is for them: saving gives the hotel an address of its own. Trips already saved with the old address keep showing it until each one is saved again."
+				  )
+				: trips > 1
+				? __(
+						"This changes the hotel's own address, so it changes on all {0} trips with a room at this hotel, not only this one.",
+						[trips]
+				  )
+				: trips === 1
+				? __(
+						"This changes the hotel's own address, so it changes on the one trip with a room at this hotel and on every trip that books it later."
+				  )
+				: __("This changes the hotel's own address, so every trip that books a room here will show the new one.");
+			$(`<div class="tp-notice">${tp_esc(note)}</div>`).appendTo($box);
 		}
 		const $grid = $('<div class="tp-grid"></div>').appendTo($box);
 		if (form.mode === "new") {
@@ -4918,9 +4972,12 @@ class TripPlanner {
 				});
 				if (fill.address_line1) form.values.address_line1 = fill.address_line1;
 				if (fill.country) form.values.country = fill.country;
-				form.pick = tp_usable_point(meta.latitude, meta.longitude)
-					? { latitude: meta.latitude, longitude: meta.longitude, place_id: meta.place_id || "" }
-					: null;
+				// A suggestion with no street is a town or an area: its point is the town's, not the
+				// hotel's, so it is not kept, and the address is stored as typed, with no pin.
+				form.pick =
+					fill.address_line1 && tp_usable_point(meta.latitude, meta.longitude)
+						? { latitude: meta.latitude, longitude: meta.longitude, place_id: meta.place_id || "" }
+						: null;
 				// The suggestion's first part names the place, unless it is the street itself:
 				// "Hilton Las Vegas", but not "3000 Paradise Road".
 				const place_name = String(meta.name || "").trim();
@@ -5110,16 +5167,21 @@ class TripPlanner {
 						settle();
 						return;
 					}
-					this.hotel_info[hotel.name] = hotel;
-					this.hotel_requests[hotel.name] = $.Deferred().resolve().promise();
+					this.adopt_hotel_info(hotel);
 					card.hotel_form = null;
 					if (form.mode === "new") this.set_value(card, "hotel_lodging", hotel.name);
 					card.address = hotel.text || "";
+					// show_alert renders HTML, and a hotel's name is whatever was typed.
+					const label = tp_esc(hotel.label || hotel.name);
 					frappe.show_alert({
 						message:
 							form.mode === "new"
-								? __("Added {0} with its address.", [hotel.label || hotel.name])
-								: __("Saved the address of {0}.", [hotel.label || hotel.name]),
+								? __("Added {0} with its address.", [label])
+								: answer.adopted
+								? __("{0} already had this address on file: it is now its main address.", [label])
+								: answer.separated
+								? __("{0} now has an address of its own. The shared one is unchanged.", [label])
+								: __("Saved the address of {0}.", [label]),
 						indicator: "green",
 					});
 					// The Hotel box, the card's title, and every other room at this hotel show it.
