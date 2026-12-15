@@ -236,6 +236,13 @@ An OAuth client ID is not a secret: Google prints it in every token it issues fo
   the full email on its timeline. That is the same audience as today's pasted Comment, but with the
   whole body. So the rule for staff is: **log a thread only if everyone who can open that Account may
   read it.**
+- **Templates (v1.922.0) store nothing and send nothing.** **Reply with a template** sends the open
+  thread's headers, as opening it already does; **Insert a template** sends the draft's To and Cc
+  addresses, which is all the compose window shares (`draftAccess: METADATA`: never the draft's text).
+  ERPNext renders the template as the person, against a record they can read, and the add-on writes
+  the result into the draft. The person edits it and sends it from Gmail. Templates log nothing, so
+  they need no opt-in, and they are offered to a person a System Manager turned capture off for; the
+  **Turn On Email Capture** switch stops them along with everything else.
 - **No mailbox access on the server.** The add-on's Gmail scope (`gmail.addons.current.message.readonly`)
   reaches only the thread the person has open, while the panel runs. No mailbox token or key is ever
   stored on the server. Given the August 2026 compromise of prod, that is the main reason for (d).
@@ -254,9 +261,13 @@ in `gmail_addon/` at the top of this repository. Test against TEST first (steps 
    info).
 2. In that project, open **APIs & Services → OAuth consent screen** (Google Auth Platform → Branding /
    Audience in the newer console). Set **User type: Internal**. App name **ERPNext email capture**, your
-   support email, developer contact. Under **Data access** (scopes), add these five:
+   support email, developer contact. Under **Data access** (scopes), add these seven:
    - `https://www.googleapis.com/auth/gmail.addons.execute`
    - `https://www.googleapis.com/auth/gmail.addons.current.message.readonly`
+   - `https://www.googleapis.com/auth/gmail.addons.current.message.metadata` (v1.922.0: the compose
+     window's recipients, for **Insert a template**)
+   - `https://www.googleapis.com/auth/gmail.addons.current.action.compose` (v1.922.0: writing a
+     template into a draft)
    - `https://www.googleapis.com/auth/script.external_request`
    - `https://www.googleapis.com/auth/userinfo.email`
    - `openid`
@@ -305,7 +316,7 @@ in `gmail_addon/` at the top of this repository. Test against TEST first (steps 
     - Installation settings: **Admin install only**.
     - App integration: **Google Workspace add-on → Deploy using Apps Script deployment ID**, paste the
       Deployment ID from step 12.
-    - OAuth scopes: the five from step 2.
+    - OAuth scopes: the seven from step 2.
     - Developer name, website and email. Save.
 15. **Store Listing** (same SDK page): app name, short and long description, category (Productivity),
     the 32 px and 128 px icons, and terms of service and privacy policy links (the company site is
@@ -316,6 +327,25 @@ in `gmail_addon/` at the top of this repository. Test against TEST first (steps 
     appears in their Gmail (desktop and phone) within a few hours.
 17. Each person turns it on once: Gmail side panel → **ERPNext email capture** → **Turn on email
     capture for me**.
+
+### Already installed before v1.922.0
+
+v1.922.0 adds **Reply with a template** and **Insert a template**, which need the two scopes marked
+v1.922.0 in step 2. An add-on that was set up with five scopes needs these clicks once, after the
+release reaches prod:
+
+18. **APIs & Services → OAuth consent screen → Data access**: add the two new scopes. Save.
+19. **Apps Script project**: paste the new `appsscript.json` and `Code.gs`. Your test deployment
+    (step 8) runs the pasted code at once; everyone else keeps the old version until step 20. Do not
+    set `ERP_URL` to TEST for this: script properties are shared by every deployment, so it would
+    point every installed copy at TEST. Trying a template on prod is safe, because rendering one stores
+    nothing and the add-on sends nothing.
+20. **Deploy → Manage deployments → the add-on deployment → Edit → Version: New version → Deploy.** The
+    Deployment ID stays the same.
+21. **Marketplace SDK → App Configuration → OAuth scopes**: add the same two. Save.
+22. **admin.google.com → Apps → Google Workspace Marketplace apps → ERPNext email capture**: Google
+    asks an administrator to accept added scopes for an admin-installed app. Accept them. Until then
+    the two template buttons fail for staff; logging keeps working.
 
 **Off switches**, fastest first: untick **Turn On Email Capture** in Email Capture Settings (every
 request refused at once); untick one person's **Email Capture User** row (it stays off until a System
@@ -331,6 +361,11 @@ for example after the project in step 6 was changed.
   has been clicked through in Gmail. Step 10 is that check.
 - **Attachment download by a teammate without a Communication role**, from the Account's timeline:
   check on TEST in step 10 with a second account.
+- **Templates in Gmail (v1.922.0) are not clicked through either.** Check on TEST: **Reply with a
+  template** on a customer thread opens a reply draft to the customer (also when the last message on
+  the thread is your own); **Insert a template** in a new email to a customer offers that Account's
+  records, puts the text at the cursor and, ticked, sets the subject. The compose window's form input
+  reaching **Insert** is the one Google behaviour the code assumes without a document to cite.
 - **The `hd` claim.** Google includes `hd` in ID tokens for Workspace accounts; capture refuses a token
   without it. Step 9–10 proves it for Apps Script's tokens.
 
@@ -357,6 +392,7 @@ for example after the project in step 6 was changed.
 |---|---|
 | `crm_enhancements/email_capture_rules.py` | Every rule that needs no database: address parsing, guards, block list, open records, subject tags, target choice, body and attachment caps, token claims. |
 | `crm_enhancements/email_capture.py` | Lookups and writes: settings, identity, Contact and Account matching, landing, sanitizing, attachments, undo, move, the two hook guards and the Communication `before_validate`, `validate` and `on_trash` hooks. |
+| `crm_enhancements/addon_templates.py` | Email Templates in Gmail (v1.922.0): which templates and records to offer for an email, and one template rendered as the person. |
 | `api/email_capture.py` | `addon` (the add-on's one URL) and the Desk Move button's two endpoints. |
 | `crm_enhancements/doctype/email_capture_settings/` | The settings (a Single, System Manager only). |
 | `crm_enhancements/doctype/email_capture_user/` | Who turned capture on, and who turned it off. |

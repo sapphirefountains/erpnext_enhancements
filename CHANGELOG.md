@@ -7,6 +7,79 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.922.0] - 2026-12-15
+
+Email Templates inside Gmail, through the email capture add-on: option P2 of
+`docs/email-templates-plan.md`, picked by the operations manager on 2026-12-15. Staff write most
+customer email in Gmail, so the template library from v1.921.0 now reaches them there. Stacked on
+v1.921.0, which holds the templates themselves.
+
+### Added
+
+- **Reply with a template**, a section on every card the add-on shows for an open thread. It lists
+  the templates that fit this email and the records they can draw on, and **Draft reply** / **Draft
+  reply all** open a Gmail reply draft holding the rendered template. The reply answers the newest
+  message on the thread that the person did not send, so a reply opened on their own last email still
+  goes to the customer.
+- **Insert a template** in Gmail's compose window (a `composeTrigger` with `draftAccess: METADATA`).
+  It reads the draft's To and Cc, matches them to an Account, and **Insert** puts the template at the
+  cursor (`IN_PLACE_INSERT`, so nothing already written is replaced) and, when **Use the template's
+  subject** is ticked, sets the subject.
+- Two add-on actions behind `api/email_capture.addon`, in `crm_enhancements/addon_templates.py`:
+  - `templates`: the outside addresses are matched to Contacts and an Account exactly as email
+    capture matches them; each offered template is listed once per record of its `reference_doctype`
+    on that Account the person can read (Opportunity, Quotation, Project, unpaid Sales Invoice,
+    maintenance contract and record, Rental Booking; up to six of each, newest first). A template with
+    no DocType is offered against the thread's Contacts and the Account, or once with nothing when
+    nobody matched. `missing` names the templates with no record here, so the card can say so.
+  - `render_template`: one template against one record, as the person, through frappe's own
+    `Email Template.get_formatted_email` with the record's fields, as the Desk composer does. Returns
+    the subject, the HTML and a plain-text twin.
+- The manifest asks for two more scopes: `gmail.addons.current.message.metadata` (the compose
+  window's recipients) and `gmail.addons.current.action.compose` (writing into a draft).
+
+### Which templates Gmail shows
+
+A template whose name is a team, a spaced hyphen and a title ("Sales - Quote follow-up"), with
+`use_html` off. That keeps ERPNext's stock templates (Leave Approval Notification and the like) and
+this app's HTML templates that code sends from out of the dropdown, and it lets a manager add a
+template in the Desk under the same naming without a release.
+
+### Security
+
+- **Every check runs before the record is loaded**: the template exists, the person can read it, it
+  is one Gmail offers, the record is of the template's DocType (or a Contact or the Account, for one
+  with none), and the person can read the record (DocType, then existence, then the record, through
+  `email_capture.can_read`, which never turns a refusal into an existence test). Records are listed
+  through `frappe.get_list`, so the person's own permissions decide what is offered.
+- **Nothing is stored and nothing is sent.** The add-on writes into a draft only when the person
+  presses a button, and `tests/test_email_capture.py` fails the build if `Code.gs` ever calls a send,
+  or if the manifest gains a scope that can send or reach the mailbox.
+- **No capture opt-in needed.** Rendering a template logs nothing, so the section shows before a person
+  turns capture on, and for a person a System Manager turned capture off for. **Turn On Email
+  Capture** in Email Capture Settings still stops every add-on request, templates included.
+
+### Why it works this way
+
+- **Gmail's compose window cannot share the draft's subject.** `draftAccess: METADATA` gives the
+  recipients only, and the subject is not among them, so Insert cannot tell whether the person has
+  written one. Hence a tick box, on by default, rather than a guess.
+- **A compose action must answer with a draft.** When ERPNext refuses to render, **Draft reply**
+  raises, and Gmail shows its own error; **Insert** answers with a notification instead.
+- **Test fixture:** `from erpnext_enhancements.crm_enhancements import addon_templates` reads the
+  package's attribute before `sys.modules`, so after the suite's fixture drops its modules the API kept
+  the previous test's copy, bound to the previous `frappe` stub, and a test passed alone but failed
+  in the run. The `env` fixture now imports it fresh before the API.
+
+### For the operations manager
+
+- **Merge v1.921.0 (#1625) first.** This branch is stacked on it; its templates are what Gmail offers.
+- **After the deploy, five clicks on the Google side** add the two scopes to the installed add-on:
+  `docs/customer-email-capture.md`, section 7, "Already installed before v1.922.0" (consent screen,
+  paste the two files, new deployment version, Marketplace SDK scopes, accept them in the Admin
+  console). If the add-on has not been set up yet, the ordinary setup there now lists seven scopes.
+- **Not yet clicked through in Gmail.** Section 8 of the same document lists what to check.
+
 ## [1.921.0] - 2026-12-15
 
 The personal email library: a shared set of starter Email Templates with merge fields, the helpers

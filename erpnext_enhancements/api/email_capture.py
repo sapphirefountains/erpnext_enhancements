@@ -34,6 +34,7 @@ import frappe
 from frappe import _
 from frappe.rate_limiter import rate_limit
 
+from erpnext_enhancements.crm_enhancements import addon_templates
 from erpnext_enhancements.crm_enhancements import email_capture as capture
 from erpnext_enhancements.crm_enhancements import email_capture_rules as rules
 from erpnext_enhancements.utils.user_rate_limit import enforce_user_rate
@@ -41,7 +42,20 @@ from erpnext_enhancements.utils.user_rate_limit import enforce_user_rate
 #: Calls one person may make in an hour. One log of a thread is two calls plus one per attachment.
 PER_USER_HOURLY = 600
 
-ACTIONS = ("lookup", "log", "attach_file", "undo", "move", "mine", "set_opt_in", "search_accounts")
+ACTIONS = (
+	"lookup",
+	"log",
+	"attach_file",
+	"undo",
+	"move",
+	"mine",
+	"set_opt_in",
+	"search_accounts",
+	# v1.922.0: Email Templates in Gmail (crm_enhancements/addon_templates.py). Read-only: they
+	# render a template as the person and store nothing, so they need no capture opt-in.
+	"templates",
+	"render_template",
+)
 
 
 def _refused(reason, message, log_title=None):
@@ -124,6 +138,12 @@ def _dispatch(action, user, cfg, p):
 		return capture.set_opt_in(user, p.get("enabled"))
 	if action == "search_accounts":
 		return capture.search_accounts(user, p.get("query"))
+	if action == "templates":
+		return addon_templates.templates(
+			user, cfg, messages=p.get("messages"), recipients=p.get("recipients"), account=p.get("account")
+		)
+	if action == "render_template":
+		return addon_templates.render_template(user, choice=p.get("choice"))
 	raise capture.CaptureRefused("bad_request", _("Unknown action."))
 
 

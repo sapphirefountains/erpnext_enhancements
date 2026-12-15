@@ -12,6 +12,11 @@
  *   ERPNext checks against Google's certificates and the client IDs in Email Capture Settings.
  *   The token travels in the JSON body: ERPNext refuses an Authorization header it does not know.
  *   There is no API key, password or other secret in this project, and none may be added.
+ * - Email Templates (v1.922.0): "Reply with a template" on an open thread, and "Insert a template"
+ *   in the compose window, put an ERPNext Email Template into a Gmail draft, rendered by ERPNext as
+ *   the person against a record of the thread's Account. Nothing is sent or stored: the person edits
+ *   the draft and sends it from Gmail. The compose window shares only the draft's recipients
+ *   (draftAccess METADATA), and the add-on writes into a draft only when the person presses a button.
  * - The ERPNext site is https://erp.sapphirefountains.com unless the script property ERP_URL
  *   names another (the TEST site, for a test deployment). Both are in appsscript.json's
  *   urlFetchWhitelist; any other address is refused by Apps Script itself.
@@ -57,6 +62,14 @@ function onHomepage(e) {
 
 function onGmailMessageOpen(e) {
   return [threadCard_(e, "", "")];
+}
+
+/** The compose window's "Insert a template": templates for the draft's recipients. */
+function onComposeTemplates(e) {
+  var recipients = draftRecipients_(e);
+  var r = call_("templates", { recipients: recipients });
+  if (!r.ok) return [errorCard_(r)];
+  return [templateCard_(r, "compose", JSON.stringify(recipients))];
 }
 
 // --- actions -------------------------------------------------------------------------------
@@ -157,6 +170,78 @@ function onMove(e) {
   return update_(threadCard_(e, param_(e, "account"), note), note);
 }
 
+function onTemplatesForThread(e) {
+  var thread = readThread_(e, false);
+  var r = call_("templates", { messages: thread.messages, account: param_(e, "account") || null });
+  if (!r.ok) return update_(errorCard_(r));
+  return push_(templateCard_(r, "reply", ""));
+}
+
+function onTemplatesPickAccount(e) {
+  var account = input_(e, "template_account");
+  var mode = param_(e, "mode");
+  var payload = { account: account || null };
+  if (mode === "compose") payload.recipients = JSON.parse(param_(e, "recipients") || "[]");
+  else payload.messages = readThread_(e, false).messages;
+  var r = call_("templates", payload);
+  if (!r.ok) return update_(errorCard_(r));
+  return update_(templateCard_(r, mode, param_(e, "recipients")));
+}
+
+/** "Draft reply": ERPNext renders the template, and Gmail opens a reply draft holding it. */
+function onDraftReply(e) {
+  return draftReply_(e, false);
+}
+
+function onDraftReplyAll(e) {
+  return draftReply_(e, true);
+}
+
+/** "Insert": the rendered template goes in at the cursor of the open draft, with its subject if asked. */
+function onInsertTemplate(e) {
+  var r = call_("render_template", { choice: input_(e, "template_choice") });
+  if (!r.ok) return notify_(r.message || "Something went wrong.");
+  var builder = CardService.newUpdateDraftActionResponseBuilder().setUpdateDraftBodyAction(
+    CardService.newUpdateDraftBodyAction()
+      .addUpdateContent(r.html, CardService.ContentType.MUTABLE_HTML)
+      .setUpdateType(CardService.UpdateDraftBodyType.IN_PLACE_INSERT)
+  );
+  if (input_(e, "use_subject") === "1" && r.subject) {
+    builder.setUpdateDraftSubjectAction(CardService.newUpdateDraftSubjectAction().addUpdateSubject(r.subject));
+  }
+  return builder.build();
+}
+
+function draftReply_(e, all) {
+  var r = call_("render_template", { choice: input_(e, "template_choice") });
+  // A compose action must answer with a draft; an error is shown to the person by Gmail.
+  if (!r.ok) throw new Error(r.message || "ERPNext could not render that template.");
+  GmailApp.setCurrentMessageAccessToken(e.gmail.accessToken);
+  var message = replyTarget_(GmailApp.getMessageById(e.gmail.messageId));
+  var options = { htmlBody: r.html };
+  var draft = all ? message.createDraftReplyAll(r.text, options) : message.createDraftReply(r.text, options);
+  return CardService.newComposeActionResponseBuilder().setGmailDraft(draft).build();
+}
+
+/**
+ * The message a reply answers: the newest one on the thread that the person did not send, so a reply
+ * opened on their own last email still goes to the customer. The open message when every one is theirs.
+ */
+function replyTarget_(open) {
+  var me = String(Session.getEffectiveUser().getEmail() || "").toLowerCase();
+  var messages = open.getThread().getMessages().filter(function (m) { return !m.isDraft() && !m.isInTrash(); });
+  for (var i = messages.length - 1; i >= 0; i--) {
+    if (me && String(messages[i].getFrom() || "").toLowerCase().indexOf(me) < 0) return messages[i];
+  }
+  return open;
+}
+
+/** The draft's To and Cc, which Gmail shares with draftAccess METADATA. */
+function draftRecipients_(e) {
+  var g = (e && e.gmail) || {};
+  return (g.toRecipients || []).concat(g.ccRecipients || []);
+}
+
 // --- cards ---------------------------------------------------------------------------------
 
 function threadCard_(e, account, notice) {
@@ -170,12 +255,14 @@ function threadCard_(e, account, notice) {
 
   if (r.status === "skip") {
     card.addSection(CardService.newCardSection().addWidget(text_(SKIP[r.reason] || "Not logged.")));
+    card.addSection(templateSection_(""));
     return card.build();
   }
 
   if (r.status === "unknown" || r.status === "pick_account") {
     card.addSection(pickAccountSection_(r));
     card.addSection(logStateSection_(r, ""));
+    card.addSection(templateSection_(""));
     return card.build();
   }
 
@@ -218,6 +305,7 @@ function threadCard_(e, account, notice) {
   card.addSection(targetSection);
 
   card.addSection(logStateSection_(r, r.account.name));
+  card.addSection(templateSection_(r.account.name));
   return card.build();
 }
 
@@ -288,7 +376,9 @@ function optInCard_(home, canOptIn) {
   if (!canOptIn) {
     // A System Manager turned it off for this person; only they can turn it back on (ERPNext refuses too).
     section.addWidget(text_(TURNED_OFF));
-    return CardService.newCardBuilder().setHeader(header_("ERPNext email capture")).addSection(section).build();
+    var off = CardService.newCardBuilder().setHeader(header_("ERPNext email capture")).addSection(section);
+    if (!home) off.addSection(templateSection_(""));
+    return off.build();
   }
   section
     .addWidget(
@@ -298,7 +388,77 @@ function optInCard_(home, canOptIn) {
       )
     )
     .addWidget(button_("Turn on email capture for me", "onOptIn", { enabled: "1", home: home ? "1" : "" }, true));
-  return CardService.newCardBuilder().setHeader(header_("ERPNext email capture")).addSection(section).build();
+  var card = CardService.newCardBuilder().setHeader(header_("ERPNext email capture")).addSection(section);
+  // Templates log nothing, so they do not wait for the person to turn capture on.
+  if (!home) card.addSection(templateSection_(""));
+  return card.build();
+}
+
+/** The thread card's way in to the templates. Templates log nothing, so it needs no opt-in. */
+function templateSection_(account) {
+  return CardService.newCardSection()
+    .setHeader("Write a reply")
+    .addWidget(text_("Start a reply from an ERPNext email template, filled in from this Account's records."))
+    .addWidget(button_("Reply with a template", "onTemplatesForThread", { account: account || "" }));
+}
+
+/**
+ * Pick a template and the record it draws on. ``mode`` is "reply" (a contextual card: the buttons open
+ * a reply draft) or "compose" (the compose window: the button inserts at the cursor).
+ */
+function templateCard_(r, mode, recipientsJson) {
+  var card = CardService.newCardBuilder().setHeader(
+    header_("ERPNext email templates", r.account ? r.account.title || r.account.name : "No Account matched")
+  );
+  if (!r.account && r.account_choices.length > 1) {
+    var accounts = CardService.newSelectionInput()
+      .setType(CardService.SelectionInputType.DROPDOWN)
+      .setTitle("These people belong to several Accounts")
+      .setFieldName("template_account");
+    r.account_choices.forEach(function (a, i) {
+      accounts.addItem(a.title || a.name, a.name, i === 0);
+    });
+    card.addSection(
+      CardService.newCardSection()
+        .addWidget(accounts)
+        .addWidget(button_("Use this Account", "onTemplatesPickAccount", { mode: mode, recipients: recipientsJson || "" }))
+    );
+  }
+  var section = CardService.newCardSection().setHeader("Template");
+  if (!r.choices.length) {
+    section.addWidget(text_("No template fits this email yet."));
+  } else {
+    var dropdown = CardService.newSelectionInput()
+      .setType(CardService.SelectionInputType.DROPDOWN)
+      .setFieldName("template_choice");
+    r.choices.forEach(function (c, i) {
+      dropdown.addItem(c.label, c.value, i === 0);
+    });
+    section.addWidget(dropdown);
+    if (mode === "compose") {
+      section.addWidget(
+        CardService.newSelectionInput()
+          .setType(CardService.SelectionInputType.CHECK_BOX)
+          .setFieldName("use_subject")
+          .addItem("Use the template's subject", "1", true)
+      );
+      section.addWidget(button_("Insert", "onInsertTemplate", {}, true));
+    } else {
+      section.addWidget(
+        CardService.newButtonSet()
+          .addButton(composeButton_("Draft reply", "onDraftReply", true))
+          .addButton(composeButton_("Draft reply all", "onDraftReplyAll", false))
+      );
+    }
+    section.addWidget(text_("<i>You can change anything in the draft before you send it. Fill in the parts in [brackets].</i>"));
+  }
+  if (r.missing && r.missing.length) {
+    section.addWidget(
+      text_("<i>Not offered here, because this Account has no record for them: " + esc_(r.missing.join(", ")) + ".</i>")
+    );
+  }
+  card.addSection(section);
+  return card.build();
 }
 
 function homeCard_(notice) {
@@ -543,6 +703,23 @@ function update_(card, notice) {
   var builder = CardService.newActionResponseBuilder().setNavigation(CardService.newNavigation().updateCard(card));
   if (notice) builder.setNotification(CardService.newNotification().setText(notice));
   return builder.build();
+}
+
+function push_(card) {
+  return CardService.newActionResponseBuilder().setNavigation(CardService.newNavigation().pushCard(card)).build();
+}
+
+function notify_(message) {
+  return CardService.newActionResponseBuilder().setNotification(CardService.newNotification().setText(message)).build();
+}
+
+/** A button that opens a Gmail reply draft (its callback returns a ComposeActionResponse). */
+function composeButton_(label, fn, filled) {
+  var b = CardService.newTextButton()
+    .setText(label)
+    .setComposeAction(CardService.newAction().setFunctionName(fn), CardService.ComposedEmailType.REPLY_AS_DRAFT);
+  if (filled) b.setTextButtonStyle(CardService.TextButtonStyle.FILLED);
+  return b;
 }
 
 function header_(title, subtitle) {
