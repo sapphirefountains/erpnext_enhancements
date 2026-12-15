@@ -46,6 +46,7 @@ tests. No schema change, no patch.
     The wiring tests expect both events. Against the old hooks entry, four tests fail.
 - **Not changed here:** Kremio Connect's own install rule. That fix belongs in kremio-connect.
   Production does not have Kremio Connect yet, and this release must be live there before it does.
+
 ## [1.920.2] - 2026-12-15
 
 The operations manager asked for email templates in ERPNext, both for branded mass campaigns and for
