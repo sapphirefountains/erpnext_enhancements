@@ -126,6 +126,17 @@ new Python package. Not run on a bench, and no email of any kind was sent while 
   - **The UTM Campaign is part of the approval fingerprint**: the website links are tagged with it.
     What the fingerprint does not cover is listed in the guide: the Email Account's footer, the
     advertisement notice, and Newsletter fields the content prints through `{{ doc.<field> }}`.
+- **Second re-review fixes before merge.**
+  - **The person who created an audience, or saved it last, can no longer approve a campaign that
+    sends to it** (`audiences.editors_of`, `rules.approval_problems`). A Newsletter Manager may edit
+    an audience, and every approver holds that role, so an approver could widen a recipe, reload and
+    approve a fingerprint that matched only their own recipe: nobody else would have seen the wider
+    list. *Check list* and *Fill Email Group* now record their counts, and the first fill its Email
+    Group, without changing the audience's `modified_by`, so pressing them is not a change.
+  - **The guide says exactly what stops a send.** Only a change to a recipe does. People added to the
+    Email Group after the approval, by hand, by a sign-up form or by a fill of the same recipe, still
+    receive the campaign, because each run sends to the group's members as they stand then. The
+    behaviour is unchanged.
 
 ## [1.927.0] - 2026-12-15
 

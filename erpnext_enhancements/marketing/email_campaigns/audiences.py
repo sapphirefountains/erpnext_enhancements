@@ -201,7 +201,9 @@ def _record(doc, result, filled=False):
 	}
 	if filled:
 		values["last_filled_on"] = now
-	doc.db_set(values)
+	# Counts, not a change to the recipe: ``modified_by`` stays the person who last saved the audience,
+	# whom the approval rule keeps from approving a campaign that sends to it (``editors_of``).
+	doc.db_set(values, update_modified=False)
 
 
 def _group_for(doc):
@@ -229,7 +231,8 @@ def _group_for(doc):
 			title=_("Not filled"),
 		)
 	group = frappe.get_doc({"doctype": GROUP, "title": title}).insert(ignore_permissions=True).name
-	doc.db_set("email_group", group)
+	# Made by the first Fill, not by a save: like the counts, it leaves ``modified_by`` alone.
+	doc.db_set("email_group", group, update_modified=False)
 	return group
 
 
@@ -323,6 +326,18 @@ def recipes_for(newsletter):
 		doc = frappe.get_doc(DOCTYPE, name)
 		recipes[name] = {field: doc.get(field) for field in RECIPE_FIELDS}
 	return recipes
+
+
+def editors_of(newsletter):
+	"""Who created, and who last saved, each audience the campaign's refill would use, for the
+	approval rule (``rules.approval_problems``). Check and Fill write their counts without touching
+	``modified_by`` (``_record``), so pressing them to see an audience's size does not count as a
+	change."""
+	editors = []
+	for name in _audiences_of(newsletter):
+		doc = frappe.get_doc(DOCTYPE, name)
+		editors.append({"audience": name, "owner": doc.get("owner"), "modified_by": doc.get("modified_by")})
+	return editors
 
 
 def reviewed(newsletter):

@@ -2955,6 +2955,70 @@ def test_an_audience_widened_while_the_approver_reads_is_not_approved(env, monke
 	assert not env.rules.approval_stale(env.audiences.reviewed(doc))
 
 
+def test_the_author_or_last_editor_of_an_audience_cannot_approve_its_campaign(rules):
+	doc = _campaign(modified_by="editor@example.com")
+	editors = [{"audience": "Commercial", "owner": "maker@example.com", "modified_by": "widener@example.com"}]
+	for user, says in (
+		("maker@example.com", "you wrote its audience Commercial"),
+		(" Maker@Example.com", "you wrote its audience Commercial"),
+		("widener@example.com", "you made the latest change to its audience Commercial"),
+		("WIDENER@example.com ", "you made the latest change to its audience Commercial"),
+	):
+		problems = rules.approval_problems(doc, user, ["Marketing Manager"], True, True, editors)
+		assert any(says in p for p in problems), (user, problems)
+	ok = rules.approval_problems(doc, "approver@example.com", ["Marketing Manager"], True, True, editors)
+	assert ok == []
+
+
+def test_an_approver_who_widened_the_audience_cannot_approve(env, monkeypatch):
+	# The author writes a campaign for an audience; an approver, who may edit audiences as a Newsletter
+	# Manager, widens it, reloads, and approves: the fingerprint matches their own recipe, so the wider
+	# list would be seen by nobody else.
+	_browser(env, monkeypatch)
+	audience, doc = _audience_campaign(env, monkeypatch, status="Draft")
+	doc.custom_approved_by = doc.custom_approval_hash = None
+	doc.modified, doc.modified_by = "2026-12-15 09:00:00", "author@example.com"
+	audience.owner, audience.modified_by = "author@example.com", "approver@example.com"
+	audience.relationship = "Any Account"
+	env.frappe.roles = ["Marketing Manager"]
+	env.frappe.session.user = "approver@example.com"
+	with pytest.raises(ValidationError, match="latest change to its audience Maintenance customers"):
+		_newsletter(env, name="NEWS-1").approve_campaign(
+			modified="2026-12-15 09:00:00", fingerprint=_shown(env)
+		)
+	assert doc.custom_campaign_status == "Draft" and doc.db_sets == []
+	# Nor may the person who created the audience.
+	audience.owner, audience.modified_by = "approver@example.com", "author@example.com"
+	with pytest.raises(ValidationError, match="you wrote its audience Maintenance customers"):
+		_newsletter(env, name="NEWS-1").approve_campaign(
+			modified="2026-12-15 09:00:00", fingerprint=_shown(env)
+		)
+	# Someone who touched neither approves it.
+	audience.owner = "author@example.com"
+	env.frappe.session.user = "second@example.com"
+	_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 09:00:00", fingerprint=_shown(env))
+	assert doc.custom_campaign_status == "Approved"
+
+
+def test_check_and_fill_leave_the_audiences_last_editor_alone(env, monkeypatch):
+	# Pressing Check to see an audience's size is not a change to it; were it one, an approver who
+	# looked would be refused as its last editor.
+	_recipe_finds(env, monkeypatch, ["pat@example.com"])
+	doc = _audience(env)
+	calls = []
+	write = doc.db_set
+
+	def db_set(field, value=None, *a, **k):
+		calls.append(k)
+		return write(field, value, *a, **k)
+
+	doc.db_set = db_set
+	env.audiences.check(doc.name)
+	env.audiences.fill(doc.name)
+	assert len(calls) == 3, "the check's counts, the first fill's group, the fill's counts"
+	assert all(k.get("update_modified") is False for k in calls), calls
+
+
 def _audience_controller(**values):
 	module = importlib.import_module(
 		"erpnext_enhancements.marketing.doctype.campaign_audience.campaign_audience"

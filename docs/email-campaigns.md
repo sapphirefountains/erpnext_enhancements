@@ -43,8 +43,8 @@ customer Contacts (they keep their address in `custom_email`).
    works while sending is switched off.
 3. **Approve.** A Marketing Manager presses *Approve*. The rule is the Social Post rule
    (`marketing/publish/workflow.py`): from a signed-in browser (never an API key, token or job),
-   never the author, never the person who made the latest change, and only for the version they
-   opened. The approval records who, when and a fingerprint of everything reviewed: subject,
+   never the author, never the person who made the latest change, never the person who created or
+   last saved one of its audiences, and only for the version they opened. The approval records who, when and a fingerprint of everything reviewed: subject,
    content, sender, Reply-To, pillar, UTM Campaign, Email Groups and attachments. **Any later change
    to those takes the approval back** and the campaign returns to Draft. It does not cover what lies
    outside the campaign: the Email Account's own footer, the advertisement notice in Marketing Email
@@ -135,14 +135,21 @@ campaign does not start. Consent is checked again for each address as it is queu
 **The approval covers each audience's recipe.** The fingerprint a Marketing Manager approves holds
 the recipe of every audience that fills one of the campaign's Email Groups (`audiences.reviewed`).
 Change a recipe, or add or delete such an audience, and the campaign needs approving again before
-*Start sending* goes; a sending run stops a campaign whose audience changed mid-send, because a fill
-by hand would otherwise send the rest to people nobody approved. Edit an audience that an approved
-campaign uses only when that campaign should go back for approval. *Approve* checks the recipes as
+*Start sending* goes, and a sending run stops a campaign whose recipe changed mid-send. **Only a
+change to a recipe stops it.** The Email Group's members are not part of the approval: each run
+sends to the group's members as they stand then (`sending.outstanding`, through the Newsletter's own
+`get_recipients`), so someone added to the group after the approval, by hand, by a sign-up form or by
+a *Fill Email Group* with the same recipe, still receives the campaign, with consent checked for
+them as for everyone. Edit an audience that an approved campaign uses only when that campaign should
+go back for approval. *Approve* checks the recipes as
 the form was given them when it was drawn: the form sends that fingerprint back, and an audience
 saved while the approver was reading (it does not touch the Newsletter, so the Newsletter's own
 version cannot show it) refuses the approval until the form is reloaded. The Draft line names the
-audiences whose recipes the approval covers.
-Newsletter Manager and System Manager
+audiences whose recipes the approval covers. The person who created an audience, or saved it last,
+cannot approve a campaign that sends to it, as they cannot approve one they wrote: the recipe
+decides who receives it, and a Newsletter Manager may edit one. *Check list* and *Fill Email Group*
+record their counts without changing who saved it last, so pressing them to see an audience's size
+does not count. Newsletter Manager and System Manager
 make and fill audiences; Marketing Manager can read them. A recipe that can find nobody (no Account
 type ticked, neither Accounts nor Leads included) is refused when it is saved.
 

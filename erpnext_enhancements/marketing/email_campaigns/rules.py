@@ -288,11 +288,17 @@ def content_unapproved(doc):
 	return not doc.get("custom_approval_hash") or doc.get("custom_approval_hash") != approval_hash(doc)
 
 
-def approval_problems(doc, user, roles, browser, unchanged):
+def approval_problems(doc, user, roles, browser, unchanged, audience_editors=()):
 	"""Why ``user`` cannot approve the campaign ``doc``; empty means they can.
 
 	The Social Post rule (``marketing/publish/workflow.py``), applied to email: a Marketing Manager,
 	from a signed-in browser, never the author or the last editor, and only the version they opened.
+
+	``audience_editors`` holds ``{"audience", "owner", "modified_by"}`` for each audience whose recipe
+	the campaign sends to (``audiences.editors_of``). The recipe decides who receives the campaign and
+	the approval covers it, so the person who wrote it, or saved it last, is an author of the campaign
+	too: a Newsletter Manager may edit an audience, and an approver who widened one would otherwise be
+	the only person to have seen the wider list.
 	"""
 	problems = []
 	if APPROVER_ROLE not in roles:
@@ -311,6 +317,14 @@ def approval_problems(doc, user, roles, browser, unchanged):
 		problems.append("you wrote it, so someone else must approve it")
 	elif _person(user) == _person(doc.get("modified_by")):
 		problems.append("you made the latest change to it, so someone else must approve it")
+	for editor in audience_editors or ():
+		audience = editor.get("audience")
+		if _person(user) == _person(editor.get("owner")):
+			problems.append(f"you wrote its audience {audience}, so someone else must approve it")
+		elif _person(user) == _person(editor.get("modified_by")):
+			problems.append(
+				f"you made the latest change to its audience {audience}, so someone else must approve it"
+			)
 	if not unchanged:
 		problems.append("it changed after you opened it; reload it and review it again")
 	return problems
