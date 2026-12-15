@@ -236,6 +236,17 @@ new Python package. Not run on a bench, and no email of any kind was sent while 
   - **The UTM Campaign is part of the approval fingerprint**: the website links are tagged with it.
     What the fingerprint does not cover is listed in the guide: the Email Account's footer, the
     advertisement notice, and Newsletter fields the content prints through `{{ doc.<field> }}`.
+- **Second re-review fixes before merge.**
+  - **The person who created an audience, or saved it last, can no longer approve a campaign that
+    sends to it** (`audiences.editors_of`, `rules.approval_problems`). A Newsletter Manager may edit
+    an audience, and every approver holds that role, so an approver could widen a recipe, reload and
+    approve a fingerprint that matched only their own recipe: nobody else would have seen the wider
+    list. *Check list* and *Fill Email Group* now record their counts, and the first fill its Email
+    Group, without changing the audience's `modified_by`, so pressing them is not a change.
+  - **The guide says exactly what stops a send.** Only a change to a recipe does. People added to the
+    Email Group after the approval, by hand, by a sign-up form or by a fill of the same recipe, still
+    receive the campaign, because each run sends to the group's members as they stand then. The
+    behaviour is unchanged.
 
 ## [1.927.0] - 2026-12-15
 
@@ -311,9 +322,8 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
 - `tests/test_email_campaigns.py`, a bench-free pytest suite. It covers the consent
   rules, signing, both endpoints, header folding, rendering and queueing, every Newsletter action, the
   settings, and the wiring in `hooks.py` and the fixtures. `tests/test_email_design.py` gains a footer
-  case. Its CI step is added to `.github/workflows/ci-suites.yml` at merge, because `ci.yml` is at
-  GitHub's 500 KB workflow-file limit; `tests/test_suites_are_in_ci.py` allows it to be absent until
-  then.
+  case. CI runs it in its own pytest step at the end of `unit-tests-2` in
+  `.github/workflows/ci-suites.yml`, not `ci.yml`, which is at GitHub's 500 KB workflow-file limit.
 
 ### Notes
 

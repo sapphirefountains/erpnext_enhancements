@@ -146,7 +146,12 @@ class CampaignNewsletter:
 			and str(fingerprint) == current
 		)
 		problems = rules.approval_problems(
-			doc.as_dict(), user, frappe.get_roles(user), approval.browser_request(), unchanged
+			doc.as_dict(),
+			user,
+			frappe.get_roles(user),
+			approval.browser_request(),
+			unchanged,
+			audience_editors=audiences.editors_of(doc),
 		)
 		_refuse(problems, _("Not approved"))
 		doc.db_set(
