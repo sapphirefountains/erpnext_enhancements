@@ -71,6 +71,14 @@
 		"caller": "website contact form relay",
 		"check": "shared secret header, honeypot, rate limit"
 	},
+	"erpnext_enhancements.marketing.email_campaigns.unsubscribe.confirm": {
+		"caller": "The Unsubscribe button on /email-preferences, opened from a campaign email's footer link",
+		"check": "HMAC-SHA256 signature over the address and campaign under the site secret (email_campaigns.links.verify); POST only; rate limit 30 an hour per IP; session CSRF token for a signed-in user"
+	},
+	"erpnext_enhancements.marketing.email_campaigns.unsubscribe.one_click": {
+		"caller": "The recipient's mail provider (Gmail, Yahoo, Apple Mail), from a campaign email's List-Unsubscribe header (RFC 8058 one-click)",
+		"check": "HMAC-SHA256 signature over the address and campaign under the site secret (email_campaigns.links.verify); POST only; rate limit 600 an hour per IP; never writes Email Unsubscribe"
+	},
 	"erpnext_enhancements.mdm_integration.webhooks.handle_webhook": {
 		"caller": "device management provider webhook",
 		"check": "shared secret header, rate limit"
