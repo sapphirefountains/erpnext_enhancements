@@ -1832,3 +1832,7 @@ erpnext_enhancements.patches.clear_blank_assign_json
 # each declared default only where tabSingles has no row (the v1.480.0 backfill's function, without its
 # one-time policy flips). Cannot raise; safe twice.
 erpnext_enhancements.patches.backfill_time_clock_notice_defaults
+# v1.922.0 -- Plan a Trip makes a hotel on the room card: the Supplier Group "Lodging" it is filed under, a leaf
+# under "All Supplier Groups". Insert-only (an existing group of that name is left alone); moves no Supplier into it.
+# Writes one production record: needs the operations manager's OK before merge. Wrapped; cannot raise; safe twice.
+erpnext_enhancements.patches.seed_lodging_supplier_group

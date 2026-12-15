@@ -4414,6 +4414,16 @@ jobs:
       # its own `frappe` stub.
       - name: Plan a Trip (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_travel_planner -v
+      # v1.922.0, a hotel and its address made on Plan a Trip's room card
+      # (travel_management/hotels.py). Guards an Address that is linked to the hotel but is not
+      # its primary address (so no trip prints it), a second Supplier for a hotel already in the
+      # system (same name refused; a similar name or the same street offered first), a planner
+      # without Supplier and Address rights getting one made anyway (no ignore_permissions), a
+      # map pin that outlives a corrected address, a correction aimed at an address that is no
+      # longer the hotel's, and the page calling a method the server does not have. Own step: it
+      # installs its own `frappe` stub.
+      - name: Plan a Trip hotels (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_travel_hotels -v
       # Trip views: Plan a Trip's Overview / Grid / Compare / View-as, /itinerary?as=, and
       # the itinerary email preview. Guards money reaching a crew member's payload ("all but
       # money" is enforced by what the server sends, not by the page hiding it), a preview
