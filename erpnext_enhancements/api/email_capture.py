@@ -53,6 +53,9 @@ ACTIONS = (
 	"search_accounts",
 	# v1.926.0: the record picker. Read-only, like lookup: one Account's records of one type.
 	"records",
+	# v1.927.0: keep a thread logged. "log" with ``watched`` logs a kept-logged thread's new emails.
+	"watch",
+	"unwatch",
 	# v1.922.0: Email Templates in Gmail (crm_enhancements/addon_templates.py). Read-only: they
 	# render a template as the person and store nothing, so they need no capture opt-in.
 	"templates",
@@ -125,6 +128,10 @@ def _dispatch(action, user, cfg, p):
 	if action == "lookup":
 		return capture.describe(user, cfg, p.get("thread_id"), p.get("messages"), p.get("account"))
 	if action == "log":
+		if p.get("watched") in (1, True, "1"):
+			# Where they go is ERPNext's to say (the person's newest capture on the thread), so the
+			# add-on's Account and record are not even read.
+			return capture.log_watched(user, cfg, p.get("thread_id"), p.get("messages"))
 		return capture.log_thread(
 			user, cfg, p.get("thread_id"), p.get("messages"), p.get("account"), p.get("target")
 		)
@@ -136,6 +143,10 @@ def _dispatch(action, user, cfg, p):
 		return capture.move(user, p.get("message_ids"), p.get("target"))
 	if action == "mine":
 		return capture.mine(user, p.get("limit"))
+	if action == "watch":
+		return capture.watch(user, p.get("thread_id"), p.get("subject"))
+	if action == "unwatch":
+		return capture.unwatch(user, p.get("thread_id"), p.get("name"))
 	if action == "set_opt_in":
 		return capture.set_opt_in(user, p.get("enabled"))
 	if action == "search_accounts":

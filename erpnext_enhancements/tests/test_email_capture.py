@@ -1199,7 +1199,7 @@ def test_undo_finds_only_the_persons_own_rows_and_deletes_for_good(env):
 	env.frappe.get_all = get_all
 	env.frappe.delete_doc = lambda *a, **k: deleted.append((a, k))
 	out = env.capture.undo(STAFF, ["<m2@acme.example>"])
-	assert out == {"ok": True, "removed": 1}
+	assert out == {"ok": True, "removed": 1, "stopped_watching": 0}
 	assert seen["captured_by"] == STAFF
 	assert seen["message_id"] == ["in", ["m2@acme.example"]]
 	(args, kwargs) = deleted[0]
@@ -2468,3 +2468,428 @@ def test_the_add_on_offers_exactly_the_kinds_erpnext_lists(rules):
 	# The finder redraws through one handler, and the Account rides along on it.
 	assert 'action_("onFindRecords", { account: account })' in code
 	assert code.count("setOnChangeAction(find)") == 2
+
+
+# ------------------------------------------------------------- keeping a thread logged (v1.927.0)
+
+COLLEAGUE = "test-service@sapphirefountains.com"
+
+
+def _matches(row, filters):
+	for field, wanted in (filters or {}).items():
+		if isinstance(wanted, list) and wanted and wanted[0] == "in":
+			if row.get(field) not in wanted[1]:
+				return False
+		elif row.get(field) != wanted:
+			return False
+	return True
+
+
+@pytest.fixture()
+def kept(env, world, monkeypatch):
+	"""The world, plus this person's capture on Gmail thread t1 and an in-memory Watched Email Thread
+	table. Captures are listed newest first, as ``order_by="creation desc"`` reads them."""
+	rules = env.rules
+	state = world
+	state.watches = {}
+	state.captures = [
+		_Dict(
+			name="CE-1",
+			message_id="m1@sapphirefountains.com",
+			communication="COMM-1",
+			captured_by=STAFF,
+			gmail_thread_id="t1",
+			account="ACME",
+			target_doctype="Project",
+			target_name="PRJ-00001",
+		)
+	]
+	state.deleted = []
+	frappe = env.frappe
+
+	def add_watch(user, thread_id, **over):
+		row = _Dict(
+			name=rules.watch_name(user, thread_id),
+			user=user,
+			gmail_thread_id=thread_id,
+			subject="Pump quote",
+			logged_count=0,
+			last_logged=None,
+			last_checked=None,
+		)
+		row.update(over)
+		state.watches[row.name] = row
+		return row
+
+	state.add_watch = add_watch
+
+	def get_all(doctype, filters=None, fields=None, pluck=None, limit=None, **k):
+		if doctype == "Captured Email":
+			rows = [r for r in state.captures if _matches(r, filters)]
+		elif doctype == "Watched Email Thread":
+			rows = [r for r in state.watches.values() if _matches(r, filters)]
+		else:
+			return []
+		rows = rows[:limit] if limit else rows
+		return [r[pluck] for r in rows] if pluck else rows
+
+	def get_value(doctype, filters=None, fields=None, as_dict=False, **k):
+		if doctype != "Watched Email Thread":
+			return None
+		found = [r for r in state.watches.values() if _matches(r, filters)]
+		return _Dict(found[0]) if found else None
+
+	def delete(doctype, filters):
+		assert doctype == "Watched Email Thread"
+		for row in [r for r in state.watches.values() if _matches(r, filters)]:
+			del state.watches[row.name]
+
+	def set_value(doctype, name, values, update_modified=True):
+		assert doctype == "Watched Email Thread" and update_modified is False
+		state.watches[name].update(values)
+
+	frappe.get_all = get_all
+	frappe.db.get_value = get_value
+	frappe.db.delete = delete
+	frappe.db.set_value = set_value
+	frappe.db.count = lambda doctype, filters: len(get_all(doctype, filters))
+	frappe.delete_doc = lambda *a, **k: state.deleted.append((a, k))
+
+	class WatchDoc(FakeDoc):
+		def insert(self, ignore_permissions=False):
+			name = rules.watch_name(self.data["user"], self.data["gmail_thread_id"])
+			if name in state.watches:
+				raise DuplicateEntryError(name)
+			state.log.append(("insert", "Watched Email Thread", dict(self.data), None, ignore_permissions))
+			add_watch(self.data["user"], self.data["gmail_thread_id"], subject=self.data.get("subject"))
+			return self
+
+	frappe.get_doc = lambda data, *a, **k: (
+		WatchDoc(data, state.log)
+		if data.get("doctype") == "Watched Email Thread"
+		else FakeDoc(data, state.log)
+	)
+	return state
+
+
+def test_a_watch_is_one_row_per_person_and_thread(rules):
+	name = rules.watch_name(STAFF, "18c2f0a1b2")
+	assert name.startswith("WET-") and len(name) == 24
+	assert name == rules.watch_name(STAFF.upper(), " 18c2f0a1b2 ")
+	assert name != rules.watch_name(COLLEAGUE, "18c2f0a1b2")
+	assert name != rules.watch_name(STAFF, "18c2f0a1b3")
+	assert rules.MAX_WATCHES == 50
+
+
+def test_the_controller_names_a_watch_by_person_and_thread(env):
+	module = importlib.import_module(
+		"erpnext_enhancements.crm_enhancements.doctype.watched_email_thread.watched_email_thread"
+	)
+	doc = module.WatchedEmailThread(user=STAFF, gmail_thread_id="t1")
+	doc.autoname()
+	assert doc.name == env.rules.watch_name(STAFF, "t1")
+
+
+def test_watched_email_thread_is_made_by_code_and_read_by_its_owner():
+	meta = _doctype("watched_email_thread")
+	assert meta["module"] == "CRM Enhancements"
+	assert meta["in_create"] == 1 and meta["naming_rule"] == "By script"
+	fields = {f["fieldname"]: f for f in meta["fields"]}
+	assert fields["user"]["fieldtype"] == "Link" and fields["user"]["options"] == "User"
+	assert fields["user"]["reqd"] == 1 and fields["gmail_thread_id"]["reqd"] == 1
+	# It names no Account or record: where new emails go is read from the person's captures.
+	assert not {"account", "target_doctype", "target_name"} & set(fields)
+	perms = {p["role"]: p for p in meta["permissions"]}
+	assert set(perms) == {"System Manager", "Desk User"}
+	assert perms["Desk User"]["if_owner"] == 1 and perms["Desk User"]["delete"] == 1
+	for p in perms.values():
+		assert not p.get("create") and not p.get("write")
+
+
+def test_watch_needs_capture_on_a_thread_and_one_of_its_emails_logged_by_the_person(env, kept):
+	kept.opted_in = False
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.watch(STAFF, "t1")
+	assert caught.value.reason == "opt_in"
+	kept.opted_in = True
+	for thread_id in ("", None, 42):
+		with pytest.raises(env.capture.CaptureRefused) as caught:
+			env.capture.watch(STAFF, thread_id)
+		assert caught.value.reason == "bad_request"
+	# A colleague's capture on "the same" thread is in another mailbox: it says nothing about this one.
+	kept.captures[0].captured_by = COLLEAGUE
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.watch(STAFF, "t1")
+	assert caught.value.reason == "not_logged"
+	assert kept.watches == {} and _inserts(kept) == []
+
+
+def test_watch_makes_one_row_per_thread_and_asking_again_changes_nothing(env, kept):
+	assert env.capture.watch(STAFF, "t1", "<b>Pump</b> quote<script>x()</script>") == {
+		"ok": True,
+		"watching": True,
+	}
+	(entry,) = _inserts(kept, "Watched Email Thread")
+	assert entry[2]["user"] == STAFF and entry[2]["gmail_thread_id"] == "t1"
+	assert entry[2]["subject"] == "Pump quote", "a sender wrote the subject: it is stored as plain text"
+	assert entry[4] is True, "inserted past permissions, after the checks above"
+	assert list(kept.watches) == [env.rules.watch_name(STAFF, "t1")]
+	assert env.capture.watch(STAFF, "t1", "Pump quote") == {"ok": True, "watching": True}
+	assert len(_inserts(kept, "Watched Email Thread")) == 1
+
+
+def test_watch_caps_the_threads_one_person_keeps_logged(env, kept):
+	for i in range(env.rules.MAX_WATCHES - 2):
+		kept.add_watch(STAFF, f"other-{i}")
+	for i in range(5):
+		kept.add_watch(COLLEAGUE, f"theirs-{i}")  # a colleague's count is not this person's
+	for thread_id in ("t2", "t3"):
+		kept.captures.append(_Dict(kept.captures[0], gmail_thread_id=thread_id))
+	env.capture.watch(STAFF, "t1")
+	env.capture.watch(STAFF, "t2")  # the fiftieth
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.watch(STAFF, "t3")
+	assert caught.value.reason == "too_many"
+
+
+def test_unwatch_finds_only_the_persons_own_rows(env, kept):
+	mine = kept.add_watch(STAFF, "t1")
+	theirs = kept.add_watch(COLLEAGUE, "t1")
+	assert env.capture.unwatch(STAFF, name=theirs.name) == {"ok": True, "stopped": 0}
+	assert env.capture.unwatch(STAFF, thread_id="t1") == {"ok": True, "stopped": 1}
+	assert list(kept.watches) == [theirs.name]
+	kept.add_watch(STAFF, "t1")
+	assert env.capture.unwatch(STAFF, name=mine.name) == {"ok": True, "stopped": 1}
+	for bad in ({}, {"thread_id": ""}, {"name": ["x"]}):
+		with pytest.raises(env.capture.CaptureRefused) as caught:
+			env.capture.unwatch(STAFF, **bad)
+		assert caught.value.reason == "bad_request"
+
+
+def test_a_watched_log_goes_where_the_persons_newest_capture_went(env, kept):
+	kept.add_watch(STAFF, "t1", logged_count=3)
+	# An older capture went elsewhere; the newest one, first in the list, decides.
+	kept.captures.append(_Dict(kept.captures[0], target_doctype=None, target_name=None))
+	out = env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["landed_on"] == {"doctype": "Project", "name": "PRJ-00001"}
+	comms = [e[2] for e in _inserts(kept, "Communication")]
+	assert len(comms) == 2
+	assert {(c["reference_doctype"], c["reference_name"]) for c in comms} == {("Project", "PRJ-00001")}
+	row = kept.watches[env.rules.watch_name(STAFF, "t1")]
+	assert row.logged_count == 5
+	assert row.last_logged == row.last_checked == datetime.datetime(2026, 12, 14, 12, 0)
+	# Nothing new: checked, nothing counted.
+	kept.existing = {m: {"captured_by": STAFF} for m in ("m1@sapphirefountains.com", "m2@acme.example")}
+	row.last_checked = None
+	out = env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["logged"] == 0 and row.logged_count == 5 and row.last_checked is not None
+
+
+def test_a_watched_log_follows_a_move_to_the_account_alone(env, kept):
+	kept.add_watch(STAFF, "t1")
+	kept.captures[0].update(target_doctype=None, target_name=None)
+	out = env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["landed_on"] == {"doctype": "Customer", "name": "ACME"}
+
+
+def test_a_watched_log_without_a_watch_is_refused(env, kept):
+	kept.add_watch(COLLEAGUE, "t1")
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread())
+	assert caught.value.reason == "not_watching"
+	assert _inserts(kept) == []
+
+
+def _refuse_blocked(env, kept, thread):
+	thread[1]["cc"] = "payroll@notification.intuit.com"
+
+
+def _refuse_record(env, kept, thread):
+	kept.denied.add(("Project", "PRJ-00001"))
+
+
+def _refuse_account(env, kept, thread):
+	kept.denied.add(("Customer", "ACME"))
+
+
+def _record_moved(env, kept, thread):
+	kept.belongs["PRJ-00001"] = "GLOBEX"
+
+
+def _nothing_left(env, kept, thread):
+	kept.captures.clear()
+
+
+@pytest.mark.parametrize(
+	"change, reason",
+	[
+		(_refuse_blocked, "blocked"),
+		(_refuse_record, "permission"),
+		(_refuse_account, "permission"),
+		(_record_moved, "wrong_account"),
+		(_nothing_left, "not_logged"),
+	],
+)
+def test_a_watched_log_ends_the_watch_when_the_thread_or_its_record_refuses(env, kept, change, reason):
+	kept.add_watch(STAFF, "t1")
+	kept.add_watch(STAFF, "t9")
+	thread = _thread()
+	change(env, kept, thread)
+	out = env.capture.log_watched(STAFF, _settings_cfg(env), "t1", thread)
+	# An ok, so the request is not rolled back, and the watch's delete with it.
+	assert out["ok"] is True and out["stopped"] == reason and out["logged"] == 0
+	assert out["message"].startswith("Stopped keeping this thread logged. ")
+	assert list(kept.watches) == [env.rules.watch_name(STAFF, "t9")], "only that thread's watch ends"
+	assert _inserts(kept) == []
+
+
+def test_a_malformed_request_or_capture_off_leaves_the_watch_alone(env, kept):
+	kept.add_watch(STAFF, "t1")
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.log_watched(STAFF, _settings_cfg(env), "t1", "not a list")
+	assert caught.value.reason == "bad_request"
+	kept.opted_in = False  # the off switch ends watches itself (Email Capture User.on_update)
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread())
+	assert caught.value.reason == "opt_in"
+	assert len(kept.watches) == 1
+
+
+def test_lookup_shows_the_watch_and_where_its_new_emails_go(env, kept, monkeypatch):
+	assert env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())["watch"] is None
+	row = kept.add_watch(STAFF, "t1", logged_count=2, last_logged=datetime.datetime(2026, 12, 15, 9, 0))
+	out = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["watch"] == {
+		"name": row.name,
+		"logged_count": 2,
+		"last_logged": "2026-12-15 09:00:00",
+		"account": {"name": "ACME", "title": "ACME"},
+		"target": {"doctype": "Project", "name": "PRJ-00001"},
+	}
+	# The addresses match nothing today: the card is drawn for where the thread is kept logged.
+	monkeypatch.setattr(env.capture, "find_contacts", lambda addresses: {})
+	monkeypatch.setattr(env.capture, "accounts_of_contacts", lambda contacts: {})
+	out = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["status"] == "ready" and out["account"]["name"] == "ACME"
+	assert env.capture.describe(STAFF, _settings_cfg(env), "t2", _thread())["status"] == "unknown"
+	# What the person can no longer open is not shown, and the watch can still be stopped.
+	kept.denied.add(("Project", "PRJ-00001"))
+	assert env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())["watch"]["target"] is None
+	kept.denied.add(("Customer", "ACME"))
+	out = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["watch"]["account"] is None and out["watch"]["name"] == row.name
+	assert out["status"] == "unknown"
+
+
+def test_undo_ends_the_watch_on_each_thread_it_undoes(env, kept):
+	kept.captures[0].message_id = "m2@acme.example"
+	kept.add_watch(STAFF, "t1")
+	kept.add_watch(COLLEAGUE, "t1")
+	kept.add_watch(STAFF, "t9")
+	out = env.capture.undo(STAFF, ["<m2@acme.example>"])
+	assert out == {"ok": True, "removed": 1, "stopped_watching": 1}
+	assert sorted(r.gmail_thread_id + r.user for r in kept.watches.values()) == sorted(
+		["t1" + COLLEAGUE, "t9" + STAFF]
+	)
+	out = env.capture.undo(STAFF, ["nothing@acme.example"])
+	assert out == {"ok": True, "removed": 0, "stopped_watching": 0}
+
+
+def test_deleting_a_captured_email_ends_its_loggers_watch(env, monkeypatch):
+	module = importlib.import_module(
+		"erpnext_enhancements.crm_enhancements.doctype.captured_email.captured_email"
+	)
+	stopped = []
+	monkeypatch.setattr(env.capture, "stop_watching", lambda filters: stopped.append(filters) or 1)
+	env.frappe.db.exists = lambda doctype, name: False
+	module.CapturedEmail(communication="COMM-1", captured_by=STAFF, gmail_thread_id="t1").after_delete()
+	assert stopped == [{"user": STAFF, "gmail_thread_id": "t1"}]
+	module.CapturedEmail(communication="COMM-1").after_delete()
+	assert len(stopped) == 1
+
+
+def test_deleting_a_captured_communication_ends_the_watch_on_its_thread(env, monkeypatch):
+	stopped = []
+	monkeypatch.setattr(env.capture, "stop_watching", lambda filters: stopped.append(filters) or 1)
+	env.frappe.get_all = lambda doctype, filters=None, fields=None, **k: (
+		[_Dict(captured_by=STAFF, gmail_thread_id="t1"), _Dict(captured_by=STAFF, gmail_thread_id="")]
+		if doctype == "Captured Email" and filters == {"communication": "COMM-1"}
+		else []
+	)
+	env.capture.on_communication_trash(_comm([]))
+	assert stopped == [{"user": STAFF, "gmail_thread_id": "t1"}]
+
+
+def test_turning_capture_off_ends_every_watch_of_the_person(env, monkeypatch):
+	module = importlib.import_module(
+		"erpnext_enhancements.crm_enhancements.doctype.email_capture_user.email_capture_user"
+	)
+	stopped = []
+	monkeypatch.setattr(env.capture, "stop_watching", lambda filters: stopped.append(filters) or 1)
+	module.EmailCaptureUser(user=STAFF, name=STAFF, enabled=1).on_update()
+	assert stopped == []
+	module.EmailCaptureUser(user=STAFF, name=STAFF, enabled=0).on_update()
+	module.EmailCaptureUser(user=STAFF, name=STAFF, enabled=1).on_trash()
+	assert stopped == [{"user": STAFF}, {"user": STAFF}]
+
+
+def test_stop_watching_is_safe_before_the_table_exists(env):
+	env.frappe.get_all = lambda *a, **k: pytest.fail("read a table that is not there")
+	env.frappe.db.table_exists = lambda doctype: False
+	assert env.capture.stop_watching({"user": STAFF}) == 0
+
+	def boom(doctype):
+		raise RuntimeError("no database yet")
+
+	env.frappe.db.table_exists = boom
+	assert env.capture.stop_watching({"user": STAFF}) == 0
+
+
+def test_the_home_card_lists_the_threads_kept_logged(env, kept):
+	kept.add_watch(STAFF, "t1", logged_count="3", last_logged=datetime.datetime(2026, 12, 15, 9, 0))
+	kept.add_watch(COLLEAGUE, "t2")
+	assert env.capture.mine(STAFF)["watching"] == [
+		{
+			"name": env.rules.watch_name(STAFF, "t1"),
+			"subject": "Pump quote",
+			"last_logged": "2026-12-15 09:00:00",
+			"logged_count": 3,
+		}
+	]
+
+
+def test_the_endpoint_routes_keep_logging(env, monkeypatch):
+	asked = []
+	monkeypatch.setattr(env.capture, "load_config", lambda: _settings_cfg(env))
+	monkeypatch.setattr(env.capture, "identify", lambda token, cfg: STAFF)
+	monkeypatch.setattr(env.capture, "watch", lambda *a: asked.append(("watch", *a)) or {"ok": True})
+	monkeypatch.setattr(env.capture, "unwatch", lambda *a: asked.append(("unwatch", *a)) or {"ok": True})
+	monkeypatch.setattr(
+		env.capture, "log_watched", lambda user, cfg, t, m: asked.append(("log_watched", user, t, m)) or {}
+	)
+	monkeypatch.setattr(env.capture, "log_thread", lambda *a: asked.append(("log_thread", *a[2:])) or {})
+	assert {"watch", "unwatch"} <= set(env.api.ACTIONS)
+	env.api.addon("watch", "tok", {"thread_id": "t1", "subject": "Pump quote"})
+	env.api.addon("unwatch", "tok", {"name": "WET-1"})
+	# A watched log never reads the Account or the record the add-on sent.
+	env.api.addon(
+		"log",
+		"tok",
+		{"watched": 1, "thread_id": "t1", "messages": ["m"], "account": "GLOBEX", "target": {"name": "X"}},
+	)
+	env.api.addon("log", "tok", {"watched": 0, "thread_id": "t1", "messages": ["m"], "account": "ACME"})
+	assert asked == [
+		("watch", STAFF, "t1", "Pump quote"),
+		("unwatch", STAFF, None, "WET-1"),
+		("log_watched", STAFF, "t1", ["m"]),
+		("log_thread", "t1", ["m"], "ACME", None),
+	]
+
+
+def test_the_add_on_catches_up_only_where_it_should():
+	code = (ADDON / "Code.gs").read_text(encoding="utf-8")
+	for name in ("onWatch", "onUnwatch"):
+		assert f"function {name}(" in code
+	# The open trigger and Refresh catch up; nothing else passes the flag.
+	assert code.count(", null, true)") == 2
+	assert 'call_("log", { thread_id: thread.id, messages: thread.messages, watched: 1 })' in code
