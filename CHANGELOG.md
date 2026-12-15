@@ -7,6 +7,97 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.922.0] - 2026-12-15
+
+Plan a Trip: a room card can now add a new hotel, give a hotel its address, or correct the
+address, without leaving the page. The operations manager asked for it: a hotel booked for the
+first time meant leaving the trip for the Supplier form and then the Address form. On 2026-12-15
+no hotel on production had an address, neither the 4 used on trips nor the 15 hotel vendors
+QuickBooks brought over, so every room printed a bare hotel name on the itinerary, the Trip
+Sheet, the contacts card and the trip emails.
+
+MINOR: three new endpoints and one patch. No schema change and no new Custom Field.
+
+### Added
+
+- **`travel_management/hotels.py`**, three endpoints:
+  - `create_hotel` (POST) makes the hotel's **Supplier** (`supplier_type` Company, group
+    **Lodging** when the site has it, the address's country). It then makes its **Address**
+    (title the hotel's name, type Billing, primary, one Dynamic Link to the Supplier) and sets
+    `supplier_primary_address` to that Address.
+    - The order matters. ERPNext refuses a primary address that is not already linked to the
+      Supplier (`validate_primary_contact_and_address`).
+    - The link matters too. Trip Accommodation's `address` is fetched from
+      `supplier_primary_address`, so an Address that is only linked prints on no trip.
+  - `save_hotel_address` (POST) gives a hotel its first address, or corrects the one it has, in
+    place.
+    - A correction must name the Address the page was shown. If someone else has changed the
+      hotel's primary address since, the request is refused rather than editing the wrong record.
+  - `get_hotel` returns the room card's line under a hotel: its address, its phone, how many
+    trips have a room there, and which buttons the person may see.
+- **The room card**:
+  - *Add a new hotel*. The Hotel box's own "Create a new Supplier" opens the same form.
+  - *Add its address* for a hotel with none; *Change address* for one that has one.
+  - The form has a *Find the address* box with the app's Google address autocomplete. A
+    suggestion fills the street, suite, city, state, ZIP and country boxes and the map point. When
+    the suggestion names a place, it also fills an empty hotel name.
+  - Every box can be typed by hand. That is also the fallback with no Maps key, or none with
+    Places on it: the autocomplete box is then a plain text box.
+  - A correction says, with the count, that it changes every trip with a room at that hotel.
+- **Duplicates are checked before anything is made**, over every Supplier the person can read.
+  No hotel on production had a Supplier Group, so the check cannot be limited to one.
+  - The same name, in any case or spacing, is refused: a Supplier's name is its record name.
+  - These are offered with *Use this one*, and a new hotel is made only after *No, it's a
+    different hotel: add it*:
+    - a similar name: the same words once "Hotel", "Inn", "The" and the like are set aside; or
+      one name's words inside the other's, when that is at least two words; or a near-miss
+      spelling;
+    - a Supplier with an Address at the same place: Google's place id, or the same street in the
+      same city.
+  - Changing the name or the street after the check makes the page check again.
+  - A switched-off Supplier is named only for the same name.
+- **Patch `seed_lodging_supplier_group`**: the Supplier Group **Lodging**, under "All Supplier
+  Groups", insert-only and wrapped so it cannot raise. It moves no existing Supplier into it.
+  **It writes one production record, so it needs the operations manager's OK before merge.**
+- **`tests/test_travel_hotels.py`**, 62 bench-free tests with their own CI step. They cover the
+  rules, both writing endpoints against a stub site, the permission refusals, and the page's
+  method names and classes.
+
+### Security
+
+- **The endpoints run on the person's own permissions and grant none.** No `ignore_permissions`
+  anywhere; a test fails the build on one.
+  - Each endpoint first requires the right to plan trips (Travel Trip create).
+  - Adding a hotel also requires Supplier create and write and Address create. The page hides its
+    buttons on the same three rights.
+  - Every insert and save is then permission-checked as usual.
+  - On production the staff who book travel already have these rights through their purchasing
+    and accounts roles. That is how the existing hotels were made. Someone without them is told
+    to ask purchasing or accounts.
+- **The one write that is not a document save** is the primary-address link: a `db_set` after an
+  explicit write check on the Supplier. ERPNext's own `Supplier.create_primary_address` sets it
+  the same way. A full `save()` would re-run every validation on a vendor QuickBooks imported,
+  and an old record failing one would refuse the address for an unrelated reason.
+- Only the seven address fields reach the Address from the request. Each is trimmed and capped
+  at 140 characters. The country must be one on file and the phone must look like one. A place
+  id is kept only with a usable point.
+- A corrected address drops a Google point and place id. A hand-placed point (source "Manual") is
+  kept. This is the Address form's own rule, so a map pin never outlives the address it was
+  picked for.
+
+### Notes
+
+- **No phone number from Google.** The autocomplete asks Google only for the address, the point
+  and the place id; a place's phone number is a dearer field on every pick. So the front desk
+  phone is typed by hand. No Google key, API restriction or IAM setting changes.
+- **QuickBooks.** Nothing in this app pushes a Supplier to QuickBooks.
+  - A later QuickBooks Vendor pull with exactly this name links to the hotel made here
+    (`mapping._match_supplier`).
+  - A differently spelled one becomes a second Supplier, which Record Matching offers to link.
+  - So the hotel's real name, the one on its bills, is worth typing.
+- **Existing hotels stay ungrouped.** Filing them under Lodging is a data change on production
+  and is not part of this release.
+
 ## [1.921.0] - 2026-12-15
 
 Hardening: on the VMs, each account now sees only its own processes. Out of the box, Debian lets
