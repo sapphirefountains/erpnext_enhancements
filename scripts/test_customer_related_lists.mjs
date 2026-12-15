@@ -159,7 +159,9 @@ function make_frm(world, { name = "Lakeside Parks", is_new = false, with_fields 
 		doc,
 		doctype: "Customer",
 		fields_dict,
-		dashboard: { hide() {} },
+		// frappe's FormDashboard keeps its wrapper as `parent` (dashboard.js); the Campaigns panel
+		// (public/js/email_campaigns/campaign_history.js, v1.924.0) clears and adds its section there.
+		dashboard: { hide() {}, parent: { find: () => ({ remove() {} }) }, add_section() {} },
 		is_new: () => !!frm.doc.__islocal,
 		is_dirty: () => !!frm.doc.__unsaved,
 		// These four do to __unsaved what frappe 16.61's do.
