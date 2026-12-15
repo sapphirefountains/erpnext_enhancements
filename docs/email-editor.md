@@ -90,7 +90,10 @@ NETSCAPE2.0 block with no loop count, make Pillow read the bytes after them as s
 that read the blocks more sensibly counted different frames from the ones Pillow then decoded. A test
 holds the two to the same answer, frame by frame, and Pillow's own count, taken without decoding,
 must match before any frame after the first is read; a GIF whose bytes end inside a frame is refused
-in words. Pillow sets aside memory for a frame
+in words. The copy holds only for the Pillow releases it was checked against (`GIF_PILLOW`: 12.3 and
+13.0); on any other, a GIF is refused with a note to use a JPG or PNG, because frappe's updates can move
+Pillow. Before adding a release, read its `GifImagePlugin._open` and `_seek` and run the editor's tests
+on it. Pillow sets aside memory for a frame
 when it moves to it, before that frame's size can be checked, and a later frame can make the picture
 larger than the GIF declared. So a GIF is refused past 300 frames, past 30 million pixels for all
 frames together (about 120 MB decoded), or with one frame past that. A GIF that would play for longer

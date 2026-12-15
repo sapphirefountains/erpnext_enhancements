@@ -82,6 +82,11 @@ MAX_GIF_FRAMES = 300
 MAX_GIF_DURATION = 655_350
 #: What a GIF written again keeps of what it read: what plays it, nothing that describes it.
 GIF_KEPT = ("duration", "transparency", "background", "loop")
+#: The Pillow releases, as (major, minor), whose GIF reading ``_gif_canvases`` copies and was checked
+#: against: 13.0, which frappe 16.63.2 pins, and 12.3. frappe's updates can move Pillow, and a release
+#: that finds frames differently would let a GIF past the measuring that Pillow then reads as larger.
+#: Add one only after reading its ``GifImagePlugin._open``/``_seek`` and running the editor's tests on it.
+GIF_PILLOW = frozenset({(12, 3), (13, 0)})
 PICTURE_FORMATS = {"JPEG": "jpg", "PNG": "png", "GIF": "gif"}
 
 
@@ -586,6 +591,13 @@ def prepare_picture(content):
 	from PIL import Image, ImageOps, UnidentifiedImageError
 
 	if content[:6] in (b"GIF87a", b"GIF89a"):
+		if not _gif_reading_checked():
+			frappe.throw(
+				_(
+					"GIFs cannot be uploaded until the editor has been checked against this server's updated "
+					"picture library. Use a JPG or PNG for now, and tell whoever looks after ERPNext."
+				)
+			)
 		# Measured from its own block headers before Pillow reads a frame (``_measure_gif``).
 		if len(content) > MAX_GIF:
 			frappe.throw(_("That GIF is over 3 MB, too heavy for an email. Use a shorter or smaller one."))
@@ -634,6 +646,17 @@ def prepare_picture(content):
 			_("That picture could not be read all the way through. Save it again and upload the copy.")
 		)
 	return out.getvalue(), PICTURE_FORMATS[kind], picture.width, picture.height
+
+
+def _gif_reading_checked():
+	"""True when the installed Pillow is one ``_gif_canvases`` was checked against (``GIF_PILLOW``)."""
+	import PIL
+
+	parts = str(getattr(PIL, "__version__", "")).split(".")
+	try:
+		return (int(parts[0]), int(parts[1])) in GIF_PILLOW
+	except (IndexError, ValueError):
+		return False
 
 
 class _GifBytes:

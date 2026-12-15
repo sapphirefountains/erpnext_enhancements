@@ -37,7 +37,7 @@ template's or a campaign's words and pictures without touching HTML, as the oper
   inside one.
 - **`addon_templates.render_record`**: the add-on's render after its offered check, split out
   unchanged so the editor's preview of a personal template is that exact render.
-- `tests/test_email_editor.py` (100 tests) and `scripts/test_email_editor.mjs` (47 checks, run from
+- `tests/test_email_editor.py` (102 tests) and `scripts/test_email_editor.mjs` (47 checks, run from
   inside that suite). CI runs it in its own pytest step at the end of `unit-tests-2` in
   `.github/workflows/ci-suites.yml`, not `ci.yml`, which is at GitHub's 500 KB workflow-file limit.
 
@@ -137,6 +137,13 @@ template's or a campaign's words and pictures without touching HTML, as the oper
   without decoding, differs from the measured count, before any frame after the first is read.
 - **A GIF whose bytes end inside a frame is refused in words.** Pillow raised `IndexError` reading
   one, which reached the person as a server error.
+
+### Fourth re-review fixes before merge
+- **GIFs are refused on a Pillow release the measuring was not checked against** (`GIF_PILLOW`: 12.3
+  and 13.0). frappe's updates can move Pillow, and a release that finds frames differently would let a
+  GIF past the measuring that Pillow then reads as larger. The person uploading is told to use a JPG or
+  PNG and to tell whoever looks after ERPNext; adding a release means reading its GIF plugin and running
+  the editor's tests on it. A test holds the Pillow that CI installs to the list.
 
 ### Notes
 - **Who can save is the record's permission.** The page is open to every Desk user. On prod, an Email

@@ -1308,6 +1308,32 @@ def test_a_gif_pillow_counts_differently_is_refused(env, monkeypatch):
 		env.api.prepare_picture(raw)
 
 
+def test_a_gif_is_refused_on_a_pillow_its_reading_was_not_checked_against(env, monkeypatch):
+	# frappe's updates can move Pillow; one that finds frames differently would read a GIF as larger than
+	# the measuring did. JPG and PNG do not depend on the copy.
+	import PIL
+	import PIL.Image
+
+	raw = animated_gif_with_extras()
+	for version in ("13.1.0", "14.0.0", "12.2.0", "", "dev"):
+		monkeypatch.setattr(PIL, "__version__", version)
+		with pytest.raises(ValidationError, match="GIFs cannot be uploaded"):
+			env.api.prepare_picture(raw)
+	monkeypatch.setattr(PIL, "__version__", "13.1.0")
+	png = io.BytesIO()
+	PIL.Image.new("RGB", (10, 10)).save(png, "PNG")
+	assert env.api.prepare_picture(png.getvalue())[1] == "png"
+	for version in ("13.0.2", "12.3.0"):
+		monkeypatch.setattr(PIL, "__version__", version)
+		assert env.api.prepare_picture(raw)[1] == "gif"
+
+
+def test_the_checked_pillows_include_the_one_ci_installs(env):
+	step = (REPO_ROOT / ".github" / "workflows" / "ci-suites.yml").read_text(encoding="utf-8")
+	pinned = re.search(r'"Pillow~=(\d+)\.(\d+)\.\d+"', step)
+	assert pinned and (int(pinned.group(1)), int(pinned.group(2))) in env.api.GIF_PILLOW
+
+
 def test_a_gif_that_ends_inside_a_frame_is_refused_in_words(env):
 	# Pillow raises IndexError reading these (the picture-data byte after a descriptor, or an
 	# extension's label), which reached the person as a server error.
