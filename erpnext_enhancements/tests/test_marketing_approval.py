@@ -242,6 +242,9 @@ class RoleTests(unittest.TestCase):
 	METRICS = {"GA4 Daily Metric", "Search Console Daily Metric", "Business Profile Daily Metric", "Social Page Daily Metric"}
 	#: ... and what Marketing Manager reads on top: the key-page checks and the alert log.
 	MANAGER_READS = {"Key Page Check", "Marketing Alert"}
+	#: Email campaigns (v1.923.0): Marketing Manager approves campaigns, so it reads the sending
+	#: settings and the per-email log; it writes neither (System Manager turns sending on).
+	EMAIL_CAMPAIGNS = {"Marketing Email Settings", "Campaign Recipient"}
 	EDITABLE = {"Social Post", "Marketing Media Asset", *INSIGHTS}
 	ALLOWED_KEYS = {"role", "read", "write", "create", "delete", "report"}
 
@@ -261,8 +264,18 @@ class RoleTests(unittest.TestCase):
 		grants = granted(W.APPROVER_ROLE)
 		# KPI Snapshot (read, report) predates publishing: the Marketing dashboard's department gate.
 		self.assertEqual(
-			set(grants), self.PUBLISHING | {"KPI Snapshot"} | self.INSIGHTS | self.MANAGER_READS | self.METRICS
+			set(grants),
+			self.PUBLISHING
+			| {"KPI Snapshot"}
+			| self.INSIGHTS
+			| self.MANAGER_READS
+			| self.METRICS
+			| self.EMAIL_CAMPAIGNS,
 		)
+		for name in self.EMAIL_CAMPAIGNS:
+			self.assertEqual(
+				{k for k, v in grants[name][0].items() if v and k != "role"} - {"report"}, {"read"}, name
+			)
 		self.assertEqual(
 			{k for k, v in grants["KPI Snapshot"][0].items() if v and k != "role"}, {"read", "report"}
 		)

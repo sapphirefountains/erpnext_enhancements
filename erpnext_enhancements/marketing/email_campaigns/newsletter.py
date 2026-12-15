@@ -28,7 +28,7 @@ What changes on a Newsletter:
 import frappe
 from frappe import _
 
-from erpnext_enhancements.marketing.email_campaigns import rules, sending
+from erpnext_enhancements.marketing.email_campaigns import recipients, rules, sending
 
 
 def _refuse(problems, title):
@@ -81,9 +81,24 @@ class CampaignNewsletter:
 		sending.start(doc)
 
 	def queue_all(self):
-		"""The newsletter app's own entry to sending, used by its hourly scheduled send."""
+		"""The newsletter app's own entry to sending, used by its hourly scheduled send.
+
+		Under the scheduler it never raises: the app's job answers a raise by rolling back, resetting
+		``email_sent`` and logging an error, then tries again the next hour, for ever. So a campaign
+		not yet approved waits quietly, and one that nobody can receive has its schedule cleared,
+		with a note on the timeline saying why."""
 		if getattr(frappe.flags, "is_scheduler_running", False):
 			if rules.send_problems(self.as_dict(), sending.settings()["enabled"]):
+				return
+			todo, _consents = sending.outstanding(self)
+			if not todo:
+				self.db_set("schedule_sending", 0)
+				self.add_comment(
+					"Info",
+					frappe.utils.escape_html(
+						"The scheduled send did not start: nobody on its Email Groups can receive it."
+					),
+				)
 				return
 		sending.start(self)
 
@@ -143,7 +158,7 @@ def campaign_status(name):
 	frappe.has_permission("Newsletter", "read", throw=True)
 	doc = frappe.get_doc("Newsletter", name)
 	doc.check_permission("read")
-	counts = sending.queue_counts(doc.name)
+	counts = recipients.counts(doc.name)
 	return {
 		"status": rules.status_of(doc.as_dict()),
 		"approved_by": doc.get("custom_approved_by"),
@@ -151,8 +166,9 @@ def campaign_status(name):
 		"stale": rules.approval_stale(doc.as_dict()),
 		"stopped_reason": doc.get("custom_stopped_reason"),
 		"recipients": doc.get("total_recipients") or 0,
-		"queued": sum(counts.values()),
-		"sent": counts.get("Sent", 0) + counts.get("Partially Sent", 0),
-		"failed": counts.get("Error", 0),
+		"queued": counts["queued"],
+		"sent": counts["sent"],
+		"failed": counts["failed"],
+		"stopped": counts["stopped"],
 		"enabled": sending.settings()["enabled"],
 	}

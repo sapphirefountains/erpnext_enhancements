@@ -90,6 +90,7 @@ until the switches are on and a network's platform approval has cleared.
 | `email_campaigns/consent.py`, `links.py`, `unsubscribe.py` | Consent read from every address field a Contact or Lead has (`custom_email`, the Contact Email table, Lead's three); an unsubscribe that sets all of them and every Email Group Member, and **never** frappe's global Email Unsubscribe; the two signed links; the two guest POST endpoints (one-click and the `/email-preferences` button) |
 | `email_campaigns/sending.py`, `newsletter.py` | The ten-minute job that queues a share of each Sending campaign, re-checking consent; one email per person in the shell's campaign footer with `List-Unsubscribe` headers; the Newsletter extension (`extend_doctype_class`) with Approve, Start sending, Stop and a test to yourself. All read the saved document |
 | `doctype/marketing_email_settings/` | Single: campaign sending on or off (off), emails per hour, the sending window, the automatic stop and the advertisement notice. System Manager writes; Marketing Manager reads |
+| `doctype/campaign_recipient/` | One row per email a campaign tried to send: address, Contact or Lead, Account, and Queued / Sent / Failed / Stopped. The campaign's own record of who it has tried, because frappe deletes Email Queue rows after 30 days. Read-only; System Manager and Marketing Manager read |
 
 ## The Marketing Performance page (v1.756.0)
 

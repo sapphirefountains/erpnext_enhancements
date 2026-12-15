@@ -15,7 +15,7 @@ opt-out). A campaign is a Newsletter, extended rather than replaced. It gets a c
 Contact and Lead, one-click unsubscribe, one email per person in the shared shell, a paced send, and a
 second person's approval. **Nothing sends** until Marketing Email Settings has *Send campaigns* on (it
 ships off), a Marketing Manager approves the campaign and someone presses *Start sending*. MINOR: a new
-Single, 17 new Custom Fields, two guest endpoints, a page and a scheduler step. No patch writes data on
+Single, a new log doctype, 17 new Custom Fields, two guest endpoints, a page and a scheduler step. No patch writes data on
 migrate. Not run on a bench, and no email of any kind was sent while building it. Guide:
 `docs/email-campaigns.md`.
 
@@ -57,6 +57,17 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
   campaign and re-checks their consent. A person who unsubscribes mid-campaign is skipped, and a deploy's
   Redis flush loses nothing, because nothing waits in a job queue. A campaign stops itself when the mail
   server refuses more than the set share of its emails.
+- **Campaign Recipient: the campaign's record of who it has tried** (`recipients.py`). A row is
+  written for every email before frappe is asked to queue it, and an address with a row is never tried
+  again. The row follows its email to Sent or Failed, is Failed at once when frappe queues nothing, and
+  is Stopped when a stop deletes it unsent. It names the Contact or Lead and the Account. The Email Queue
+  could not be this record, for two reasons:
+  - frappe deletes its rows after 30 days, so the campaign would then send to everyone again;
+  - frappe silently queues nothing for an address on the global unsubscribe list, one ending in
+    `.invalid` or one it cannot parse, so such an address would block the campaign from ever
+    finishing.
+
+  Found in review before merge.
 - **Marketing Email Settings** (Single): the on switch, emails per hour (200), the sending window
   (8–18), the automatic stop (5% after 50) and the advertisement notice. Out-of-range values are clamped
   when read, so a never-saved page sends at the declared pace. Nothing in the app writes a single field
@@ -81,14 +92,26 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
 - **The Newsletter is extended with `extend_doctype_class`**, so the app never imports the newsletter
   app. Its Custom Fields sit in their own fixture file (the hrms pattern), outside the main file's
   filter.
+- **Review fixes before merge.**
+  - **A run and a Stop lock the Newsletter's row.** Each commits first, then reads it `for update`,
+    because MariaDB keeps the snapshot of the first plain read, so a Stop can no longer race a run
+    mid-batch.
+  - **The hourly scheduled send no longer raises for a campaign nobody can receive.** It clears the
+    schedule and leaves a note. A raise made the newsletter app reset `email_sent` and log an error
+    every hour.
+  - **The one-click headers survive an Email Account's "always Bcc".** Prod has none.
+  - **The form replaces the newsletter app's progress poller.** That poller never stopped on a
+    stopped or short campaign.
+  - **`/email-preferences` passes its data as `ep`.** Using `boot` replaced frappe's own page boot,
+    leaving `<html lang>` empty and `frappe.sys_defaults` undefined.
 - **No backfill patch, on purpose.** Custom Fields from fixtures sync after patches run, so a patch in
   the same migrate cannot see the new columns. A new Select column with a default on a normal doctype
   is filled for every existing row by the `ALTER` itself. The consent check also treats a ticked box as
   a refusal.
 - The operations manager's steps before a first send are listed in `docs/email-campaigns.md`: roles
   through profiles, a From address and Reply-To mailbox, the footer address, Postmaster Tools, a small
-  first Email Group, the on switch, and each approval. Audience recipes, a list check, a per-recipient
-  log, opens and per-campaign clicks are part 2.
+  first Email Group, the on switch, and each approval. Audience recipes, a list check, the Campaigns
+  panel on the Contact, Lead and Account, opens and per-campaign clicks are part 2.
 
 ## [1.920.2] - 2026-12-15
 

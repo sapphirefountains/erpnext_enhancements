@@ -10,7 +10,12 @@
 // * "Send a test to me" replaces "Send a test email": the server sends to the person pressing it
 //   and nobody else, so there is no address to type;
 // * "Approve" for a Marketing Manager (the server also refuses the author and the last editor);
-// * "Start sending" replaces "Send now" once approved, and "Stop sending" shows while it sends.
+// * "Start sending" replaces "Send now" once approved, and "Stop sending" shows while it sends;
+// * the indicator and progress bar follow the campaign's own status. The newsletter app's poller
+//   stopped only once sent + failed reached total_recipients, which a stopped campaign, or one that
+//   finished short because people unsubscribed mid-send, never does: it polled every 5 seconds for as
+//   long as the form was open. frm.events keeps the last handler registered for a name, and this
+//   script loads after the app's, so these two replace it.
 //
 // Every action is called with the document's name (dt, dn), never the form's copy: the server
 // reads the saved campaign, so what is approved and sent is what was saved.
@@ -49,6 +54,61 @@
 			parts.push(__("Sending is turned off in Marketing Email Settings, so nothing is queued."));
 		}
 		frm.set_intro(parts.join(" "), TONE[s.status] || "blue");
+	}
+
+	const STATUS_METHOD = "erpnext_enhancements.marketing.email_campaigns.newsletter.campaign_status";
+
+	function load_status(frm) {
+		return frappe
+			.call({ method: STATUS_METHOD, type: "GET", args: { name: frm.doc.name } })
+			.then((r) => r && r.message);
+	}
+
+	function show(frm, s) {
+		intro(frm, s);
+		frm.page.set_indicator(__(s.status), TONE[s.status] || "blue");
+		if (s.status === "Sending" && s.recipients) {
+			const done = (s.sent || 0) + (s.failed || 0);
+			frm.dashboard.show_progress(
+				__("Sending"),
+				Math.min(100, (done * 100) / s.recipients),
+				__("{0} of {1} done", [done, s.recipients])
+			);
+		} else {
+			frm.dashboard.hide_progress();
+		}
+	}
+
+	function stop_polling(frm) {
+		if (frm.sending_status) {
+			clearInterval(frm.sending_status);
+		}
+		frm.sending_status = null;
+	}
+
+	function poll(frm) {
+		if (!frm.$wrapper.is(":visible") || frm.waiting_for_request) {
+			return;
+		}
+		frm.waiting_for_request = true;
+		// Two-argument then, not always(): it works whether frappe.call hands back a jQuery or a
+		// native promise.
+		load_status(frm).then(
+			(s) => {
+				frm.waiting_for_request = false;
+				if (!s) {
+					return;
+				}
+				show(frm, s);
+				if (s.status !== "Sending") {
+					stop_polling(frm);
+					frm.reload_doc();
+				}
+			},
+			() => {
+				frm.waiting_for_request = false;
+			}
+		);
 	}
 
 	function reload_after(frm, promise) {
@@ -108,13 +168,23 @@
 			if (status === "Sending" && can_write) {
 				frm.add_custom_button(__("Stop sending"), () => stop(frm));
 			}
-			frappe
-				.call({
-					method: "erpnext_enhancements.marketing.email_campaigns.newsletter.campaign_status",
-					type: "GET",
-					args: { name: frm.doc.name },
-				})
-				.then((r) => r && r.message && intro(frm, r.message));
+			load_status(frm).then((s) => s && show(frm, s));
+		},
+
+		// Called by the newsletter app's refresh. The interval keeps the app's name, sending_status,
+		// so the app's on_hide still clears it.
+		update_sending_status(frm) {
+			if ((frm.doc.custom_campaign_status || "Draft") !== "Sending") {
+				stop_polling(frm);
+				return;
+			}
+			if (!frm.sending_status) {
+				frm.sending_status = setInterval(() => poll(frm), 15000);
+			}
+		},
+
+		update_sending_progress() {
+			// show() draws the progress from the campaign's own counts.
 		},
 	});
 })();

@@ -19,10 +19,11 @@ in `tests/test_email_design.py`.
 |---|---|
 | A "Marketing emails" consent field on Contact and Lead, with its date, source and IP | Campaign Audience: saved recipes that fill an Email Group (Account type, maintenance contract, recent Project, open Opportunity...) |
 | One-click unsubscribe (`List-Unsubscribe`, RFC 8058) and a footer link to `/email-preferences` | A list check before the first send: syntax, the domain's mail servers, role addresses, duplicates |
-| One email per person, with merge fields, in the shell's campaign footer | A per-recipient log, and a Campaigns panel on the Contact and the Account |
+| One email per person, with merge fields, in the shell's campaign footer | A Campaigns panel on the Contact, Lead and Account, from the log |
 | A paced send: a set number an hour, inside a window, stopping itself on refusals | Opens through a signed pixel, shown as an indicator |
 | Approve, Start sending, Stop, and a test to yourself on the Newsletter form | Clicks per campaign through Tracked Link |
 | Marketing Email Settings | |
+| Campaign Recipient: one row per email, the campaign's record of who it has tried | The Campaigns panel that shows those rows on a Contact, Lead or Account |
 
 Until part 2, the audience is whatever Email Groups the Newsletter names, filled by hand or with
 the Email Group's own *Import from*. Note that *Import from* reads `email_id` only, and most
@@ -54,10 +55,11 @@ Marketing Performance page see visits from the email.
    that time, once approved.
 5. **The ten-minute job** (`sending.queue_due_batches`) queues a sixth of *Emails per hour* each run,
    inside the sending window, across every campaign that is sending, oldest approval first. Each run
-   works out who is still to get it from the database: the Email Groups' members, less anyone
-   already queued, less anyone a Contact or Lead says no for. **Consent is checked at send time**, so
-   a person who unsubscribes after the campaign starts is skipped. Because nothing waits in a
-   background queue, a deploy (which empties Redis) loses no part of a send.
+   works out who is still to get it from the database: the Email Groups' members, less anyone the
+   campaign has already tried (its Campaign Recipient rows), less anyone a Contact or Lead says no
+   for. **Consent is checked at send time**, so a person who unsubscribes after the campaign starts
+   is skipped. Because nothing waits in a background queue, a deploy (which empties Redis) loses no
+   part of a send.
 6. **Sent** when nobody is left to queue and nothing queued is still waiting.
 7. **Stop sending** at any time. It asks why, deletes every queued email not yet sent, and marks the
    campaign *Stopped* for good. The job also stops a campaign by itself when the mail server refuses
@@ -85,6 +87,24 @@ List-Unsubscribe-Post: List-Unsubscribe=One-Click
 
 Gmail, Yahoo and Apple Mail show their own Unsubscribe button for these, which Gmail and Yahoo
 require of bulk senders.
+
+## The recipient log
+
+Every email the campaign tries to send gets a **Campaign Recipient** row first: the address, the
+Contact or Lead and the Account it belongs to, and what became of it. Queued, then Sent or Failed as
+its Email Queue row finishes (the ten-minute job moves them on). Failed at once when ERPNext would not
+queue it, and Stopped when a stop deleted it unsent. The form's status line counts these rows.
+
+The row is the campaign's memory of who it has tried, and an address with a row is never tried again.
+The Email Queue cannot be that memory:
+
+- frappe deletes Email Queue rows after 30 days, so a campaign that read "who is left" from the queue
+  would send to everyone again once they were cleared (say, after sending was off for a month);
+- frappe queues nothing at all for some addresses (one on its global unsubscribe list, one ending in
+  `.invalid`, one it cannot read), and such an address would stay "to do" for ever and keep the
+  campaign from finishing.
+
+The rows are read-only. System Manager and Marketing Manager can list and export them.
 
 ## Consent
 
@@ -180,3 +200,19 @@ None of these is done by this change.
 - **The Newsletter's own buttons still exist underneath.** The form script removes *Send a test
   email* and *Send now* and adds its own; the server methods behind both are replaced as well, so
   calling them directly gets the campaign rules too.
+- **The newsletter app's progress poller is replaced too.** It stopped polling only when sent plus
+  failed reached the recipient count, which a stopped campaign, or one that finished short because
+  people unsubscribed mid-send, never does. `frm.events` keeps the last handler registered for a
+  name, and this app's form script loads after the newsletter app's, so its two handlers win.
+- **A sending run and a Stop never overlap.** Each commits, then locks the Newsletter's row with
+  `select ... for update` before reading anything else. MariaDB keeps a transaction's snapshot from
+  its first plain read, so a read before the lock wait would miss what the other side committed.
+- **The hourly scheduled send never raises.** The newsletter app answers a raise by resetting
+  `email_sent`, logging an error and trying again next hour. So an unapproved campaign waits
+  quietly, and one nobody can receive has its schedule cleared, with a timeline note.
+- **An Email Account with an "always Bcc" address** gets a copy of every campaign email, with the
+  recipient's own working unsubscribe link in it. Prod's account has none (checked 2026-12-15); keep
+  it that way for the campaign From address. The one-click headers are added whatever the Bcc.
+- **`/email-preferences` passes its data as `ep`, not `boot`.** frappe's web pages put their own
+  `boot` in the context before `get_context` runs, and `base.html` reads it for the page language,
+  `frappe.boot` and `frappe.sys_defaults`.

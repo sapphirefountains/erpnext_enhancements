@@ -226,9 +226,10 @@ def on_validate(doc, method=None):
 
 
 def people(emails):
-	"""``{address: {"first_name", "last_name", "full_name", "account_name"}}`` for merge fields.
+	"""``{address: {"first_name", "last_name", "full_name", "account_name", "contact", "lead", "customer"}}``.
 
-	A Contact wins over a Lead, and a Contact with a first name over one without."""
+	The first four are merge fields; the last three name the records for the campaign's log. A
+	Contact wins over a Lead, and a Contact with a first name over one without."""
 	wanted = _wanted(emails)
 	found = {}
 
@@ -251,7 +252,10 @@ def people(emails):
 				"first_name": best.get("first_name"),
 				"last_name": best.get("last_name"),
 				"full_name": best.get("full_name"),
-				"account_name": accounts.get(best.name, ""),
+				"account_name": accounts.get(best.name, ("", ""))[1],
+				"contact": best.name,
+				"lead": None,
+				"customer": accounts.get(best.name, ("", ""))[0] or None,
 			}
 
 	missing = wanted - set(found)
@@ -263,21 +267,24 @@ def people(emails):
 			"last_name": best.get("last_name"),
 			"full_name": best.get("lead_name"),
 			"account_name": best.get("company_name"),
+			"contact": None,
+			"lead": best.name,
+			"customer": None,
 		}
 	return found
 
 
 def _accounts_of(contact_names):
-	"""``{contact: the name of the first Account (Customer) it is linked to}``."""
+	"""``{contact: (customer, customer_name)}`` for the first Account (Customer) it is linked to."""
 	accounts = {}
 	for chunk in _chunks(contact_names):
 		for row in frappe.db.sql(
-			"select dl.parent, c.customer_name from `tabDynamic Link` dl "
+			"select dl.parent, dl.link_name, c.customer_name from `tabDynamic Link` dl "
 			"join `tabCustomer` c on c.name = dl.link_name "
 			"where dl.parenttype = 'Contact' and dl.link_doctype = 'Customer' and dl.parent in %(names)s "
 			"order by dl.idx",
 			{"names": chunk},
 			as_dict=True,
 		):
-			accounts.setdefault(row.parent, row.customer_name or "")
+			accounts.setdefault(row.parent, (row.link_name, row.customer_name or ""))
 	return accounts

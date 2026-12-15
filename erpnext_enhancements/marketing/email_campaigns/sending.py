@@ -7,12 +7,16 @@ Sending a Newsletter here never queues the whole list. ``start`` checks the appr
 the campaign Sending. ``queue_due_batches`` then runs every ten minutes (hooks.py, the
 ``"*/10 * * * *"`` cron) and queues one even share of the hourly rate per campaign, inside the
 sending window, in Marketing Email Settings. Each run works out who is still to get it from the
-database (the Email Groups' members, less anyone already queued, less anyone a Contact or Lead
-says no for), so:
+database (the Email Groups' members, less anyone the campaign has already tried, as its Campaign
+Recipient rows record, less anyone a Contact or Lead says no for), so:
 
 * consent is checked at send time: someone who unsubscribes after the campaign starts is skipped;
 * nothing lives in a background queue, so a deploy that empties Redis loses no part of a send;
-* a run that fails is logged and the next run picks up where it left off.
+* a run that fails is logged and the next run picks up where it left off;
+* nobody is sent to twice, even after frappe clears the campaign's Email Queue rows
+  (``recipients``).
+
+A run and a Stop never overlap: each locks the campaign's row first (``lock_status``).
 
 Each email is rendered for its one recipient (first name, account, their own unsubscribe link),
 wrapped in the shell with the campaign footer (the advertisement line, the postal address and the
@@ -27,7 +31,7 @@ import frappe
 from frappe import _
 
 from erpnext_enhancements import email_style
-from erpnext_enhancements.marketing.email_campaigns import consent, links, rules
+from erpnext_enhancements.marketing.email_campaigns import consent, links, recipients, rules
 
 SETTINGS = "Marketing Email Settings"
 CAMPAIGN = "Newsletter"
@@ -67,8 +71,13 @@ def queued_addresses(name):
 
 
 def outstanding(doc):
-	"""``(still to queue, {address: consent})``: who the campaign has yet to reach, consent checked now."""
-	todo = rules.pending(doc.get_recipients(), queued_addresses(doc.name), ())
+	"""``(still to queue, {address: consent})``: who the campaign has yet to reach, consent checked now.
+
+	"Already tried" is the campaign's own log, plus its Email Queue rows for a campaign started
+	before the log existed. The queue alone is not enough: frappe deletes its rows after 30 days and
+	queues nothing at all for some addresses (``recipients``)."""
+	tried = set(recipients.logged(doc.name)) | set(queued_addresses(doc.name))
+	todo = rules.pending(doc.get_recipients(), tried, ())
 	records = consent.records_for(todo)
 	keep = [address for address in todo if rules.may_receive(records.get(address, []))]
 	return keep, {address: rules.consent_of(records.get(address, [])) for address in keep}
@@ -115,9 +124,11 @@ def render_for(doc, email, person, consent_value, values):
 
 
 def _send(doc, email, subject, html, test):
+	"""Queue (or, for a test, send) one email. Returns what ``frappe.sendmail`` returned: the Email
+	Queue document, or an empty list when frappe would not queue the address."""
 	frappe.flags.ee_list_unsubscribe = {"recipient": email, "url": links.one_click_url(email, doc.name)}
 	try:
-		frappe.sendmail(
+		return frappe.sendmail(
 			recipients=[email],
 			sender=doc.send_from or None,
 			reply_to=doc.get("custom_reply_to") or None,
@@ -170,12 +181,16 @@ def add_list_unsubscribe(email):
 
 	frappe's ``email_headers`` cannot set these: it puts ``X-`` in front of every name. So the
 	campaign sets ``frappe.flags.ee_list_unsubscribe`` around its own ``sendmail`` call, and this
-	acts only when that flag is set and the email has exactly that one recipient."""
+	acts only when that flag is set and the email has exactly that one recipient and no Cc.
+
+	A Bcc does not stop it: frappe adds the Email Account's "always Bcc" address before this runs,
+	and refusing on it would send every campaign email without its one-click headers. That copy then
+	carries the recipient's own unsubscribe link (docs/email-campaigns.md says so)."""
 	wanted = getattr(frappe.flags, "ee_list_unsubscribe", None)
 	if not wanted:
 		return
-	recipients = [rules.normalize_email(r) for r in (getattr(email, "recipients", None) or [])]
-	if recipients != [wanted.get("recipient")] or getattr(email, "cc", None) or getattr(email, "bcc", None):
+	to = [rules.normalize_email(r) for r in (getattr(email, "recipients", None) or [])]
+	if to != [wanted.get("recipient")] or getattr(email, "cc", None):
 		return
 	url = wanted.get("url") or ""
 	if not rules.header_value_ok(url):
@@ -216,24 +231,46 @@ def start(doc):
 	_note(doc, f"Sending started for {len(todo)} recipients by {frappe.session.user}.")
 
 
+def lock_status(name):
+	"""Lock the campaign's row and return its status as committed right now.
+
+	A run and a Stop must not overlap: a run that read Sending before a Stop committed would queue
+	the rest of its batch for a campaign that is now stopped. MariaDB keeps a transaction's snapshot
+	from its first plain read, and a read taken before waiting on the lock would miss what the other
+	side committed meanwhile; so the transaction is committed first, the lock is the very next
+	statement, and ``for update`` reads the latest committed row."""
+	frappe.db.commit()
+	rows = frappe.db.sql(
+		"select custom_campaign_status from `tabNewsletter` where name = %s for update", (name,)
+	)
+	return rows[0][0] if rows else None
+
+
 def _delete_unsent(name):
-	unsent = frappe.get_all(
-		"Email Queue",
-		filters={"reference_doctype": CAMPAIGN, "reference_name": name, "status": "Not Sent"},
-		pluck="name",
+	"""Delete the campaign's queued, unsent emails; returns their Email Queue names."""
+	unsent = frappe.db.sql(
+		"select name from `tabEmail Queue` where reference_doctype = %s and reference_name = %s "
+		"and status = 'Not Sent' for update",
+		(CAMPAIGN, name),
+		pluck=True,
 	)
 	if unsent:
 		frappe.db.delete("Email Queue Recipient", {"parent": ("in", unsent)})
 		frappe.db.delete("Email Queue", {"name": ("in", unsent), "status": "Not Sent"})
-	return len(unsent)
+	return list(unsent)
 
 
-def stop(doc, reason):
-	"""Stop a campaign for good: nothing more is queued, and what is queued and unsent is deleted."""
+def stop(doc, reason, locked=False):
+	"""Stop a campaign for good: nothing more is queued, and what is queued and unsent is deleted.
+
+	``locked`` when the caller already holds the campaign's row lock (the sending run)."""
+	if not locked and lock_status(doc.name) != rules.SENDING:
+		frappe.throw(_("Only a campaign that is sending can be stopped."), title=_("Not stopped"))
 	deleted = _delete_unsent(doc.name)
+	recipients.stopped(deleted)
 	doc.db_set({"custom_campaign_status": rules.STOPPED, "custom_stopped_reason": reason})
-	_note(doc, f"Stopped: {reason}. {deleted} queued emails were deleted before they went out.")
-	return deleted
+	_note(doc, f"Stopped: {reason}. {len(deleted)} queued emails were deleted before they went out.")
+	return len(deleted)
 
 
 def _finish(doc):
@@ -242,14 +279,15 @@ def _finish(doc):
 
 
 def run_one(name, values, budget):
-	"""One run for one Sending campaign. Returns how many emails it queued."""
-	doc = frappe.get_doc(CAMPAIGN, name)
-	if rules.status_of(doc) != rules.SENDING:
+	"""One run for one Sending campaign, holding its row lock. Returns how many emails it queued."""
+	if lock_status(name) != rules.SENDING:
 		return 0
+	doc = frappe.get_doc(CAMPAIGN, name)
+	recipients.sync(name)
 	counts = queue_counts(name)
 	reason = rules.stop_reason(counts, values["max_failure_percent"], values["failure_check_after"])
 	if reason:
-		stop(doc, reason)
+		stop(doc, reason, locked=True)
 		return 0
 	todo, consents = outstanding(doc)
 	if rules.finished(len(todo), counts):
@@ -261,7 +299,9 @@ def run_one(name, values, budget):
 	people = consent.people(batch)
 	for email in batch:
 		subject, html = render_for(doc, email, people.get(email), consents.get(email), values)
-		_send(doc, email, subject, html, test=False)
+		# The row first: whatever frappe does with the email, the address is not tried again.
+		row = recipients.start_row(doc, email, people.get(email))
+		recipients.queued_as(row, _send(doc, email, subject, html, test=False))
 	return len(batch)
 
 

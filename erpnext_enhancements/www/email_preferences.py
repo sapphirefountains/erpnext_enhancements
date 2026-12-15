@@ -31,7 +31,9 @@ def get_context(context):
 	context.valid = valid
 	context.email = email if valid else ""
 	context.already = bool(valid and email in consent.refused([email]))
-	context.boot = {
+	# Not ``boot``: frappe's web pages put their own ``boot`` in the context before get_context
+	# runs, and base.html reads it for <html lang>, frappe.boot and frappe.sys_defaults.
+	context.ep = {
 		# A Guest session carries no CSRF token and frappe checks none for it; a signed-in user
 		# opening the link does, so the session's existing token goes with the button (never
 		# frappe.sessions.get_csrf_token(), which mints one a Guest session never keeps).

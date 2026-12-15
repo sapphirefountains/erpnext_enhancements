@@ -336,6 +336,7 @@ class FakeDB:
 			"Email Queue": [],
 			"Email Queue Recipient": [],
 			"Email Unsubscribe": [],
+			"Campaign Recipient": [],
 		}
 		self.columns = {
 			"Contact": {
@@ -362,7 +363,10 @@ class FakeDB:
 				"custom_marketing_email",
 			},
 			"Newsletter": {"name", "custom_campaign_status"},
+			"Campaign Recipient": {"name", "campaign", "email", "status", "email_queue"},
 		}
+		self.docs = {}
+		self.locks = []
 		self.set_values = []
 		self.deleted = []
 		self.commits = 0
@@ -379,6 +383,42 @@ class FakeDB:
 
 	def sql(self, query, values=None, as_dict=False, pluck=False):
 		q = " ".join(query.split())
+		if q.startswith("select custom_campaign_status from `tabNewsletter` where name = %s for update"):
+			(name,) = values
+			self.locks.append((name, self.commits))
+			doc = self.docs.get(name)
+			return [(doc.get("custom_campaign_status"),)] if doc else []
+		if q.startswith("select name from `tabEmail Queue` where") and q.endswith("for update"):
+			doctype, name = values
+			return [
+				r["name"]
+				for r in self.tables["Email Queue"]
+				if r["reference_doctype"] == doctype
+				and r["reference_name"] == name
+				and r["status"] == "Not Sent"
+			]
+		if "from `tabCampaign Recipient` cr join `tabEmail Queue` q" in q:
+			doctype, campaign, status = values
+			queue = {r["name"]: r for r in self.tables["Email Queue"]}
+			return [
+				_Dict(
+					name=r["name"],
+					status=queue[r["email_queue"]]["status"],
+					modified=queue[r["email_queue"]].get("modified", "2026-12-15 10:40:00"),
+				)
+				for r in self.tables["Campaign Recipient"]
+				if (r["reference_doctype"], r["campaign"], r["status"]) == (doctype, campaign, status)
+				and r.get("email_queue") in queue
+			]
+		if "from `tabCampaign Recipient` cr left join `tabEmail Queue` q" in q:
+			doctype, campaign = values
+			queue = {r["name"]: r for r in self.tables["Email Queue"]}
+			groups = {}
+			for r in self.tables["Campaign Recipient"]:
+				if (r["reference_doctype"], r["campaign"]) == (doctype, campaign):
+					key = (r["status"], queue.get(r.get("email_queue"), {}).get("status"))
+					groups[key] = groups.get(key, 0) + 1
+			return [_Dict(status=s, queue_status=qs, n=n) for (s, qs), n in groups.items()]
 		if "from `tabEmail Queue Recipient` r join `tabEmail Queue` q" in q:
 			doctype, name = values
 			parents = {
@@ -407,7 +447,11 @@ class FakeDB:
 			names = set(values["names"])
 			customers = {c["name"]: c for c in self.tables["Customer"]}
 			return [
-				_Dict(parent=r["parent"], customer_name=customers[r["link_name"]]["customer_name"])
+				_Dict(
+					parent=r["parent"],
+					link_name=r["link_name"],
+					customer_name=customers[r["link_name"]]["customer_name"],
+				)
 				for r in self.tables["Dynamic Link"]
 				if r["parent"] in names and r["link_doctype"] == "Customer" and r["link_name"] in customers
 			]
@@ -552,8 +596,9 @@ def install_frappe_stub():
 	frappe.errors = []
 	frappe.messages = []
 	frappe.inserted = []
-	frappe.docs = {}
+	frappe.docs = frappe.db.docs
 	frappe.settings = {}
+	frappe.not_queued = set()
 
 	def render_template(template, context=None, is_path=None, safe_render=True, **k):
 		assert is_path is False, "user-written content must never be taken for a template path"
@@ -564,11 +609,25 @@ def install_frappe_stub():
 
 	def sendmail(**kwargs):
 		frappe.sent.append(dict(kwargs, flag=frappe.flags.get("ee_list_unsubscribe")))
+		# What frappe 16.63.2 returns: the Email Queue document, or [] when it queues nothing (an
+		# address on the global unsubscribe list, one ending in .invalid, one it cannot parse).
+		if kwargs["recipients"][0] in frappe.not_queued:
+			return []
+		return types.SimpleNamespace(name=f"EQ-{len(frappe.sent)}")
 
 	def get_doc(arg, name=None, *a, **k):
 		if isinstance(arg, dict):
 			record = types.SimpleNamespace(**arg)
-			record.insert = lambda **kw: frappe.inserted.append(arg) or record
+
+			def insert(**kw):
+				if arg.get("doctype") == "Campaign Recipient":
+					record.name = f"CR-{len(frappe.db.tables['Campaign Recipient']) + 1}"
+					frappe.db.tables["Campaign Recipient"].append(dict(arg, name=record.name))
+				else:
+					frappe.inserted.append(arg)
+				return record
+
+			record.insert = insert
 			return record
 		return frappe.docs[name]
 
@@ -582,6 +641,14 @@ def install_frappe_stub():
 			]
 		elif doctype == "Email Queue":
 			rows = [r for r in frappe.db.tables[doctype] if all(r.get(f) == v for f, v in filters.items())]
+		elif doctype == "Campaign Recipient":
+
+			def matches(row, field, value):
+				if isinstance(value, tuple) and value[0] == "in":
+					return row.get(field) in value[1]
+				return row.get(field) == value
+
+			rows = [r for r in frappe.db.tables[doctype] if all(matches(r, f, v) for f, v in filters.items())]
 		elif doctype == "Newsletter":
 			rows = [
 				{"name": n}
@@ -658,7 +725,7 @@ def env():
 	style = install_email_style_stub()
 	modules = {
 		name: importlib.import_module(f"{PKG}.{name}")
-		for name in ("rules", "links", "consent", "unsubscribe", "sending", "newsletter")
+		for name in ("rules", "links", "consent", "recipients", "unsubscribe", "sending", "newsletter")
 	}
 	yield types.SimpleNamespace(frappe=frappe, db=frappe.db, style=style, **modules)
 	for name in list(sys.modules):
@@ -865,7 +932,11 @@ def test_merge_fields_prefer_a_named_contact_then_a_lead(env):
 		"last_name": "Kim",
 		"full_name": "Lee Kim",
 		"account_name": "Kim Pools",
+		"contact": None,
+		"lead": "L-1",
+		"customer": None,
 	}
+	assert (found["pat@example.com"]["contact"], found["pat@example.com"]["customer"]) == ("C-1", "CUST-1")
 	assert "nobody@example.com" not in found
 
 
@@ -930,11 +1001,11 @@ def test_the_guest_endpoints_are_post_only_and_rate_limited():
 # --- the one-click headers -----------------------------------------------------------------------
 
 
-def _email_object(recipients, cc=None):
+def _email_object(recipients, cc=None, bcc=None):
 	msg = MIMEMultipart("alternative", policy=email.policy.SMTP)
 	msg["Subject"] = "Spring service"
 	msg.attach(MIMEText("<p>Hi</p>", "html"))
-	return types.SimpleNamespace(recipients=recipients, cc=cc or [], bcc=[], msg_root=msg)
+	return types.SimpleNamespace(recipients=recipients, cc=cc or [], bcc=bcc or [], msg_root=msg)
 
 
 def test_the_headers_go_on_the_flagged_email_and_stay_on_one_line(env):
@@ -1069,6 +1140,19 @@ def _queue(env, name, recipient, status):
 	)
 
 
+def _logged(env, email, status="Queued", queue=None, campaign="NEWS-1"):
+	row = {
+		"name": f"CR-{len(env.db.tables['Campaign Recipient']) + 1}",
+		"reference_doctype": "Newsletter",
+		"campaign": campaign,
+		"email": email,
+		"status": status,
+		"email_queue": queue,
+	}
+	env.db.tables["Campaign Recipient"].append(row)
+	return row
+
+
 def test_a_run_queues_one_email_per_person_and_checks_consent_again(env):
 	_people(env.db)
 	_settings(env)
@@ -1162,6 +1246,98 @@ def test_one_failing_campaign_does_not_stop_the_others(env, monkeypatch):
 	env.sending.queue_due_batches()
 	assert sorted(calls) == ["NEWS-1", "NEWS-2"]
 	assert env.db.rollbacks == 1 and env.frappe.errors
+
+
+def test_every_email_is_logged_and_nobody_is_tried_twice_after_the_queue_is_cleared(env):
+	# frappe deletes Email Queue rows after 30 days; the campaign must not send to everyone again.
+	_people(env.db)
+	_settings(env)
+	_approved(env, custom_campaign_status="Sending")
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 3
+	rows = env.db.tables["Campaign Recipient"]
+	assert sorted(r["email"] for r in rows) == ["lee@example.com", "pat@example.com", "sam@example.com"]
+	pat = next(r for r in rows if r["email"] == "pat@example.com")
+	assert (pat["status"], pat["contact"], pat["customer"], pat["subject"]) == (
+		"Queued",
+		"C-1",
+		"CUST-1",
+		"News for {{ first_name or 'you' }}",
+	)
+	assert pat["email_queue"].startswith("EQ-")
+	assert next(r for r in rows if r["email"] == "lee@example.com")["lead"] == "L-1"
+	env.db.tables["Email Queue"].clear()
+	env.db.tables["Email Queue Recipient"].clear()
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
+	assert len(env.frappe.sent) == 3
+
+
+def test_an_address_frappe_will_not_queue_is_failed_and_the_campaign_still_finishes(env):
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env, custom_campaign_status="Sending", recipients=["pat@example.com"])
+	env.frappe.not_queued.add("pat@example.com")
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 1
+	(row,) = env.db.tables["Campaign Recipient"]
+	assert row["status"] == "Failed" and not row.get("email_queue")
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
+	assert doc.custom_campaign_status == "Sent"
+	assert len(env.frappe.sent) == 1, "never tried again"
+
+
+def test_rows_follow_their_email_queue_rows(env):
+	_queue(env, "NEWS-1", "pat@example.com", "Sent")
+	_queue(env, "NEWS-1", "lee@example.com", "Error")
+	_queue(env, "NEWS-1", "sam@example.com", "Not Sent")
+	_logged(env, "pat@example.com", queue="Q-1")
+	_logged(env, "lee@example.com", queue="Q-2")
+	_logged(env, "sam@example.com", queue="Q-3")
+	assert env.recipients.sync("NEWS-1") == 2
+	assert [r["status"] for r in env.db.tables["Campaign Recipient"]] == ["Sent", "Failed", "Queued"]
+	assert env.db.tables["Campaign Recipient"][0]["sent_on"] == "2026-12-15 10:40:00"
+
+
+def test_a_run_and_a_stop_take_the_campaigns_row_lock_on_a_fresh_snapshot(env):
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env, custom_campaign_status="Sending")
+	commits = env.db.commits
+	env.sending.run_one("NEWS-1", env.sending.settings(), budget=1)
+	# Committed first, then the lock: a plain read before the wait would keep an old snapshot.
+	assert env.db.locks[0] == ("NEWS-1", commits + 1)
+	_queue(env, "NEWS-1", "lee@example.com", "Not Sent")
+	env.db.tables["Campaign Recipient"][0]["email_queue"] = "Q-1"
+	assert env.sending.stop(doc, "by hand") == 1
+	assert len(env.db.locks) == 2
+	assert env.db.tables["Campaign Recipient"][0]["status"] == "Stopped"
+	# A stop that finds the campaign no longer sending, once it holds the lock, changes nothing.
+	with pytest.raises(ValidationError):
+		env.sending.stop(doc, "again")
+
+
+def test_a_run_that_finds_the_campaign_stopped_under_the_lock_sends_nothing(env):
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env, custom_campaign_status="Sending")
+	env.frappe.docs["NEWS-1"] = FakeDoc(**dict(doc.as_dict(), custom_campaign_status="Stopped"))
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
+	assert env.frappe.sent == [] and env.db.tables["Campaign Recipient"] == []
+
+
+def test_the_headers_survive_the_email_accounts_always_bcc(env):
+	# frappe adds the account's always-Bcc address before the hook runs.
+	env.frappe.flags.ee_list_unsubscribe = {"recipient": "pat@example.com", "url": "https://x.test/u"}
+	mail = _email_object(["pat@example.com"], bcc=["archive@example.com"])
+	env.sending.add_list_unsubscribe(mail)
+	assert mail.msg_root["List-Unsubscribe"] == "<https://x.test/u>"
+
+
+def test_the_form_replaces_the_newsletter_apps_endless_poller():
+	script = (APP / "public" / "js" / "email_campaigns" / "newsletter_campaign.js").read_text(
+		encoding="utf-8"
+	)
+	assert "update_sending_status(frm)" in script and "update_sending_progress(" in script
+	assert "frm.sending_status = setInterval" in script, "the app's on_hide clears it by that name"
+	assert 'status !== "Sending"' in script
 
 
 def test_no_newsletter_table_means_no_work(env):
@@ -1267,10 +1443,24 @@ def test_the_scheduled_send_waits_quietly_until_approved(env, monkeypatch):
 	env.frappe.flags.is_scheduler_running = True
 	_newsletter(env, **_campaign()).queue_all()
 	assert started == []
-	approved = _campaign(custom_campaign_status="Approved")
+	_people(env.db)
+	approved = _campaign(custom_campaign_status="Approved", recipients=["pat@example.com"])
 	approved["custom_approval_hash"] = env.rules.approval_hash(approved)
 	_newsletter(env, **approved).queue_all()
 	assert len(started) == 1
+
+
+def test_a_scheduled_send_nobody_can_receive_clears_its_schedule_instead_of_raising(env, monkeypatch):
+	# The newsletter app answers a raise by resetting email_sent and logging an error, every hour.
+	_settings(env)
+	monkeypatch.setattr(env.sending, "start", lambda doc: pytest.fail("nothing to start"))
+	env.frappe.flags.is_scheduler_running = True
+	approved = _campaign(custom_campaign_status="Approved", recipients=[], schedule_sending=1)
+	approved["custom_approval_hash"] = env.rules.approval_hash(approved)
+	doc = _newsletter(env, **approved)
+	doc.queue_all()
+	assert doc.schedule_sending == 0
+	assert "nobody on its Email Groups can receive it" in doc.comments[-1]
 
 
 def test_an_ordinary_save_cannot_set_the_status_and_an_edit_voids_the_approval(env):
@@ -1319,8 +1509,12 @@ def test_the_status_read_is_a_module_function(env):
 	_approved(env)
 	_queue(env, "NEWS-1", "pat@example.com", "Sent")
 	_queue(env, "NEWS-1", "lee@example.com", "Error")
+	_logged(env, "pat@example.com", queue="Q-1")
+	_logged(env, "lee@example.com", queue="Q-2")
+	_logged(env, "sam@example.com", status="Failed")  # frappe queued nothing for it
 	status = env.newsletter.campaign_status("NEWS-1")
-	assert status["status"] == "Approved" and status["sent"] == 1 and status["failed"] == 1
+	# Counted from the log, read through to the queue, so it is right between two syncs.
+	assert (status["status"], status["sent"], status["failed"], status["queued"]) == ("Approved", 1, 2, 0)
 	assert not hasattr(env.newsletter.CampaignNewsletter, "get_campaign_status")
 
 
@@ -1451,7 +1645,9 @@ def test_the_preferences_page_escapes_and_hides_itself():
 	assert (APP / "www" / "email_preferences.py").is_file()
 	assert '<meta name="robots" content="noindex, nofollow">' in page
 	assert '<meta name="referrer" content="no-referrer">' in page
-	assert "{{ boot | tojson }}" in page
+	# Its data travels as ``ep``: frappe's own ``boot`` feeds base.html's lang, frappe.boot and sysdefaults.
+	assert "{{ ep | tojson }}" in page
+	assert "context.boot" not in (APP / "www" / "email_preferences.py").read_text(encoding="utf-8")
 	for expression in re.findall(r"\{\{(.*?)\}\}", page):
 		if "email" in expression and "format" in expression:
 			assert "email | e" in expression, expression

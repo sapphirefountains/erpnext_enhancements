@@ -39,6 +39,9 @@ REVIEWED_WRITERS = {
 	"GA4 Settings": {"System Manager"},
 	"Inventory Scanner Settings": {"Stock Manager", "System Manager"},
 	"Marketing Settings": {"System Manager"},
+	# Email campaigns (v1.923.0): the switch that lets campaign email go out at all. Marketing
+	# Manager reads it and approves campaigns, but does not turn sending on.
+	"Marketing Email Settings": {"System Manager"},
 	"MDM Settings": {"System Manager"},
 	"Offsite Backup Settings": {"System Manager"},
 	"Plaid Banking Settings": {"System Manager"},

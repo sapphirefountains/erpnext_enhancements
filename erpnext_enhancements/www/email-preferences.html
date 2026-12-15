@@ -6,7 +6,7 @@
   referrer=no-referrer: the URL carries the address and its signature, which must not travel in a
   Referer header. noindex: nobody's address belongs in a search engine.
 
-  frappe's Jinja environment does not autoescape, so every value below is |e, and the boot object
+  frappe's Jinja environment does not autoescape, so every value below is |e, and the ep object
   goes through tojson. Opening the page changes nothing; only the button does.
 #}
 
@@ -59,7 +59,7 @@
 {% if valid and not already %}
 <script>
 	(function () {
-		var boot = {{ boot | tojson }};
+		var ep = {{ ep | tojson }};
 		var button = document.getElementById("ep-unsubscribe");
 		function show(id) {
 			["ep-ask", "ep-done", "ep-failed"].forEach(function (other) {
@@ -74,9 +74,9 @@
 				headers: {
 					"Accept": "application/json",
 					"Content-Type": "application/x-www-form-urlencoded",
-					"X-Frappe-CSRF-Token": boot.csrf_token
+					"X-Frappe-CSRF-Token": ep.csrf_token
 				},
-				body: new URLSearchParams({ email: boot.email, campaign: boot.campaign, sig: boot.sig })
+				body: new URLSearchParams({ email: ep.email, campaign: ep.campaign, sig: ep.sig })
 			})
 				.then(function (response) {
 					return response.json().then(function (data) {
