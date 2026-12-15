@@ -102,6 +102,10 @@ ADDRESS_FIELDS = ("address_line1", "address_line2", "city", "state", "pincode", 
 #: Read back for the room card (``get_hotel``) and for a match's one-line address.
 ADDRESS_READ_FIELDS = ("name", *ADDRESS_FIELDS)
 
+#: Doctypes that name an Address in a Link field of their own, outside its Dynamic Links: an
+#: Address one of them names is shared (:func:`_address_links`). Their fields come from the meta.
+ADDRESS_REFERRERS = ("Project",)
+
 #: Where an Address was placed on the map: Custom Fields, read only where the site has them.
 POINT_FIELDS = ("custom_latitude", "custom_longitude", "custom_location_source", "custom_google_place_id")
 
@@ -490,23 +494,47 @@ def _primary_address(supplier_row):
 	return frappe.db.get_value("Address", address_name, fields, as_dict=True)
 
 
+def address_link_fields(doctype):
+	"""The fields of ``doctype`` that are a Link to Address, read from its meta, so a Custom Field
+	added later counts without a change here. ``[]`` when the meta cannot be read."""
+	try:
+		fields = frappe.get_meta(doctype).fields
+	except Exception:
+		return []
+	return [df.fieldname for df in fields if df.fieldtype == "Link" and df.options == "Address"]
+
+
 def _address_links(address_names):
-	"""``{address: [(link_doctype, link_name), ...]}``: every party each Address is linked to."""
+	"""``{address: [(doctype, name), ...]}``: every record each Address serves.
+
+	Its Dynamic Links (the parties it belongs to), and every record of :data:`ADDRESS_REFERRERS`
+	that names it in a Link field: a Project's Primary Address, its Customer / Lead Address, its
+	billing address. A Project takes its site, and its Time Kiosk point, from those, and
+	``workforce.sites.on_address_update`` re-geocodes it when the Address changes, so an Address a
+	Project names is someone else's as much as one a Customer is linked to."""
 	links = {name: [] for name in address_names}
-	if links:
-		for link in frappe.get_all(
-			"Dynamic Link",
-			filters={"parenttype": "Address", "parent": ["in", list(links)]},
-			fields=["parent", "link_doctype", "link_name"],
-		):
-			links.setdefault(link.parent, []).append((link.link_doctype, link.link_name))
+	if not links:
+		return links
+	for link in frappe.get_all(
+		"Dynamic Link",
+		filters={"parenttype": "Address", "parent": ["in", list(links)]},
+		fields=["parent", "link_doctype", "link_name"],
+	):
+		links.setdefault(link.parent, []).append((link.link_doctype, link.link_name))
+	for doctype in ADDRESS_REFERRERS:
+		for field in address_link_fields(doctype):
+			for row in frappe.get_all(
+				doctype, filters={field: ["in", list(links)]}, fields=["name", field], limit_page_length=0
+			):
+				if (doctype, row.name) not in links.setdefault(row.get(field), []):
+					links[row.get(field)].append((doctype, row.name))
 	return links
 
 
 def is_shared(links, supplier):
 	"""Whether an Address with these links (:func:`_address_links`) serves anyone but this hotel:
-	a Customer, a Lead, a Project's site, another Supplier. Such an Address is never edited from a
-	room card, which can speak only for the hotel."""
+	a Customer, a Lead, a Project, another Supplier. Such an Address is never edited from a room
+	card, which can speak only for the hotel."""
 	return any(tuple(link) != ("Supplier", supplier) for link in links)
 
 

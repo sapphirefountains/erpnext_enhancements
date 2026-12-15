@@ -31,8 +31,11 @@ MINOR: four new endpoints and one patch. No schema change and no new Custom Fiel
       `supplier_primary_address`, so an Address that is only linked prints on no trip.
   - `save_hotel_address` (POST) gives a hotel its first address, or corrects the one it has.
     - A correction edits the hotel's Address in place.
-    - **Not when that Address also serves anyone else** (a Customer, a Lead, a Project's site,
-      another Supplier). A room card speaks only for the hotel, so the hotel gets a new Address of
+    - **Not when that Address also serves anyone else**: a Customer, a Lead or another Supplier
+      linked to it, or a Project that names it in any Link-to-Address field (its Primary Address,
+      its Customer / Lead Address; the fields are read from Project's meta, Custom Fields
+      included). A Project takes its site and its Time Kiosk point from those, and is re-geocoded
+      when the Address changes. A room card speaks only for the hotel, so the hotel gets a new Address of
       its own, the primary-address link moves to it, and the shared one is left exactly as it was.
       The new one is not flagged `is_primary_address`: flagging it would make Frappe unflag the
       shared one for the other parties too (`Address.validate_preferred_address`).
@@ -84,8 +87,9 @@ MINOR: four new endpoints and one patch. No schema change and no new Custom Fiel
 - **Patch `seed_lodging_supplier_group`**: the Supplier Group **Lodging**, under "All Supplier
   Groups", insert-only and wrapped so it cannot raise. It moves no existing Supplier into it.
   It writes one production record; the operations manager approved it on 2026-12-15.
-- **`tests/test_travel_hotels.py`**, 82 bench-free tests with their own CI step. They cover the
-  rules, the three writing endpoints against a stub site (a shared Address left untouched, an
+- **`tests/test_travel_hotels.py`**, 87 bench-free tests with their own CI step. They cover the
+  rules, the three writing endpoints against a stub site (a shared Address left untouched, one a
+  Project names counted as shared, an
   address on file used rather than copied), the permission refusals, and the page's method names,
   classes and wording.
 

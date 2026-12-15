@@ -177,7 +177,8 @@ without leaving the page:
   that says how many trips it changes (`get_hotel` counts them). The correction names the
   Address it was shown; if that is no longer the hotel's primary address it is refused.
 - **A shared address is never edited from here.** When the hotel's Address also serves anyone
-  else (a Customer, a Lead, a Project's site, another Supplier), *Change address* gives the hotel
+  else (a Customer, a Lead or another Supplier linked to it, or a Project naming it in any Link to
+  Address, read from Project's meta: `ADDRESS_REFERRERS`, `address_link_fields`), *Change address* gives the hotel
   a new Address of its own and moves the primary-address link to it; the shared one is left as
   it was (`separated`). The new one is not flagged `is_primary_address`, because Frappe's
   `validate_preferred_address` would unflag the shared one for its other parties. The card says

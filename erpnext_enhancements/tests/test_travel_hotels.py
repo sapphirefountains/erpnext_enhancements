@@ -60,7 +60,17 @@ class World:
 	"""One in-memory site: its records, the signed-in person's rights, and what was written."""
 
 	def reset(self, perms=None):
-		self.records = {"Supplier": {}, "Address": {}, "Country": {}, "Supplier Group": {}}
+		self.records = {"Supplier": {}, "Address": {}, "Country": {}, "Supplier Group": {}, "Project": {}}
+		# Project's fields as its meta lists them, Custom Fields included: two Links to Address,
+		# a Link to something else and a text field, neither of which names an Address record.
+		self.meta_fields = {
+			"Project": [
+				_field("primary_address", "Link", "Address"),
+				_field("custom_customer__lead_address", "Link", "Address"),
+				_field("customer", "Link", "Customer"),
+				_field("custom_project_address", "Small Text", None),
+			]
+		}
 		for country in ("United States", "Canada"):
 			self.records["Country"][country] = {"name": country}
 		self.perms = set(perms if perms is not None else FULL_RIGHTS)
@@ -113,6 +123,10 @@ class World:
 		if primary:
 			self.records["Supplier"][supplier]["supplier_primary_address"] = name
 		return name
+
+
+def _field(fieldname, fieldtype, options):
+	return types.SimpleNamespace(fieldname=fieldname, fieldtype=fieldtype, options=options)
 
 
 WORLD = World()
@@ -296,6 +310,7 @@ def _install_frappe_stub():
 	class Meta:
 		def __init__(self, doctype):
 			self.doctype = doctype
+			self.fields = list(WORLD.meta_fields.get(doctype, []))
 
 		def has_field(self, field):
 			return self.doctype == "Address" and (
@@ -968,6 +983,65 @@ class TestSharedAddress(SiteCase):
 			hotels.is_shared([("Supplier", "Hotel Nova"), ("Supplier", "Nova Holdings")], "Hotel Nova")
 		)
 		self.assertFalse(hotels.is_shared([("Supplier", "Hotel Nova")], "Hotel Nova"))
+
+
+class TestAddressAProjectNames(SiteCase):
+	"""A Project names an Address in a Link field of its own (its Primary Address, its Customer /
+	Lead Address), takes its site and its Time Kiosk point from it, and is re-geocoded when it
+	changes. Such an Address is shared even when its only Dynamic Link is the hotel's."""
+
+	def setUp(self):
+		super().setUp()
+		WORLD.add_supplier("Hotel Nova")
+		self.address = WORLD.add_address("Hotel Nova", **address())
+		self.before = json.loads(json.dumps(WORLD.records["Address"][self.address]))
+
+	def project(self, **fields):
+		name = f"PROJ-{len(WORLD.records['Project']) + 1:04d}"
+		WORLD.records["Project"][name] = dict(name=name, **fields)
+		return name
+
+	def test_a_project_link_field_makes_it_shared(self):
+		self.project(custom_customer__lead_address=self.address)
+		self.assertTrue(hotels.get_hotel("Hotel Nova")["shared"])
+		WORLD.writes = []
+		answer = hotels.save_hotel_address("Hotel Nova", address(city="Henderson"), address_name=self.address)
+		self.assertTrue(answer["separated"])
+		self.assertNotIn(("save", "Address"), [(w[0], w[1]) for w in WORLD.writes])
+		self.assertEqual(WORLD.records["Address"][self.address], self.before)
+		self.assertNotEqual(self.supplier("Hotel Nova")["supplier_primary_address"], self.address)
+
+	def test_the_fields_come_from_the_meta(self):
+		# A Custom Field added later counts with no change to the module.
+		WORLD.meta_fields["Project"].append(_field("custom_kiosk_address", "Link", "Address"))
+		self.project(custom_kiosk_address=self.address)
+		self.assertEqual(
+			hotels.address_link_fields("Project"),
+			["primary_address", "custom_customer__lead_address", "custom_kiosk_address"],
+		)
+		self.assertTrue(hotels.get_hotel("Hotel Nova")["shared"])
+
+	def test_other_fields_holding_the_same_text_do_not_count(self):
+		self.project(customer=self.address, custom_project_address=self.address)
+		self.assertFalse(hotels.get_hotel("Hotel Nova")["shared"])
+		hotels.save_hotel_address("Hotel Nova", address(city="Henderson"), address_name=self.address)
+		self.assertEqual(WORLD.records["Address"][self.address]["city"], "Henderson")  # edited in place
+
+	def test_a_project_naming_another_address_does_not_count(self):
+		self.project(primary_address="Somewhere Else-Billing")
+		self.assertFalse(hotels.get_hotel("Hotel Nova")["shared"])
+
+	def test_an_unreadable_meta_is_no_fields(self):
+		original = FRAPPE.get_meta
+
+		def broken(doctype):
+			raise RuntimeError("no meta")
+
+		FRAPPE.get_meta = broken
+		try:
+			self.assertEqual(hotels.address_link_fields("Project"), [])
+		finally:
+			FRAPPE.get_meta = original
 
 
 class TestAddressesOnFile(SiteCase):
