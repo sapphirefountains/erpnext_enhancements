@@ -352,6 +352,20 @@ release reaches prod:
 request refused at once); untick one person's **Email Capture User** row (it stays off until a System
 Manager ticks it again: section 6); uninstall the app in the Admin console.
 
+### Updating the add-on for the personal templates (v1.926.0)
+
+v1.926.0 changes `Code.gs` only: **Insert a template** gains a **Sign with my title and phone** tick
+for the personal templates, and **Draft reply** asks ERPNext to sign them in full. No new scope (the
+choice is kept with the Properties service the add-on already uses for `ERP_URL`), so no consent-screen
+or Admin console step. After the release reaches prod:
+
+21. **Apps Script project**: paste the new `Code.gs`. Try **Insert a template** from your test
+    deployment.
+22. **Deploy → Manage deployments → the add-on deployment → Edit → Version: New version → Deploy.**
+
+Until step 22, everyone else's add-on asks for no sign-off, and ERPNext signs personal templates by
+the Desk's rule: first name alone for a person with an ERPNext email signature, in full otherwise.
+
 **If the panel says "This add-on's client ID (…) is not in Email Capture Settings"**, paste that ID
 into the settings: it means the token came from a different OAuth client than the one configured,
 for example after the project in step 6 was changed.
@@ -367,6 +381,11 @@ for example after the project in step 6 was changed.
   the thread is your own); **Insert a template** in a new email to a customer offers that Account's
   records, puts the text at the cursor and, ticked, sets the subject. The compose window's form input
   reaching **Insert** is the one Google behaviour the code assumes without a document to cite.
+- **Personal templates (v1.926.0) are not clicked through.** Check on TEST: **Draft reply** with
+  "Personal - After our visit or call" ends with your full name, title and phone and no second
+  signature. Then **Insert** it into a new email whose Gmail signature is on: with the tick off,
+  it signs with your first name above the signature, and the tick stays off the next time. That a
+  draft the add-on makes carries no Gmail signature is the Google behaviour this assumes.
 - **The `hd` claim.** Google includes `hd` in ID tokens for Workspace accounts; capture refuses a token
   without it. Step 9–10 proves it for Apps Script's tokens.
 

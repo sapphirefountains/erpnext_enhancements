@@ -1,7 +1,8 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The personal email library: merge helpers, starter templates and the staff signature (v1.923.0).
+"""The personal email library: merge helpers, starter templates and the staff signature (v1.923.0),
+and the personal 1-on-1 templates with their sign-off (v1.926.0).
 
 Options P1 and S1 of ``docs/email-templates-plan.md``, picked by the operations manager on
 2026-12-15. Three pieces, all for the email a person writes themselves to a customer, not for
@@ -18,6 +19,9 @@ anything the app sends on its own:
   ``signature`` macro in ``templates/emails/_components.html``, which a person copies into Gmail
   and can also save as their ERPNext ``email_signature`` (the User form's **Email signature**
   button, ``public/js/user_email_signature.js``).
+* **The personal 1-on-1 templates** (:data:`PERSONAL_TEMPLATES`, v1.926.0), seeded by
+  ``patches/seed_personal_email_templates.py``: letters from one person, which sign off with that
+  person's own name, title and phone through ``ee_sign_off`` (:func:`sign_off`).
 
 How a template is rendered, which is what the rules below follow from. The Desk composer sends the
 open form's values to ``frappe.email.doctype.email_template.email_template.get_email_template``,
@@ -42,6 +46,7 @@ Rules every starter template keeps, and that ``tests/test_email_library.py`` che
 """
 
 import datetime
+import html
 import re
 
 import frappe
@@ -314,6 +319,61 @@ def signature_html(details):
 	role = " · ".join(v for v in (details.get("title"), details.get("company")) if v)
 	url, label = website_link(details.get("website"))
 	return email_style.signature(details.get("name") or "", role, _phones(details), url, label)
+
+
+# ------------------------------------------------------------------------------- the personal sign-off
+
+#: How a personal template signs off. ``"full"``: the sender's full name, title and phone from their
+#: records, one per line. ``"name"``: their first name alone, for a draft that already carries their
+#: signature, so the two do not say the same thing twice.
+SIGN_OFF_MODES = ("full", "name")
+
+
+def sign_off_mode(user=None):
+	"""Which sign-off a personal template uses: what the Gmail add-on asked for this render
+	(``frappe.flags.ee_sign_off``, set by ``addon_templates.render_template``), else ``"name"`` when
+	the person has an ERPNext email signature, which the Desk composer adds below the message, else
+	``"full"``. Never raises."""
+	asked = getattr(getattr(frappe, "flags", None), "ee_sign_off", None)
+	if asked in SIGN_OFF_MODES:
+		return asked
+	try:
+		if frappe.db.get_value("User", user or frappe.session.user, "email_signature"):
+			return "name"
+	except Exception:
+		pass
+	return "full"
+
+
+def sign_off(mode=None, user=None):
+	"""The sender's sign-off for a personal template, the end of its last paragraph:
+	``<p>Thanks,<br>{{ ee_sign_off() }}</p>``. ``"full"`` is their full name, title and phone, one per
+	line (``<br>``, so they stay one block under the closing word); ``"name"`` their first name. Every
+	value is escaped, because a person types their own name and title. ``""`` for Administrator,
+	Guest, or a failure: never raises, and never a company or no-reply name in place of a person."""
+	try:
+		user = user or frappe.session.user
+		if not user or user in ("Administrator", "Guest"):
+			return ""
+		mode = mode if mode in SIGN_OFF_MODES else sign_off_mode(user)
+		if mode == "name":
+			return html.escape(person_name(user, "first"))
+		details = signature_details(user)
+		lines = (details.get("name") or person_name(user, "full"), details.get("title"), sender_phone(user))
+		return "<br>".join(html.escape(line) for line in lines if line)
+	except Exception:
+		return ""
+
+
+def signs_off(template):
+	"""Whether an Email Template signs with the person's own sign-off, i.e. calls ``ee_sign_off()``
+	anywhere in its subject or either body. The four personal templates do, and so does any template
+	the staff write later on the same pattern; the starter and team templates do not. Never raises."""
+	try:
+		text = "".join(str(template.get(field) or "") for field in ("subject", "response", "response_html"))
+	except Exception:
+		return False
+	return "ee_sign_off(" in text
 
 
 def _require_desk_user():
@@ -600,3 +660,131 @@ STARTER_TEMPLATES = (
 		),
 	},
 )
+
+
+# ------------------------------------------------------------------------------- personal templates
+
+
+def _personal(*paragraphs, close="Thanks,"):
+	"""A personal template: the greeting, the paragraphs, then the closing word and the sender's own
+	sign-off as one paragraph, a line apart, the way a letter signs. Written as one person writes to
+	another: no heading, no button, no image, no company sign-off, and every gap the sender fills is
+	in square brackets.
+
+	One paragraph rather than two, because ``ee_sign_off()`` is ``""`` for Administrator and for a
+	user with no name, and a paragraph of its own would then reach the customer as an empty one. As
+	written, the most that is left is a ``<br>`` at the end of the closing line, which draws nothing."""
+	return _GREETING + "".join(paragraphs) + f"<p>{close}<br>{{{{ ee_sign_off() }}}}</p>"
+
+
+#: The personal 1-on-1 templates (the operations manager, 2026-12-15): emails that should read as a
+#: note from the sender, never as a mailing. Grouped as "Personal" in Gmail's dropdown and the Desk
+#: picker, seeded once by ``patches/seed_personal_email_templates.py``, and the staff's to edit after.
+#: A template with no ``reference_doctype`` is offered on a Contact or an Account; the others draw on
+#: their record, and every value they use may be blank without leaving a gap.
+PERSONAL_TEMPLATES = (
+	{
+		"name": "Personal - After our visit or call",
+		"reference_doctype": None,
+		"subject": "Good to talk today",
+		"response": _personal(
+			"<p>Thank you for your time today. It was good to [see the site / talk it through], and I have a "
+			"much clearer picture of what you have in mind.</p>",
+			"<p>Here is what I am taking away:</p>",
+			"<ul><li>[What matters most to them]</li><li>[Anything I said I would look into]</li></ul>",
+			"<p>Next, I will [your next step] by [day]. If I missed anything, just reply and tell me.</p>",
+			close="Talk soon,",
+		),
+	},
+	{
+		"name": "Personal - Checking in on your quote",
+		"reference_doctype": "Quotation",
+		"subject": "Any questions about your quote?",
+		"response": _personal(
+			# "Your quote", never "the quote I sent you": Gmail's picker offers draft Quotations too
+			# (``addon_templates.ACCOUNT_FILTERS``, ``docstatus < 2``), and a draft may not have gone out yet.
+			"<p>I wanted to check in about your quote ({{ name }}){% if transaction_date %}, dated "
+			"{{ ee_date(transaction_date) }}{% endif %}. Do you have any questions about it?</p>",
+			"<p>I am happy to talk it through by phone, change the scope, or work around your timing, "
+			"whatever is easiest for you.{% if valid_till %} The quote holds until "
+			"{{ ee_date(valid_till) }}.{% endif %}</p>",
+		),
+	},
+	{
+		"name": "Personal - Thank you",
+		"reference_doctype": "Project",
+		"subject": "Thank you",
+		"response": _personal(
+			# Nothing here says the job is finished: the picker offers this on a Project of any status,
+			# so a thank-you sent mid-job must read as true too.
+			"<p>I wanted to say thank you for choosing us for {% if project_name %}{{ project_name|e }}"
+			"{% else %}your fountain{% endif %}. It has been a pleasure working with you, and I hope you "
+			"enjoy it for years to come.</p>",
+			"<p>If you ever have a question about it, now or later, call or email me directly. I am glad "
+			"to help.</p>",
+			"<p>[A personal note about the job.]</p>",
+			close="All the best,",
+		),
+	},
+	{
+		"name": "Personal - Finding a time to visit",
+		"reference_doctype": None,
+		"subject": "Finding a time to visit",
+		"response": _personal(
+			"<p>I would like to come out and [see the site / take a look at the fountain]. Would one of "
+			"these times work for you?</p>",
+			"<ul><li>[First time]</li><li>[Second time]</li></ul>",
+			"<p>If neither suits, send me a couple of times that do and I will make it work. It should "
+			"take about [how long].</p>",
+		),
+	},
+)
+
+
+# ------------------------------------------------------------------------------- seeding
+
+
+def seed_templates(templates, label):
+	"""Create each template **only when no template of that name exists**, as plain text, and print
+	what was done under ``label`` (the patch's name). Once a template is there it belongs to whoever
+	edits it, so a later migrate never puts the starter wording back over theirs. A template whose
+	``reference_doctype`` this site lacks is skipped and named, rather than created unscoped where the
+	picker would offer it everywhere. A failure is logged and the rest still go in: never raises.
+	Nothing is sent by seeding: a template does nothing until a person picks it and presses Send."""
+	if not frappe.db.exists("DocType", "Email Template"):
+		print(f"{label}: no Email Template doctype, nothing done")
+		return
+	created, kept, skipped, failed = [], [], [], []
+	for template in templates:
+		name = template["name"]
+		try:
+			if frappe.db.exists("Email Template", name):
+				kept.append(name)
+				continue
+			reference = template.get("reference_doctype")
+			if reference and not frappe.db.exists("DocType", reference):
+				skipped.append(name)
+				continue
+			frappe.get_doc(
+				{
+					"doctype": "Email Template",
+					"subject": template["subject"],
+					"reference_doctype": reference,
+					"use_html": 0,
+					"response": template["response"],
+				}
+			).insert(ignore_permissions=True, set_name=name)
+			created.append(name)
+		except Exception:
+			failed.append(name)
+			frappe.log_error(
+				title=f"Seed Email Templates ({label})",
+				message=(
+					f"Could not create the Email Template {name!r}. The others are unaffected; this one "
+					"can be added by hand from email_library.\n\n" + frappe.get_traceback()
+				),
+			)
+	print(
+		f"{label}: created {len(created)}, already there {len(kept)}, "
+		f"skipped (no such doctype) {skipped or 0}, failed {failed or 0}"
+	)

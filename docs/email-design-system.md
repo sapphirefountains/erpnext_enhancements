@@ -343,6 +343,7 @@ supply what a record does not hold directly. Each returns text and never raises:
 | `ee_person(person, part="first")` | A member of staff on the record, a User (`technician`) or an Employee (`custom_project_owner`); empty when the field is |
 | `ee_date(value, with_time=False)` | `Wednesday, March 3`; the year when it is not this year; ` at 2:30 PM` with `with_time` |
 | `ee_project(project, number=None)` | (existing) `PRJ-00769 · Sample Plaza Fountain` |
+| `ee_sign_off()` | (v1.926.0) The personal templates' sign-off, after the closing word and a `<br>`: the sender's full name, title and phone on separate lines, or their first name alone when the draft already carries their signature. Escaped |
 
 **Rules for a personal template**, each checked by `tests/test_email_library.py`:
 
@@ -378,6 +379,29 @@ HTML ones out, and lets a manager add one in the Desk without a release. Nothing
 is sent; the person edits the draft and sends it, or does not. The code is
 `crm_enhancements/addon_templates.py`; the setup is in
 [`customer-email-capture.md`](customer-email-capture.md), section 7.
+
+**Personal 1-on-1 templates** (v1.926.0). Four more, grouped as **Personal** in both pickers
+(`email_library.PERSONAL_TEMPLATES`, seeded insert-only by `patches/seed_personal_email_templates.py`):
+after a visit or call, checking in on a quote, a thank-you for a job, and finding a time to
+visit. The operations manager asked for emails that read as a note from the person, not as a
+mailing, so beyond the rules above each one is held, by `tests/test_email_library.py`, to the shape
+of a letter: the greeting first; short paragraphs (45 words at most, 130 in all); and last the closing
+word with the sender's own sign-off under it, `<p>Thanks,<br>{{ ee_sign_off() }}</p>`. One paragraph,
+not two, so an empty sign-off (Administrator, or a user with no name) leaves no empty paragraph. The
+quote and thank-you wording claims nothing the record may not bear out: Gmail offers draft Quotations
+and Projects of any status, so neither says "the quote I sent" or "now that it is finished". Never a team or
+company sign-off, and no bold, link or button. The sign-off says the person's full name, title and
+phone, one per line, unless the draft will carry their signature anyway, so the two never say the
+same thing twice:
+
+| Where | Sign-off |
+|---|---|
+| Gmail, **Draft reply** | In full: a draft the add-on makes carries no Gmail signature |
+| Gmail, **Insert** | As the person ticks **Sign with my title and phone** (on until they untick it; remembered in their own Apps Script user properties) |
+| The Desk composer | First name alone when they have an ERPNext email signature, which the composer adds below the message; in full otherwise |
+
+The first two travel as `sign_off` on the add-on's `render_template`, which sets
+`frappe.flags.ee_sign_off` for that one render and clears it after, even when the render raises.
 
 ---
 
@@ -579,5 +603,5 @@ be reverted by the next migrate rather than persisting — see the note in
   want it.
 - **Stock ERPNext `Email Template` records** (7, e.g. Request For Quote, Leave Approval)
   are untouched framework defaults.
-- **The personal starter templates** (16, v1.923.0) carry no chrome on purpose: a person's email
-  is not a notification. See [Personal email](#personal-email-templates-and-signatures).
+- **The personal starter templates** (16, v1.923.0, and 4 personal 1-on-1 ones, v1.926.0) carry no
+  chrome on purpose: a person's email is not a notification. See [Personal email](#personal-email-templates-and-signatures).

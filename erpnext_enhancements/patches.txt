@@ -1842,3 +1842,7 @@ erpnext_enhancements.patches.seed_starter_email_templates
 # under "All Supplier Groups". Insert-only (an existing group of that name is left alone); moves no Supplier into it.
 # Writes one production record (the operations manager approved it, 2026-12-15). Wrapped; cannot raise; safe twice.
 erpnext_enhancements.patches.seed_lodging_supplier_group
+# v1.926.0 -- personal 1-on-1 Email Templates (email_library.PERSONAL_TEMPLATES, the operations manager 2026-12-15):
+# four "Personal - ..." templates that read as a note from the sender and sign off with their own name, title and
+# phone. Each ONLY when no template of that name exists. Nothing is sent by seeding them. Cannot raise, safe twice.
+erpnext_enhancements.patches.seed_personal_email_templates

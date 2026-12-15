@@ -18,7 +18,10 @@ Pinned here:
   a raise), staff names, the sender's phone, and dates as a person writes them;
 * the signature: its lines, the web address, the endpoints' HTTP methods, the own-record-only save,
   and the User form script's wiring;
-* the seed patch: insert-only, skips a missing DocType, logs a failure and carries on.
+* the seed patch: insert-only, skips a missing DocType, logs a failure and carries on;
+* the personal 1-on-1 templates (v1.926.0): letter-like (greeting first, short paragraphs, the
+  sender's own sign-off last, nothing a mailing has), the sign-off's modes and escaping, and their
+  seed.
 
 A plain pytest module with its own ``frappe`` stub, so CI runs it in a ``python -m pytest`` step of
 its own (``python -m unittest`` cannot collect function tests). Names and records are invented.
@@ -150,6 +153,10 @@ def _library():
 
 STARTERS = _library().STARTER_TEMPLATES
 IDS = [t["name"] for t in STARTERS]
+PERSONAL = _library().PERSONAL_TEMPLATES
+PERSONAL_IDS = [t["name"] for t in PERSONAL]
+LIBRARY = STARTERS + PERSONAL
+LIBRARY_IDS = IDS + PERSONAL_IDS
 JINJA_TAG = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.S)
 
 
@@ -159,18 +166,19 @@ JINJA_TAG = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.S)
 def test_the_library_is_the_sixteen_starters():
 	assert len(STARTERS) == 16, "the starter list changed size without this test"
 	assert len(set(IDS)) == len(IDS), "two templates share a name; the second would never be seeded"
+	assert len(PERSONAL) == 4 and not set(IDS) & set(PERSONAL_IDS)
 
 
-@pytest.mark.parametrize("template", STARTERS, ids=IDS)
+@pytest.mark.parametrize("template", LIBRARY, ids=LIBRARY_IDS)
 def test_names_lead_with_the_team_and_are_safe_in_a_desk_address(template):
 	name = template["name"]
-	assert re.match(r"^(Sales|PM|Service|Rent|Billing) - [A-Z]", name), name
+	assert re.match(r"^(Sales|PM|Service|Rent|Billing|Personal) - [A-Z]", name), name
 	# The name is the record's address in the Desk; a quote, slash or hash in it breaks the route.
 	assert not re.search(r"[\"'/#?%]", name), name
 	assert len(name) <= 60
 
 
-@pytest.mark.parametrize("template", STARTERS, ids=IDS)
+@pytest.mark.parametrize("template", LIBRARY, ids=LIBRARY_IDS)
 def test_each_template_is_offered_where_it_fits(template):
 	assert template["reference_doctype"] in {
 		None,
@@ -187,7 +195,7 @@ def test_each_template_is_offered_where_it_fits(template):
 # ------------------------------------------------------------------------------- surviving the Desk
 
 
-@pytest.mark.parametrize("template", STARTERS, ids=IDS)
+@pytest.mark.parametrize("template", LIBRARY, ids=LIBRARY_IDS)
 def test_no_jinja_tag_holds_a_character_the_text_editor_rewrites(template):
 	"""``<``, ``>`` and ``&`` come back from the Desk editor as entities, which ends the template
 	the first time anyone edits it. Quotes survive (the browser's serializer leaves them in text)."""
@@ -196,7 +204,7 @@ def test_no_jinja_tag_holds_a_character_the_text_editor_rewrites(template):
 			assert not re.search(r"[<>&]", tag[2:-2]), f"{template['name']} {field}: {tag}"
 
 
-@pytest.mark.parametrize("template", STARTERS, ids=IDS)
+@pytest.mark.parametrize("template", LIBRARY, ids=LIBRARY_IDS)
 def test_no_run_of_whitespace_the_text_editor_turns_into_nbsp(template):
 	"""The Text Editor writes every pair of whitespace characters back as ``" &nbsp;"``
 	(``text_editor.js`` get_input_value), so ``{{  name }}`` would become a syntax error."""
@@ -204,17 +212,20 @@ def test_no_run_of_whitespace_the_text_editor_turns_into_nbsp(template):
 	assert "\n" not in template["response"] and "\n" not in template["subject"]
 
 
-@pytest.mark.parametrize("template", STARTERS, ids=IDS)
+@pytest.mark.parametrize("template", LIBRARY, ids=LIBRARY_IDS)
 def test_plain_markup_only(template):
-	"""Gmail's composer and the Desk's both keep paragraphs, lists and bold, and drop layout."""
+	"""Gmail's composer and the Desk's both keep paragraphs, lists, bold and line breaks, and drop
+	layout. A ``<br>`` appears once, in a personal template, between the closing word and the
+	sign-off (``email_library._personal``)."""
 	tags = set(re.findall(r"</?([a-zA-Z0-9]+)", template["response"]))
-	assert tags <= {"p", "ul", "li", "strong"}, f"{template['name']}: {sorted(tags)}"
+	assert tags <= {"p", "ul", "li", "strong", "br"}, f"{template['name']}: {sorted(tags)}"
+	assert template["response"].count("<br>") == (1 if template in PERSONAL else 0), template["name"]
 	for banned in ("style=", "class=", "max-width", "<table", "<img", "<div"):
 		assert banned not in template["response"], f"{template['name']} carries {banned}"
 	assert not re.search(r"[<>]", template["subject"]), "a subject is text, not HTML"
 
 
-@pytest.mark.parametrize("template", STARTERS, ids=IDS)
+@pytest.mark.parametrize("template", LIBRARY, ids=LIBRARY_IDS)
 def test_free_text_from_the_record_is_escaped(template):
 	"""frappe's Jinja environment does not autoescape and the body is HTML."""
 	for field in (
@@ -230,7 +241,7 @@ def test_free_text_from_the_record_is_escaped(template):
 			assert "|e" in tag.replace(" ", ""), f"{template['name']}: {tag} is not escaped"
 
 
-@pytest.mark.parametrize("template", STARTERS, ids=IDS)
+@pytest.mark.parametrize("template", LIBRARY, ids=LIBRARY_IDS)
 def test_the_public_repository_rules(template):
 	"""No price, phone number, email address or street address: this repository is public and the
 	wording is a starting point the sender fills in."""
@@ -247,16 +258,18 @@ def _called_globals(source):
 
 def test_every_helper_a_template_calls_exists_and_is_registered():
 	called = set()
-	for template in STARTERS:
+	for template in LIBRARY:
 		called |= _called_globals(template["subject"]) | _called_globals(template["response"])
-	assert {"ee_greeting_name", "ee_sender", "ee_date", "ee_project"} <= called, "the scan found nothing"
+	assert {"ee_greeting_name", "ee_sender", "ee_date", "ee_project", "ee_sign_off"} <= called, (
+		"the scan found nothing"
+	)
 	for name in sorted(called):
 		assert f'"erpnext_enhancements.email_style.{name}"' in HOOKS, f"{name} is not registered in hooks.py"
 		assert re.search(rf"^def {name}\(", EMAIL_STYLE, re.M), f"{name} is not defined in email_style.py"
 
 
 def test_the_new_globals_are_registered_individually():
-	for name in ("ee_greeting_name", "ee_sender", "ee_sender_phone", "ee_person", "ee_date"):
+	for name in ("ee_greeting_name", "ee_sender", "ee_sender_phone", "ee_person", "ee_date", "ee_sign_off"):
 		assert f'"erpnext_enhancements.email_style.{name}"' in HOOKS, name
 	assert '"erpnext_enhancements.email_library"' not in HOOKS, "a module entry exports every function"
 
@@ -340,6 +353,138 @@ def test_every_template_renders_against_an_empty_record(lib, template):
 	body = env.from_string(template["response"]).render(context)
 	assert subject and "None" not in subject + body
 	assert " ," not in body and " ." not in body, f"{template['name']}: a dropped value left a gap"
+
+
+# ------------------------------------------------------------------------------- personal templates
+
+SIGNED = "Alex Example<br>Sales &amp; Design<br>801-555-0100"
+
+
+def _personal_env(lib):
+	env = _env(lib)
+	env.globals["ee_sign_off"] = lambda: SIGNED
+	return env
+
+
+def _paragraphs(response):
+	return re.findall(r"<(p|li)>(.*?)</(?:p|li)>", response)
+
+
+@pytest.mark.parametrize("template", PERSONAL, ids=PERSONAL_IDS)
+def test_a_personal_template_reads_as_a_letter(template):
+	"""Greeting first, a closing word on its own line, the sender's own sign-off last; short
+	paragraphs; nothing a mailing has (no bold heading, no link, no company sign-off)."""
+	body = template["response"]
+	assert body.startswith("<p>Hi {{ ee_greeting_name(doctype, name) }},</p>"), template["name"]
+	assert body.endswith("<br>{{ ee_sign_off() }}</p>"), template["name"]
+	closing = _paragraphs(body)[-1][1].split("<br>")[0]
+	assert closing in ("Thanks,", "Talk soon,", "All the best,"), closing
+	for banned in ("<strong>", "<a ", "http", "Team", "Sapphire Fountains", "ee_sender(", "unsubscribe"):
+		assert banned not in body + template["subject"], f"{template['name']} carries {banned}"
+	words = [len(JINJA_TAG.sub("x", text).split()) for _tag, text in _paragraphs(body)]
+	assert max(words) <= 45, f"{template['name']}: a paragraph of {max(words)} words"
+	assert sum(words) <= 130, f"{template['name']}: {sum(words)} words in all"
+	assert len(template["subject"]) <= 40 and not template["subject"].isupper()
+
+
+def test_the_personal_starters_are_the_four_asked_for():
+	assert PERSONAL_IDS == [
+		"Personal - After our visit or call",
+		"Personal - Checking in on your quote",
+		"Personal - Thank you",
+		"Personal - Finding a time to visit",
+	]
+	by_name = {t["name"]: t["reference_doctype"] for t in PERSONAL}
+	assert by_name["Personal - Checking in on your quote"] == "Quotation"
+	assert by_name["Personal - Thank you"] == "Project"
+	# Offered on a Contact or an Account in Gmail, and on any record in the Desk.
+	assert by_name["Personal - After our visit or call"] is None
+	assert by_name["Personal - Finding a time to visit"] is None
+
+
+@pytest.mark.parametrize("template", PERSONAL, ids=PERSONAL_IDS)
+def test_every_personal_template_renders_against_a_full_record(lib, template):
+	env = _personal_env(lib())
+	sample = dict(SAMPLE, project_name="Plaza <fountain> & pool")
+	subject = env.from_string(template["subject"]).render(sample)
+	body = env.from_string(template["response"]).render(sample)
+	assert body.startswith("<p>Hi Sam,</p>") and body.endswith(f"<br>{SIGNED}</p>"), template["name"]
+	for leftover in ("{{", "{%", "None", "Undefined"):
+		assert leftover not in subject + body, f"{template['name']}: {leftover}"
+	assert "<fountain>" not in body, "free text reached the body unescaped"
+
+
+@pytest.mark.parametrize("template", PERSONAL, ids=PERSONAL_IDS)
+def test_every_personal_template_renders_against_an_empty_record(lib, template):
+	"""A blank field drops out without leaving a gap, and a missing signature leaves no stray line."""
+	env = _personal_env(lib())
+	env.globals["ee_sign_off"] = lambda: ""
+	context = {"doctype": template["reference_doctype"] or "Contact", "name": "X-1"}
+	subject = env.from_string(template["subject"]).render(context)
+	body = env.from_string(template["response"]).render(context)
+	assert subject and "None" not in subject + body and "{{" not in body
+	assert " ," not in body and " ." not in body and "()" not in body.replace("ee_", ""), template["name"]
+	# Administrator, or a user with no name: the closing word stands alone, with no empty paragraph
+	# under it (a trailing <br> inside the paragraph draws nothing).
+	assert "<p></p>" not in body and re.search(r"<p>[A-Z][a-z ]+,<br></p>$", body), template["name"]
+
+
+def test_the_quote_and_thank_you_claim_nothing_the_record_may_not_bear_out():
+	# Gmail offers draft Quotations (docstatus < 2) and Projects of any status, so neither template may
+	# say the quote went out or the job is done.
+	by_name = {t["name"]: (t["subject"] + " " + t["response"]).lower() for t in PERSONAL}
+	quote = by_name["Personal - Checking in on your quote"]
+	assert "i sent" not in quote and "we sent" not in quote
+	thanks = by_name["Personal - Thank you"]
+	for claim in ("finished", "complete", "is done", "wrapped up"):
+		assert claim not in thanks, claim
+
+
+def test_signs_off_tells_a_personal_template_from_the_rest(lib):
+	module = lib()
+	assert all(module.signs_off(t) for t in PERSONAL)
+	assert not any(module.signs_off(t) for t in STARTERS)
+	assert module.signs_off({"use_html": 1, "response_html": "<p>{{ ee_sign_off() }}</p>"})
+	assert not module.signs_off({"response": "<p>ee_sign_off is a name, not a call</p>"})
+	assert module.signs_off(None) is False and module.signs_off(object()) is False
+
+
+def test_sign_off_in_full_is_the_senders_own_lines_escaped(lib):
+	module = lib(ROWS)
+	assert module.sign_off("full") == SIGNED
+	# Only what is on record: no title, no phone, no blank line.
+	assert lib(ROWS, user="tech@example.test").sign_off("full") == "Jordan Example"
+	assert module.sign_off("name") == "Alex"
+
+
+def test_sign_off_follows_the_add_on_then_the_desk(lib):
+	module = lib(ROWS)
+	assert module.sign_off_mode() == "full"
+	# The Desk composer adds the person's ERPNext signature below the message: first name only.
+	rows = dict(ROWS)
+	rows[("User", "sales@example.test")] = dict(
+		ROWS[("User", "sales@example.test")], email_signature="<p>sig</p>"
+	)
+	module = lib(rows)
+	assert module.sign_off_mode() == "name" and module.sign_off() == "Alex"
+	# What the Gmail add-on asked for wins, for the one render it is set for.
+	module.frappe.flags = types.SimpleNamespace(ee_sign_off="full")
+	assert module.sign_off() == SIGNED
+	module.frappe.flags = types.SimpleNamespace(ee_sign_off="something else")
+	assert module.sign_off_mode() == "name"
+
+
+def test_sign_off_never_raises_and_never_names_a_company(lib):
+	assert lib(ROWS, user="Administrator").sign_off() == ""
+	assert lib(ROWS, user="Guest").sign_off("full") == ""
+	module = lib(ROWS)
+
+	def broken(*a, **k):
+		raise RuntimeError("database gone")
+
+	module.frappe.db.get_value = broken
+	assert module.sign_off() == ""
+	assert "Example Fountains" not in lib(ROWS).sign_off("full")
 
 
 def test_the_templates_parse_as_frappe_validates_them():
@@ -676,3 +821,19 @@ def test_seed_does_nothing_without_the_doctype():
 
 def test_seed_is_registered_in_patches_txt():
 	assert "\nerpnext_enhancements.patches.seed_starter_email_templates\n" in PATCHES
+
+
+def test_the_personal_seed_creates_only_what_is_missing(capsys):
+	rows = dict(ALL_DOCTYPES)
+	rows[("Email Template", "Personal - Thank you")] = {"response": "their own words"}
+	install_frappe_stub(rows)
+	created = []
+	sys.modules["frappe"].get_doc = lambda data: FakeTemplate(data, created, set())
+	sys.modules.pop("erpnext_enhancements.patches.seed_personal_email_templates", None)
+	sys.modules.pop("erpnext_enhancements.email_library", None)
+	importlib.import_module("erpnext_enhancements.patches.seed_personal_email_templates").execute()
+	assert [name for name, _ in created] == [n for n in PERSONAL_IDS if n != "Personal - Thank you"]
+	assert all(data["use_html"] == 0 for _, data in created)
+	assert "seed_personal_email_templates: created 3, already there 1" in capsys.readouterr().out
+	# After the starter seed, never in place of it.
+	assert PATCHES.index("seed_starter_email_templates\n") < PATCHES.index("seed_personal_email_templates\n")
