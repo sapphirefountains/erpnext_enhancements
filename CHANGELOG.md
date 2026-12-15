@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.920.1] - 2026-12-15
+
+Every save of a Travel Trip failed after prod's upgrade to frappe 16.63.2 / erpnext 16.62.0 on
+2026-12-14, so a user could not get past the trip step on Plan a Trip. The cause was a changed frappe
+signature, not a change here. PATCH: one controller method and its tests. No schema change, no patch.
+
+### Fixed
+
+- **A Travel Trip saves again on frappe 16.63** (`travel_management/doctype/travel_trip/travel_trip.py`).
+  frappe 16.63 batch-reads the link values for a document and all its child rows once, up front, in
+  `Document._prefetch_link_values`. `_validate_links` then hands the result to the check:
+  `self.get_invalid_links(prefetched=prefetched)`, and `get_invalid_links(self, is_submittable=False,
+  prefetched=None)` gained the argument to take it (read at tag v16.63.2). This app overrides
+  `get_invalid_links` on Travel Trip (v1.550.0) to settle `copied_from` before frappe's link check, the
+  only hook early enough, and declared the old `(self, is_submittable=False)`. So every save raised
+  `TypeError: TravelTrip.get_invalid_links() got an unexpected keyword argument 'prefetched'` before
+  validation even began: 15 Error Logs on prod in the first half hour of use. The override is now
+  `(self, *args, **kwargs)` and passes everything through to frappe unchanged, so the next argument
+  frappe adds reaches it the same way.
+  - `tests/test_travel_views.py`: the stand-in for frappe's method now has v16.63.2's exact signature,
+    so a call frappe would refuse fails here too. New cases: the `prefetched=` call reaches frappe's
+    check with the same dict, after `copied_from` is settled; the older positional and keyword calls
+    still work; an argument frappe adds later goes through; the override declares only
+    `(self, *args, **kwargs)`. The first three fail against v1.920.0 with the production `TypeError`.
+  - **Swept for the same trap, and nothing else is broken.** Every method this app defines on a class
+    was compared with same-named methods of frappe v16.63.2's `Document`, `NestedSet` and
+    `WebsiteGenerator`, and erpnext v16.62.0's `Task` and `QualityAction` (the two
+    `override_doctype_class` entries): 602 overrides, and the Travel Trip one was the only real
+    mismatch. Also checked by hand against the same tags: the arguments frappe passes to hooks through
+    `run_method` (`before_rename`/`after_rename` take `old, new, merge`, `before_print` takes the print
+    settings), and the controller methods and `doc_events` handlers that receive them; the
+    `extend_doctype_class` mixin (`AddressLinkGuard.link_address`); and the four monkeypatches
+    (`Database.execute_query`, `File.get_content`, `_set_document_in_cache`, `PrintPage.can_render`).
+    All match.
+
 ## [1.920.0] - 2026-12-14
 
 A person who signs out of the Kremio app while still clocked in on this site, with no other Kremio

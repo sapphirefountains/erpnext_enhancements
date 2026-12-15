@@ -1536,14 +1536,22 @@ class TestCopiedFromNeverRefusesASave(unittest.TestCase):
 		TestTheControllersFileRules.setUp(self)
 		frappe = sys.modules["frappe"]
 		self.trips = {"TRIP-A"}
+		self.checks = []
 		base = self.controller.TravelTrip.__bases__[0]
+
+		# frappe's own ``Document.get_invalid_links`` at v16.63.2, signature and all: a call
+		# frappe itself would refuse raises the same TypeError here.
+		def frappes_check(doc, is_submittable=False, prefetched=None):
+			self.checks.append({"is_submittable": is_submittable, "prefetched": prefetched})
+			return ("frappe's", "check")
+
+		self.base = base
 		for patcher in (
 			mock.patch.object(frappe.db, "exists", lambda doctype, name: name in self.trips, create=True),
 			mock.patch.object(
 				base, "get_doc_before_save", lambda doc: getattr(doc, "_doc_before_save", None), create=True
 			),
-			mock.patch.object(base, "get_invalid_links", lambda doc, is_submittable=False: ("frappe's", "check"),
-				create=True),
+			mock.patch.object(base, "get_invalid_links", frappes_check, create=True),
 		):
 			patcher.start()
 			self.addCleanup(patcher.stop)
@@ -1584,6 +1592,50 @@ class TestCopiedFromNeverRefusesASave(unittest.TestCase):
 		doc = self.trip(None)
 		doc.get_invalid_links()
 		self.assertIsNone(doc.copied_from)
+
+	def test_frappe_16_63s_prefetched_call_reaches_frappes_check_intact(self):
+		"""frappe 16.63's ``_validate_links`` calls ``self.get_invalid_links(prefetched=prefetched)``.
+		The override declared ``(self, is_submittable=False)``, so every save of a trip raised
+		``TypeError: ... got an unexpected keyword argument 'prefetched'`` (v1.920.1)."""
+		prefetched = {("Travel Trip", ("name",)): {"TRIP-A": {"name": "TRIP-A"}}}
+		self.trips = set()
+		doc = self.trip("TRIP-A", stored=None)
+		self.assertEqual(doc.get_invalid_links(prefetched=prefetched), ("frappe's", "check"))
+		self.assertEqual(self.checks, [{"is_submittable": False, "prefetched": prefetched}])
+		self.assertIs(self.checks[0]["prefetched"], prefetched, "the same dict, not a copy")
+		self.assertIsNone(doc.copied_from, "and copied_from is still settled first")
+
+	def test_the_older_positional_and_keyword_calls_still_work(self):
+		doc = self.trip(None)
+		doc.get_invalid_links(True)
+		doc.get_invalid_links(is_submittable=True, prefetched={})
+		doc.get_invalid_links()
+		self.assertEqual(
+			self.checks,
+			[
+				{"is_submittable": True, "prefetched": None},
+				{"is_submittable": True, "prefetched": {}},
+				{"is_submittable": False, "prefetched": None},
+			],
+		)
+
+	def test_an_argument_frappe_adds_later_goes_through_too(self):
+		"""The override declares nothing of frappe's: the next signature change cannot break it."""
+		calls = []
+		with mock.patch.object(
+			self.base,
+			"get_invalid_links",
+			lambda doc, *args, **kwargs: calls.append((args, kwargs)) or ("frappe's", "check"),
+		):
+			self.trip(None).get_invalid_links(False, prefetched={}, some_later_flag=1)
+		self.assertEqual(calls, [((False,), {"prefetched": {}, "some_later_flag": 1})])
+		params = inspect.signature(self.controller.TravelTrip.get_invalid_links).parameters
+		self.assertEqual(
+			[p.kind for p in params.values()],
+			[inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.VAR_POSITIONAL,
+				inspect.Parameter.VAR_KEYWORD],
+			"(self, *args, **kwargs)",
+		)
 
 
 def _frappe_flt(value, precision=None):

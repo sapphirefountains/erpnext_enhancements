@@ -156,13 +156,18 @@ class TravelTrip(Document):
 			"Travel Trip", {"copied_from": self.name}, "copied_from", None, update_modified=False
 		)
 
-	def get_invalid_links(self, is_submittable=False):
+	def get_invalid_links(self, *args, **kwargs):
 		"""frappe's link check, once ``copied_from`` is settled (``_settle_copied_from``).
 		frappe v16 runs it from ``_validate_links``, before ``before_insert`` and before
 		``validate``, so this is the one hook early enough; ``check_if_latest`` has already
-		loaded the stored row by then."""
+		loaded the stored row by then.
+
+		Every argument goes through to frappe untouched. frappe 16.63 calls this with
+		``prefetched=`` (the link values ``_validate_links`` batch-reads up front), and the
+		fixed ``(self, is_submittable=False)`` this used to declare raised ``TypeError`` on every
+		save of a trip until v1.920.1. Whatever frappe sends next has to reach it the same way."""
 		self._settle_copied_from()
-		return super().get_invalid_links(is_submittable)
+		return super().get_invalid_links(*args, **kwargs)
 
 	def _settle_copied_from(self):
 		"""``copied_from`` is the server's to write, and it is provenance only, so it never
