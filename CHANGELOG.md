@@ -454,7 +454,7 @@ MINOR: four new endpoints and one patch. No schema change and no new Custom Fiel
   number**, uncapped, so a match cannot be missed in a big city. With no house number it reads
   the whole city.
 
-## [1.928.0] - 2026-12-15
+## [1.924.0] - 2026-12-15
 
 Email Templates inside Gmail, through the email capture add-on: option P2 of
 `docs/email-templates-plan.md`, picked by the operations manager on 2026-12-15. Staff write most
