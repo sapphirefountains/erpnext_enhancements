@@ -113,6 +113,46 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
   first Email Group, the on switch, and each approval. Audience recipes, a list check, the Campaigns
   panel on the Contact, Lead and Account, opens and per-campaign clicks are part 2.
 
+## [1.920.3] - 2026-12-15
+
+The guard that keeps Kremio Connect's MCP server off (v1.914.0) missed the first save of Kremio
+Settings on install, so the TEST dry run stored `enable_mcp` 1. The request guard held: every MCP route
+answered 404 throughout, and the switch was set to 0 by hand. PATCH: one hook entry, comments and
+tests. No schema change, no patch.
+
+### Fixed
+
+- **The Kremio Settings guard also runs on `before_validate`** (`hooks.py`, `kremio_actions/mcp_guard.py`).
+  The first save of the settings on install is frappe's, not Kremio's.
+  - frappe v16.63.2 `installer.install_app` calls `add_to_installed_apps`, which during an install runs
+    `post_install` → `init_singles` **before** the app's `after_install`.
+  - `init_singles` saves `frappe.new_doc()` for every Single with no `tabSingles` rows, so Kremio
+    Settings with its JSON defaults, `enable_mcp` 1 among them. It saves under `flags.ignore_validate`,
+    and `Document.run_before_save_methods` runs `before_validate` and then returns, so the guard,
+    hooked on `validate` alone, never saw it.
+  - Kremio's own "MCP starts off beside Frappe Assistant Core" rule never ran either, because by
+    `after_install` every field was already stored.
+  - Because MCP then read as on, Kremio's install also created its MCP Tool and Prompt rows (43 and 7
+    on TEST). They do nothing while the switch is 0.
+  - The handler now runs on both events. During an install, migrate or patch it stores the switches 0,
+    as it already did on `validate`, so the first stored value of `enable_mcp` is 0. Outside them it
+    refuses, whether or not the save ignores validation. On an ordinary save the second call finds
+    nothing on. The site-config kill switch `allow_kremio_mcp` still lifts both.
+  - The hooks.py comment and the module docstring said the 1 came from Kremio's own `after_install`.
+    They now say where it comes from.
+  - `tests/test_kremio_mcp_guard.py` runs the doc-event half of frappe v16.63.2's save over the handlers
+    hooks.py registers:
+    - an `init_singles`-style save during install is stored off;
+    - with the `validate` entry alone, that same save keeps the 1 (the regression);
+    - an `ignore_validate` save outside setup is refused;
+    - an ordinary setup save is stored off once;
+    - an ordinary save that turns a switch on is still refused;
+    - the kill switch lifts both events.
+
+    The wiring tests expect both events. Against the old hooks entry, four tests fail.
+- **Not changed here:** Kremio Connect's own install rule. That fix belongs in kremio-connect.
+  Production does not have Kremio Connect yet, and this release must be live there before it does.
+
 ## [1.920.2] - 2026-12-15
 
 The operations manager asked for email templates in ERPNext, both for branded mass campaigns and for

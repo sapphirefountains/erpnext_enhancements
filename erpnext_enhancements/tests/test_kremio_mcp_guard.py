@@ -3,7 +3,8 @@
 Covers the request guard (every refused spelling of a call into ``kremio_connect.mcp``, the names
 merely like it that pass, ``cmd`` and ``query`` in the form, the kill switch on and off, and that
 every other request passes without raising), the Kremio Settings refusal (each switch, all off,
-install and migrate storing them off, the kill switch), and the inert case: the module imports
+install and migrate storing them off, the kill switch), the save frappe's ``init_singles`` makes
+on install under ``ignore_validate`` (caught on ``before_validate``), and the inert case: the module imports
 without Kremio Connect, and Frappe's doc_event lookup never reaches the handler for another
 DocType.
 
@@ -429,7 +430,7 @@ class TestSettingsRefusal(_Base):
 			guard.refuse_mcp_settings(_Doc(enable_mcp=1), "validate")
 
 	def test_install_migrate_and_patch_store_the_switches_off(self):
-		"""Kremio's after_install saves the settings with enable_mcp defaulting to 1."""
+		"""An install saves the settings with enable_mcp defaulting to 1 (frappe's init_singles)."""
 		for flag in ("in_install", "in_migrate", "in_patch"):
 			with self.subTest(flag=flag):
 				self.frappe.flags = _Flags({flag: "kremio_connect" if flag == "in_install" else True})
@@ -445,13 +446,99 @@ class TestSettingsRefusal(_Base):
 		self.assertEqual(tuple(guard.MCP_FIELDS), FIELDS)
 
 
+# ---------------------------------------------------------------- the save frappe makes on install
+
+
+def _flat(entry):
+	return list(entry) if isinstance(entry, list | tuple) else [entry]
+
+
+def _save_kremio_settings(doc, *, ignore_validate, doc_events=None):
+	"""The doc_event half of a save in frappe v16.63.2 ``Document.run_before_save_methods``:
+	``before_validate`` always, then nothing more when ``flags.ignore_validate`` is set, else
+	``validate`` and ``before_save``. The handlers are the ones hooks.py registers."""
+	if doc_events is None:
+		doc_events = _top_level("doc_events")
+	entry = doc_events.get("Kremio Settings", {})
+
+	def run(method):
+		for path in _flat(entry.get(method, [])):
+			module, _, name = path.rpartition(".")
+			assert module == MODULE, path
+			getattr(guard, name)(doc, method)
+
+	run("before_validate")
+	if ignore_validate:
+		return
+	run("validate")
+	run("before_save")
+
+
+class TestTheInstallTimeSave(_Base):
+	"""frappe's ``install_app`` runs ``init_singles`` (through ``add_to_installed_apps`` and
+	``post_install``) before the app's ``after_install``. It saves ``new_doc()`` of every Single
+	with no ``tabSingles`` rows, so Kremio Settings with ``enable_mcp`` 1, under
+	``flags.ignore_validate``. On TEST on 2026-12-15, with the guard hooked on validate alone, that
+	install stored ``enable_mcp`` 1."""
+
+	def defaults(self):
+		return _Doc(**{f: 0 for f in FIELDS[1:]}, enable_mcp=1, enable_mobile=1, enable_push=1)
+
+	def test_init_singles_save_during_install_is_stored_off(self):
+		self.frappe.flags = _Flags({"in_install": "kremio_connect"})
+		doc = self.defaults()
+		with contextlib.redirect_stdout(io.StringIO()) as out:
+			_save_kremio_settings(doc, ignore_validate=True)
+		self.assertEqual(doc.get("enable_mcp"), 0)
+		self.assertEqual(doc.get("enable_mobile"), 1, "other fields are left alone")
+		self.assertEqual(doc.get("enable_push"), 1, "other fields are left alone")
+		self.assertIn("stored enable_mcp off", out.getvalue())
+
+	def test_with_validate_alone_that_save_kept_the_1(self):
+		"""The regression this release fixes: drop the before_validate entry and the 1 survives."""
+		self.frappe.flags = _Flags({"in_install": "kremio_connect"})
+		doc = self.defaults()
+		only_validate = {"Kremio Settings": {"validate": SETTINGS_HOOK}}
+		_save_kremio_settings(doc, ignore_validate=True, doc_events=only_validate)
+		self.assertEqual(doc.get("enable_mcp"), 1)
+
+	def test_an_ignore_validate_save_outside_setup_is_refused(self):
+		with self.assertRaises(_ValidationError):
+			_save_kremio_settings(self.defaults(), ignore_validate=True)
+
+	def test_an_ordinary_setup_save_is_stored_off_once(self):
+		self.frappe.flags = _Flags({"in_migrate": True})
+		doc = self.defaults()
+		with contextlib.redirect_stdout(io.StringIO()) as out:
+			_save_kremio_settings(doc, ignore_validate=False)
+		self.assertEqual(doc.get("enable_mcp"), 0)
+		self.assertEqual(out.getvalue().count("Kremio Settings: stored"), 1, out.getvalue())
+
+	def test_an_ordinary_save_turning_a_switch_on_is_still_refused(self):
+		doc = _Doc(**{f: 0 for f in FIELDS})
+		doc.set("mcp_allow_commit", 1)
+		with self.assertRaises(_ValidationError):
+			_save_kremio_settings(doc, ignore_validate=False)
+		self.assertEqual(doc.get("mcp_allow_commit"), 1, "a refusal changes nothing")
+
+	def test_the_kill_switch_lifts_both_events(self):
+		self.frappe.conf = {"allow_kremio_mcp": 1}
+		doc = self.defaults()
+		_save_kremio_settings(doc, ignore_validate=True)
+		_save_kremio_settings(doc, ignore_validate=False)
+		self.assertEqual(doc.get("enable_mcp"), 1)
+
+
 # ---------------------------------------------------------------- wiring and the inert case
 
 
 class TestWiringAndInert(unittest.TestCase):
 	def test_hooks_register_both_halves(self):
 		self.assertIn(REQUEST_HOOK, _top_level("before_request"))
-		self.assertEqual(_top_level("doc_events")["Kremio Settings"], {"validate": SETTINGS_HOOK})
+		self.assertEqual(
+			_top_level("doc_events")["Kremio Settings"],
+			{"before_validate": SETTINGS_HOOK, "validate": SETTINGS_HOOK},
+		)
 
 	def test_the_hook_functions_have_the_signatures_frappe_calls(self):
 		tree = ast.parse(MODULE_FILE.read_text(encoding="utf-8"))
@@ -479,18 +566,16 @@ class TestWiringAndInert(unittest.TestCase):
 		``doc_events.get("*", {})``, so the entry is only an unused key."""
 		doc_events = _top_level("doc_events")
 
-		def flat(entry):
-			return list(entry) if isinstance(entry, list | tuple) else [entry]
-
 		def handlers(doctype, method):
-			return flat(doc_events.get(doctype, {}).get(method, [])) + flat(
+			return _flat(doc_events.get(doctype, {}).get(method, [])) + _flat(
 				doc_events.get("*", {}).get(method, [])
 			)
 
 		for doctype in ("User", "System Settings", "Note", "FAC Tool Configuration"):
-			for method in ("validate", "before_save", "on_update"):
+			for method in ("before_validate", "validate", "before_save", "on_update"):
 				with self.subTest(doctype=doctype, method=method):
 					self.assertNotIn(SETTINGS_HOOK, handlers(doctype, method))
+		self.assertIn(SETTINGS_HOOK, handlers("Kremio Settings", "before_validate"))
 		self.assertIn(SETTINGS_HOOK, handlers("Kremio Settings", "validate"))
 
 
