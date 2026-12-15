@@ -878,7 +878,7 @@ class TestPermissions(SiteCase):
 	def test_writing_endpoints_are_post_only(self):
 		self.assertEqual(hotels.create_hotel._whitelisted, ["POST"])
 		self.assertEqual(hotels.save_hotel_address._whitelisted, ["POST"])
-		self.assertTrue(hotels.get_hotel._whitelisted)
+		self.assertEqual(hotels.get_hotel._whitelisted, ["GET"])
 
 
 # --------------------------------------------------------------------------- the page
@@ -899,6 +899,11 @@ class TestThePage(unittest.TestCase):
 		self.assertEqual(called, {"get_hotel", "create_hotel", "save_hotel_address"})
 		for method in called:
 			self.assertTrue(getattr(getattr(hotels, method), "_whitelisted", None), method)
+		# get_hotel answers GET only, and frappe.call sends POST unless told otherwise: a POST
+		# would be refused, silently, and the card would offer nothing under any hotel.
+		get_call = re.search(r"\.call\(\{[^}]*\$\{TP_HOTELS\}get_hotel`[^}]*\}", self.js)
+		self.assertTrue(get_call)
+		self.assertIn('type: "GET"', get_call.group(0))
 
 	def test_every_new_class_is_styled(self):
 		used = set(re.findall(r"\btp-hotel[\w-]*", self.js))

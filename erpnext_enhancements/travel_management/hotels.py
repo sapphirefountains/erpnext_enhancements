@@ -649,7 +649,7 @@ def _set_primary_address(supplier, address_name):
 # --------------------------------------------------------------------------- endpoints
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def get_hotel(supplier):
 	"""The room card's line under a hotel: ``{name, label, address_name, address, text, phone,
 	trips, can_add_address, can_edit_address}``; ``missing`` for a name no Supplier has,

@@ -4774,7 +4774,7 @@ class TripPlanner {
 		// redraw; silent, because a room card is no place for a dialog.
 		if (!this.hotel_requests[name]) {
 			this.hotel_requests[name] = frappe
-				.call({ method: `${TP_HOTELS}get_hotel`, args: { supplier: name }, silent: true })
+				.call({ method: `${TP_HOTELS}get_hotel`, type: "GET", args: { supplier: name }, silent: true })
 				.then(
 					(r) => {
 						this.hotel_info[name] = (r && r.message) || { name: name, failed: true };

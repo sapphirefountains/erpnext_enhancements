@@ -33,7 +33,7 @@ MINOR: three new endpoints and one patch. No schema change and no new Custom Fie
     place.
     - A correction must name the Address the page was shown. If someone else has changed the
       hotel's primary address since, the request is refused rather than editing the wrong record.
-  - `get_hotel` returns the room card's line under a hotel: its address, its phone, how many
+  - `get_hotel` (GET) returns the room card's line under a hotel: its address, its phone, how many
     trips have a room there, and which buttons the person may see.
 - **The room card**:
   - *Add a new hotel*. The Hotel box's own "Create a new Supplier" opens the same form.
