@@ -158,8 +158,10 @@ jobs:
   # real had never once run. Fixed in v1.250.1; this stops it recurring.
   #
   # Deliberately ONE gating rule. The full `ruff check` runs after it as an advisory step
-  # (v1.926.3; it was the job "Lint (ruff, advisory)", one more billed minute a run): it can
-  # never turn this job red, so a red X here still means F821. Its backlog (148 at v1.306.0,
+  # (v1.926.3; it was the job "Lint (ruff, advisory)", one more billed minute a run). It runs
+  # with `--exit-zero`, not `continue-on-error`, which would leave a "Process completed with
+  # exit code 1." annotation on a green job. It never turns this job red, so a red X still
+  # means F821. Its backlog (148 at v1.306.0,
   # TASK-2026-01241) is editorial; RUF001/2/3 are ignored on purpose (real typography). This
   # file has NO `ruff format` step, and a repo-wide format is not a prerequisite for anything.
   # ---------------------------------------------------------------------------
@@ -179,8 +181,7 @@ jobs:
         run: ruff check erpnext_enhancements/ --select F821 --output-format=github
       - name: ruff check (advisory, never fails this job; log only)
         if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: ruff check erpnext_enhancements/ --output-format=concise
+        run: ruff check erpnext_enhancements/ --exit-zero --output-format=concise
 
   # ---------------------------------------------------------------------------
   # Standalone unit tests — no Frappe/bench required, so they run fast on every

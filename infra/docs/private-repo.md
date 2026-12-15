@@ -362,13 +362,16 @@ week, December 8-14, after v1.880.0 moved the small jobs to slim:
   - The PR's unit-test job prints the tree it checked out (a "Tested tree" notice).
   - On the push to main, the `merge-tested` job runs `scripts/ci_merge_tested.py`. The script
     reads that notice back and compares trees, byte for byte, never by timing.
-  - Any doubt runs the tests: a different tree, a failed or skipped job, a direct push, or an API
-    error.
+  - Only the newest PR run that tested the merged tree counts, and any doubt runs the tests:
+    - a different tree, or a newer run of the same tree that failed;
+    - a failed or skipped job;
+    - a direct push;
+    - an API error, or an answer of an unexpected shape.
   - `ci-suites.yml` asks the same question of its own run, with its own `merge-tested` job.
   - Version-sync and the full-history secret scan still run on every push to main.
   - `tests/test_ci_merge_tested.py` holds the script and the wiring.
-- **The advisory `ruff check` moved into the F821 job.** It is a step that can never fail that job,
-  and its output goes to the log only. Before, it was its own job, one more billed minute a run.
+- **The advisory `ruff check` moved into the F821 job.** It is a step run with `--exit-zero`, so it
+  can never fail that job, and its output goes to the log only. Before, it was its own job, one more billed minute a run.
 - **Release runs on `ubuntu-slim`.** It checks out shallow and asks the remote for the tag
   (`git ls-remote`) instead of fetching all history.
 - **Small jobs have a `timeout-minutes`** of 5 or 10, so a hung job costs minutes, not the

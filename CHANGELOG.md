@@ -30,19 +30,26 @@ workflows, one script, one test suite, docs.
     checked out as a "Tested tree" notice.
   - A new `merge-tested` job in each file (slim, about 20 seconds, read-only scopes) runs
     `scripts/ci_merge_tested.py` on each push to main. The script finds the merged PR and that
-    workflow's successful `pull_request` runs, and answers `tested=true` only when one of them
-    passed every named job and recorded exactly the pushed tree.
+    workflow's completed `pull_request` runs, and answers `tested=true` only when the newest run
+    that recorded exactly the pushed tree passed, with every named job. A later run of the same
+    tree that failed outranks an earlier pass.
   - The jobs run unless the answer is `true`. So a different tree, a failed or skipped job, a
     direct push, a run from before this change or any API error runs them, and the script exits 0
     either way.
   - Version-sync (which compares against the commit the push replaced) and the full-history secret
     scan still run on every push to main.
   - The concurrency rules are unchanged: superseded PR runs are canceled, a run on main never is.
+  - Every error answers `false`: the script catches any exception, not a list of them. An error
+    object where a list belongs raises `AttributeError`, and a dropped connection raises
+    `http.client.IncompleteRead`, which is no `OSError`; either would have turned the job red.
   - `tests/test_ci_merge_tested.py` covers the script's refusals and holds each workflow's
-    `--job` list to the jobs that read the answer.
+    `--job` list to the jobs that read the answer. It also holds every reader's `if` to
+    `!cancelled()` and `!= 'true'`, because the answer is skipped on every PR and branch protection
+    counts a skipped check as passing. It keeps version-sync and the full scan from needing a
+    reader, and it captures the script's output, so its `::notice` lines never reach a PR's checks.
 - **The advisory `ruff check` is a step of the F821 job, no longer its own job.**
-  - It saves one billed minute a run, and the step can never fail the job, so a red X there still
-    means F821.
+  - It saves one billed minute a run. The step runs with `--exit-zero`, so it can never fail the
+    job or leave an "exit code 1" annotation on it, and a red X there still means F821.
   - Its findings go to the log (`--output-format=concise`), not the check's annotations. GitHub
     showed only the first 10 of the 148 anyway, and showed them as errors.
 - **Release runs on `ubuntu-slim`.** It checks out shallow and finds an existing tag with

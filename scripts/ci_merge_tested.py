@@ -16,16 +16,19 @@ the `merge-tested` job on a push to main:
 1. reads the pushed commit's tree;
 2. finds the pull request the push merged (`commits/<sha>/pulls`, and the merge commit's second
    parent);
-3. looks at that head's `pull_request` runs of the same workflow that **succeeded**, in which
-   every job named by `--job` **succeeded** (not skipped);
-4. answers `tested=true` only if one of them carries a "Tested tree" annotation on the first
-   `--job` naming exactly the pushed tree.
+3. walks that head's completed `pull_request` runs of the same workflow, newest first, to the
+   newest one whose first `--job` carries a "Tested tree" annotation naming exactly the pushed
+   tree;
+4. answers `tested=true` only if that run **succeeded** and every job named by `--job`
+   **succeeded** in it (not skipped). A newer run that recorded the same tree and then failed
+   outranks an older one that passed.
 
-Anything else answers `tested=false`, and so does every failure on the way: an API error, a
-direct push, a squash with no PR, a PR run that predates the annotation, a tree that differs
-because main moved. The jobs that read the answer run when it is not `true`, so the error
-direction is always "tests run", never "tests skipped". The script exits 0 in every case except
-bad arguments, so a GitHub API hiccup costs one unit-test run, not a red X on main.
+Anything else answers `tested=false`, and so does every failure on the way: an API error, an
+answer of an unexpected shape, a direct push, a squash with no PR, a PR run that predates the
+annotation, a tree that differs because main moved. The jobs that read the answer run when it is
+not `true`, so the error direction is always "tests run", never "tests skipped". The script exits
+0 in every case except bad arguments, so a GitHub API hiccup costs one unit-test run, not a red X
+on main.
 
 What it does NOT decide: the version-forward check and the full-history secret scan run on
 every push to main whatever this says. The first compares against the commit the push replaced,
@@ -44,7 +47,6 @@ import argparse
 import json
 import os
 import sys
-import urllib.error
 import urllib.request
 
 MARKER = "Tested tree"
@@ -89,22 +91,31 @@ def annotations(get, check_run_url):
 
 
 def tested_by(get, repo, workflow, head, jobs, tree):
-	"""The URL of a successful PR run of `workflow` for `head` that tested `tree`, else None."""
+	"""The URL of the newest completed PR run of `workflow` for `head` that recorded `tree`, if that
+	run and every named job in it succeeded; else None. Only the newest record counts: a run that
+	passed is no evidence once a later run of the same head tested the same tree and failed."""
 	runs = (
 		get(f"/repos/{repo}/actions/workflows/{workflow}/runs?event=pull_request&head_sha={head}&per_page=50")
 		or {}
 	).get("workflow_runs") or []
 	for run in sorted(runs, key=lambda r: r.get("created_at") or "", reverse=True):
-		if run.get("conclusion") != "success":
-			continue
+		if not run.get("conclusion"):
+			continue  # still running (GitHub sets a conclusion only on completion)
 		found = (get(f"/repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100") or {}).get("jobs") or []
 		by_name = {j.get("name"): j for j in found}
+		first = by_name.get(jobs[0]) or {}
+		if not first.get("check_run_url"):
+			continue  # the recording job never ran, so this run recorded no tree
+		if not any(
+			ann.get("title") == MARKER and (ann.get("message") or "").strip() == tree
+			for ann in annotations(get, first["check_run_url"])
+		):
+			continue  # it tested another tree (main moved since) or predates the record
+		if run.get("conclusion") != "success":
+			return None
 		if any((by_name.get(name) or {}).get("conclusion") != "success" for name in jobs):
-			continue
-		first = by_name[jobs[0]]
-		for ann in annotations(get, first["check_run_url"]):
-			if ann.get("title") == MARKER and (ann.get("message") or "").strip() == tree:
-				return run.get("html_url") or str(run["id"])
+			return None
+		return run.get("html_url") or str(run["id"])
 	return None
 
 
@@ -122,8 +133,9 @@ def decide(get, repo, sha, workflow, jobs):
 		if url:
 			return True, f"tree {tree[:12]} of {sha[:12]} passed on its pull request's run {url}"
 	return False, (
-		f"no successful pull_request run of {workflow} for {', '.join(h[:12] for h in heads)} "
-		f"tested tree {tree[:12]} (main moved after that run, or the run predates the record): running everything"
+		f"no pull_request run of {workflow} for {', '.join(h[:12] for h in heads)} passed on tree "
+		f"{tree[:12]} (main moved after that run, the run predates the record, or the newest run of "
+		"this tree failed): running everything"
 	)
 
 
@@ -141,7 +153,11 @@ def main(argv=None, get=http_get):
 	args = ap.parse_args(argv)
 	try:
 		tested, reason = decide(get, args.repo, args.sha, args.workflow, args.job)
-	except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError) as exc:
+	except Exception as exc:
+		# Every failure answers "run the tests" and exits 0. A list of exception types missed real
+		# ones: an error object where a list was expected raises AttributeError, and a dropped
+		# connection raises http.client.IncompleteRead, which is no OSError. Each would have turned
+		# this job red on main.
 		tested, reason = False, f"could not check ({type(exc).__name__}): running everything"
 	line = f"tested={'true' if tested else 'false'}"
 	out = os.environ.get("GITHUB_OUTPUT")
