@@ -51,9 +51,9 @@ ACTIONS = (
 	"mine",
 	"set_opt_in",
 	"search_accounts",
-	# v1.926.0: the record picker. Read-only, like lookup: one Account's records of one type.
+	# v1.927.0: the record picker. Read-only, like lookup: one Account's records of one type.
 	"records",
-	# v1.922.0: Email Templates in Gmail (crm_enhancements/addon_templates.py). Read-only: they
+	# v1.924.0: Email Templates in Gmail (crm_enhancements/addon_templates.py). Read-only: they
 	# render a template as the person and store nothing, so they need no capture opt-in.
 	"templates",
 	"render_template",

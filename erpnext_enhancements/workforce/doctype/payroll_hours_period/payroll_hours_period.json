@@ -1,0 +1,190 @@
+{
+ "actions": [],
+ "creation": "2026-12-15 12:00:00.000000",
+ "description": "One semi-monthly payroll period: the hours and amounts for each employee, checked here and downloaded as the payroll company's employer timesheet CSV.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "from_date",
+  "to_date",
+  "pay_date",
+  "column_break_period",
+  "status",
+  "employee_count",
+  "total_regular_hours",
+  "total_overtime_hours",
+  "review_section",
+  "review_html",
+  "lines_section",
+  "lines",
+  "export_section",
+  "exported_on",
+  "exported_by",
+  "column_break_export",
+  "export_count",
+  "exported_hash"
+ ],
+ "fields": [
+  {
+   "description": "The 1st or the 16th. The period ends on the 15th or the last day of the month.",
+   "fieldname": "from_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Period From",
+   "reqd": 1,
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "to_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Period To",
+   "read_only": 1
+  },
+  {
+   "description": "Filled from Payroll Export Settings when the period is made; change it to the firm's date if it differs.",
+   "fieldname": "pay_date",
+   "fieldtype": "Date",
+   "label": "Pay Date"
+  },
+  {
+   "fieldname": "column_break_period",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Draft",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Draft\nExported",
+   "read_only": 1
+  },
+  {
+   "fieldname": "employee_count",
+   "fieldtype": "Int",
+   "label": "Employees",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_regular_hours",
+   "fieldtype": "Float",
+   "label": "Regular Hours",
+   "precision": "2",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_overtime_hours",
+   "fieldtype": "Float",
+   "label": "Overtime Hours",
+   "precision": "2",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_section",
+   "fieldtype": "Section Break",
+   "label": "Check Before Export"
+  },
+  {
+   "fieldname": "review_html",
+   "fieldtype": "HTML",
+   "label": "Review"
+  },
+  {
+   "fieldname": "lines_section",
+   "fieldtype": "Section Break",
+   "label": "Lines"
+  },
+  {
+   "fieldname": "lines",
+   "fieldtype": "Table",
+   "label": "Lines",
+   "options": "Payroll Hours Line"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "export_section",
+   "fieldtype": "Section Break",
+   "label": "Export"
+  },
+  {
+   "fieldname": "exported_on",
+   "fieldtype": "Datetime",
+   "label": "Last Exported On",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "exported_by",
+   "fieldtype": "Link",
+   "label": "Last Exported By",
+   "no_copy": 1,
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_export",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "export_count",
+   "fieldtype": "Int",
+   "label": "Times Exported",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "description": "SHA-256 of the last file downloaded, so the form can say when the file would now differ.",
+   "fieldname": "exported_hash",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Exported File Fingerprint",
+   "no_copy": 1,
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-15 13:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Workforce",
+ "name": "Payroll Hours Period",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "from_date",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

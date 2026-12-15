@@ -2,7 +2,7 @@
 // For license information, please see license.txt
 
 /*
- * v1.921.0 -- the house email signature (email_library.py, option S1 of docs/email-templates-plan.md).
+ * v1.923.0 -- the house email signature (email_library.py, option S1 of docs/email-templates-plan.md).
  *
  * An "Email signature" button on a person's own User form (My Settings). It draws the signature from
  * their User and Employee records, lets them fill what is missing (on 2026-12-15 only 3 of 15 staff

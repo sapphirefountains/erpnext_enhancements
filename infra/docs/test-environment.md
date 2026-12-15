@@ -204,7 +204,7 @@ hostname
 sudo tail -n 15 /var/log/startup-script.log
 systemctl is-active mariadb frappe-bench
 systemctl is-enabled frappe-bench
-pgrep -af 'honcho|frappe serve|bench serve|gunicorn|bench schedule|bench worker|redis-server' || echo "nothing of the bench is running"
+sudo pgrep -lf '[h]oncho|[f]rappe serve|[b]ench serve|[g]unicorn|[b]ench schedule|[b]ench worker|[r]edis-server' || echo "nothing of the bench is running"
 curl -sS -m 5 -o /dev/null https://www.google.com; echo "curl exit $?"
 sudo journalctl -u mariadb -b --no-pager | grep -iE "crash recovery|\[ERROR\]" | tail -5
 ls /home/frappe/frappe-bench/sites/
@@ -351,7 +351,7 @@ sudo systemctl start frappe-bench
 sleep 15
 systemctl list-units 'frappe-bench*' --no-pager
 sudo ss -ltnp | grep -E ':(8000|9000|11000|13000)\b'
-pgrep -af 'frappe serve|bench serve|honcho' || echo "no development server: good"
+sudo pgrep -lf '[f]rappe serve|[b]ench serve|[h]oncho' || echo "no development server: good"
 sudo -iu frappe bash -c 'cd ~/frappe-bench && bench --site erp.sapphirefountains.com set-config maintenance_mode 0'
 curl -s -H "Host: beta.erp.sapphirefountains.com" http://127.0.0.1/api/method/ping; echo
 sudo -iu frappe bash -c 'cd ~/frappe-bench/sites && ARROW_DEFAULT_MEMORY_POOL=system ~/frappe-bench/env/bin/python ~/isolate_test_copy.py --site erp.sapphirefountains.com'
@@ -381,7 +381,7 @@ anywhere else, or while a development server runs:
 (
   set -e
   [ "$(hostname)" = test-erpnext-spot-vm ] || { echo "STOP: this is not the test VM"; exit 1; }
-  if pgrep -af 'bench serve|frappe serve|honcho'; then echo "STOP: a development server is running"; exit 1; fi
+  if sudo pgrep -lf '[b]ench serve|[f]rappe serve|[h]oncho'; then echo "STOP: a development server is running"; exit 1; fi
   sudo ss -ltnp | grep ':8000\b' || { echo "STOP: nothing listens on port 8000"; exit 1; }
   sudo -iu frappe bash -c 'cd ~/frappe-bench && bench set-config -g webserver_host 127.0.0.1 && bench set-config -g webserver_port 8000 -p'
   sudo systemctl restart frappe-bench-node-socketio
