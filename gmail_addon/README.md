@@ -8,7 +8,8 @@ pastes these two files into an Apps Script project, once, and again whenever the
 | File | What it is |
 |---|---|
 | `appsscript.json` | The manifest: the nine OAuth scopes, the Gmail API advanced service (v1.928.0), the two ERPNext sites Apps Script may call, and the Gmail triggers (the open-thread panel and the compose window's **Insert a template**). |
-| `Code.gs` | The panel: reads the open thread, asks ERPNext where it would land, logs it, uploads attachments, undo and move. **Reply with a template** and **Insert a template**: ERPNext renders a template against a record of the thread's Account, and the add-on writes it into a draft. A personal template (v1.925.0) signs in full on a reply draft; **Insert** asks, with a remembered tick, because the draft may already hold the person's Gmail signature. **Find another record of this Account** (v1.926.0) lists the Account's Opportunities, Projects, Service jobs or Events, closed ones on a tick, through ERPNext's `records` action. **Keep logging** (v1.927.0): a tick by **Log**, or a button on a thread already logged, asks ERPNext to remember the thread; opening it or **Refresh** then logs its new emails first, to where ERPNext says, and **Stop** is on the thread card and the home card. Opening sends headers first; bodies go only for the emails ERPNext marks new, and none when ERPNext says the thread is now skipped (the watch ends instead). **The hourly check** (v1.928.0, off until Email Capture Settings' **Check Kept-Logged Threads Every Hour** is ticked): one time-driven trigger per person, `onWatchTick`, reads only the kept-logged threads ERPNext hands it, through the Gmail API, and logs their new emails the same way; it deletes itself when there is nothing it may do. |
+| `appsscript.before-hourly.json` | The same manifest without the hourly check's two scopes and the Gmail service (v1.928.0). Every deploy uses it until the domain has accepted those scopes (`docs/customer-email-capture.md` section 7); a pytest keeps it equal to `appsscript.json` minus them. |
+| `Code.gs` | The panel: reads the open thread, asks ERPNext where it would land, logs it, uploads attachments, undo and move. **Reply with a template** and **Insert a template**: ERPNext renders a template against a record of the thread's Account, and the add-on writes it into a draft. A personal template (v1.925.0) signs in full on a reply draft; **Insert** asks, with a remembered tick, because the draft may already hold the person's Gmail signature. **Find another record of this Account** (v1.926.0) lists the Account's Opportunities, Projects, Service jobs or Events, closed ones on a tick, through ERPNext's `records` action. **Keep logging** (v1.927.0): a tick by **Log**, or a button on a thread already logged, asks ERPNext to remember the thread; opening it or **Refresh** then logs its new emails first, to where ERPNext says, and **Stop** is on the thread card and the home card. Opening sends headers first; bodies go only for the emails ERPNext marks new, and none when ERPNext says the thread is now skipped (the watch ends instead). **The hourly check** (v1.928.0, off until Email Capture Settings' **Check Kept-Logged Threads Every Hour** is ticked): one time-driven trigger per person, `onWatchTick`, reads only threads on the person's own list (their UserProperties, written only by their own Keep logging or **Check it every hour too** click on the open thread; ERPNext can narrow it, never add to it), through the Gmail API, and logs their new emails the same way; it deletes itself when there is nothing it may do, and after three failed runs in a row. Any site but prod is named in every card's header. |
 
 - **Setup, step by step:** [`docs/customer-email-capture.md`](../docs/customer-email-capture.md),
   section 7.
@@ -30,7 +31,8 @@ Rules for changing these files:
   write into a draft, only when the person presses a button. **`gmail.readonly` (v1.928.0, the hourly
   check) is the exception, and it is broad: Google-side it lets the add-on read the person's whole
   mailbox.** Google has no narrower scope for a thread that is not open. So the code holds the line
-  the scope does not: it calls only `Gmail.Users.Threads.get`, on a thread ID ERPNext handed out, and
+  the scope does not: it calls only `Gmail.Users.Threads.get`, on a thread ID from the person's own
+  list (never one only ERPNext named), and
   `Gmail.Users.Messages.Attachments.get` on that thread's messages. No search, list, label or history
   call; `test_email_capture.py` fails the build on one. `script.scriptapp` only manages the add-on's
   own trigger. No scope that can send, change or delete mail belongs here: **the add-on never sends
@@ -41,7 +43,8 @@ Rules for changing these files:
 - The ERPNext site is `https://erp.sapphirefountains.com` unless the script property `ERP_URL` says
   otherwise (the TEST site, while testing). `TEST_SITE_USERS` (v1.928.0) sends only the Google
   addresses it lists to TEST, which is how one tester tries a change while everyone else stays on
-  prod. Script properties are shared by every deployment, so delete it before deploying a new version.
+  prod. Script properties are shared by every deployment, so delete it before deploying a new version;
+  a card pointed at any site but prod says so in its header.
 
 `erpnext_enhancements/tests/test_email_capture.py` checks the manifest's scopes, the whitelist, the
 compose trigger, the absence of anything that looks like a secret, that the code never sends, and

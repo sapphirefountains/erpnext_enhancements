@@ -24,42 +24,77 @@ placeholder until merge.
   ERPNext hands the add-on no threads to check (`watched`) and refuses a log marked `hourly` with
   `hourly_off`, leaving the watch in place: the switch decides, not the refusal. Catch up on open is
   not affected.
-- **`watched`**, an action of `api/email_capture.addon` (`email_capture.watched_threads`): at most
-  `WATCH_RUN_CAP` (20) of the person's own kept-logged threads, the least recently checked first, each
-  stamped **Last Hourly Check** (a new read-only field of Watched Email Thread) as it is handed out. A
-  person with capture off gets none. Only a request whose ID token ERPNext verified gets this far, so
-  the stamp is also the TEST check's proof that `ScriptApp.getIdentityToken()` works inside a
-  time-driven trigger, which Google does not document.
+- **The person's own list of threads the hourly check may read**, kept by the add-on in their Apps
+  Script user properties. Only the person's own click puts a thread on it, always the thread open in
+  Gmail: **Keep logging** (the tick by **Log**, or the button), or **Check it every hour too**, a new
+  button on a thread kept logged before this version. **Stop**, **Undo** that ends the watch, a watch
+  that ends at log time and turning capture off take threads off it. Review of #1636 asked for it:
+  in the first version the trigger read whatever thread IDs ERPNext returned, and the block list was
+  enforced only on the server, so a compromised prod (August 2026) could have directed every watcher's
+  trigger to read any thread of their mailbox, hourly.
+- **`watched`**, an action of `api/email_capture.addon` (`email_capture.watched_threads`): the add-on
+  sends its list (`thread_ids`) and ERPNext can only narrow it. It answers with at most
+  `WATCH_RUN_CAP` (20) of the person's own kept-logged threads among those IDs, the least recently
+  checked first, and names the IDs it no longer watches (`unknown`), which the add-on drops. Only
+  Gmail thread IDs (sixteen hex digits) are read from the list (`rules.hourly_thread_ids`). A person
+  with capture off gets none.
+- **Last Hourly Check**, a read-only field of Watched Email Thread, stamped when the trigger looks a
+  thread up (`lookup` with `hourly`, `email_capture.mark_hourly_check`), not when it is handed out:
+  threads a run never reached for lack of time keep their turn. Only a request whose ID token ERPNext
+  verified gets this far, so the stamp is also the TEST check's proof that
+  `ScriptApp.getIdentityToken()` works inside a time-driven trigger, which Google does not document.
 - **The add-on's hourly trigger**, `onWatchTick`: one per person, `everyHours(1)`, made when the box is
-  on and the person opens a kept-logged thread or the home card. Each run asks `watched`, reads each
-  thread it is handed by ID through the Gmail API advanced service (`Users.Threads.get`; attachments
-  through `Users.Messages.Attachments.get`), asks `lookup` which emails are new, and sends only those
-  with their bodies as `log` with `watched` and `hourly`. ERPNext logs them exactly as a catch-up on
-  open: same skip rules, same read checks, same destination. Drafts, trashed messages and inline
-  images are left out. A run stops after about four minutes. Gmail API messages are wrapped to read
-  like `GmailApp`'s (headers, date, HTML or plain text in its charset, attachments), so the existing
-  log path takes them unchanged.
-- **The trigger deletes itself** when ERPNext says there is nothing it may do: the box is off, capture
-  is off for everyone or the person, the person keeps no thread logged, or the sign-in is refused. It
-  survives a passing error such as a rate limit. `unwatch` and `undo` now report
-  `remaining_watches`, and the add-on deletes the trigger when it reaches 0, as it does when the
-  person turns capture off.
+  on and the person opens a kept-logged thread on their list, or the home card while the list is not
+  empty. Each run sends `watched` its list, reads only IDs that are on it and look like Gmail's,
+  whatever ERPNext answers, through the Gmail API advanced service (`Users.Threads.get`; files and
+  large bodies through `Users.Messages.Attachments.get`), asks `lookup` which emails are new, and goes
+  through the same catch-up as opening the thread (`catchUp_`): bodies only for emails marked new and
+  not withdrawn, nothing at all for a thread now skipped, whose watch ends. ERPNext logs them exactly
+  as a catch-up on open. Drafts, trashed messages and inline images are left out. A run stops after
+  about four minutes. Gmail API messages are wrapped to read like `GmailApp`'s (headers, date, HTML or
+  plain text in its charset, attachments), and their bodies are decoded only when read, so only new
+  emails' bodies are fetched.
+- **The trigger deletes itself** when ERPNext says there is nothing it may do (the box is off, capture
+  is off for everyone or the person, the person keeps no listed thread, or the sign-in is refused,
+  `unverified` included), when the list is empty, and after **three failed runs in a row**. The whole
+  run is inside one `try`: a throw from the ID token, the fetch or Gmail, or an answer that is not
+  ERPNext's (a rate limit, 403, 404, 502), counts as a failure, in the person's user properties, and a
+  run that works resets the count. Review found the first version deleted it only on a few ERPNext
+  refusals, so a lasting 403 or a throwing `getIdentityToken()` would have fired it every hour forever,
+  out of reach of the box. Opening a kept-logged thread makes it again, with a fresh count. `unwatch`
+  and `undo` report `remaining_watches`, and the add-on deletes the trigger and empties the list at 0,
+  as it does when the person turns capture off.
+- **A thread deleted from Gmail, or with every email in the Trash, ends its watch** (`unwatch`) and
+  leaves the list, so it no longer holds one of the run's twenty turns forever. A thread Gmail cannot
+  read just then waits for the next run.
 - **`TEST_SITE_USERS`**, a script property: the Google addresses it lists use TEST, everyone else
   stays on `ERP_URL` or prod. Script properties are shared by every deployment, so `ERP_URL` cannot
-  point one tester at TEST.
+  point one tester at TEST. **Every card of an add-on pointed anywhere but prod names the site in
+  its header** ("TEST site: beta.erp.sapphirefountains.com"), so a tester left in the property, or
+  `ERP_URL` left on TEST, sees it instead of silently logging real mail to TEST.
+- **`gmail_addon/appsscript.before-hourly.json`**: the manifest without the two new scopes and the
+  Gmail service, otherwise identical (a pytest keeps it so). It is what every deploy uses until the
+  domain has accepted the scopes; once all three releases merge, `main` would otherwise hold no
+  seven-scope manifest to paste.
 - `scripts/test_gmail_addon_hourly.mjs` runs the real `Code.gs` against a fake Gmail API, trigger
-  service and ERPNext, in its own CI step. The pytest suite gains 10 tests, including one that fails
-  the build if `Code.gs` makes any Gmail API call other than the two above.
+  service, user properties and ERPNext, in its own CI step; the shared harness gained a thread ID and
+  a real user-properties store. The pytest suite gains 15 tests, including ones that fail the build
+  if `Code.gs` makes any Gmail API call other than the two above, or writes the list from anywhere but
+  the three clicks.
 
 ### Changed
 
 - **Two new OAuth scopes in `appsscript.json`**: `gmail.readonly` and `script.scriptapp`, plus the
   Gmail v1 advanced service. **Google-side, `gmail.readonly` lets the add-on read the person's whole
   mailbox**, and an administrator's acceptance grants it for everyone the add-on is installed for.
-  The code reads only the threads ERPNext hands it; the ERPNext server still holds no mailbox access.
-  `docs/customer-email-capture.md` section 6 says so in full.
-- The card says "…and about once an hour while Gmail is closed" only when the person's trigger
-  exists, so someone who has not granted the new scopes is not told it runs.
+  The code reads only threads on the person's own list; the ERPNext server still holds no mailbox
+  token. `docs/customer-email-capture.md` section 6 says so in full, including what a compromised
+  ERPNext could still get: the full text of the threads the person chose to keep logged hourly, and
+  no other thread. The first version's "cannot read a mailbox" was corrected.
+- The card says "…and about once an hour while Gmail is closed" only when the thread is on the list and
+  the person's trigger exists, so someone who has not granted the new scopes is not told it runs.
+- `mine` returns each watch's `thread_id`, so the home card's **Stop** takes the thread off the list
+  too.
 - The manifest test's word check for `headers` now looks for a `headers:` request option, because the
   hourly check reads a Gmail message's own `payload.headers`.
 
@@ -73,13 +108,18 @@ Thread column is empty on existing rows, which sorts first: a thread never check
 
 - **Merging changes nothing.** The box is off on prod and TEST, and the deployed add-on version
   is unchanged until you deploy a new one.
-- **The TEST check comes first**, as numbered steps in `docs/customer-email-capture.md` section 7,
-  "Trying the hourly check on TEST" (steps 27–38): the two scopes on the consent screen, the Gmail
-  API, the paste, `TEST_SITE_USERS`, the box on TEST, then a reply with Gmail closed and a look at
+- **Never deploy `gmail_addon/appsscript.json` (nine scopes) before the admin re-accept** (step 40).
+  Until then every New version, for whatever reason, uses `gmail_addon/appsscript.before-hourly.json`
+  with `gmail_addon/Code.gs`, which runs fine without the two scopes. Section 7 of
+  `docs/customer-email-capture.md` now names the exact file for each paste and each deploy.
+- **The TEST check comes first**, as numbered steps in the same section, "Trying the hourly check on
+  TEST" (steps 27–38): the two scopes on the consent screen, the Gmail API, the paste (your test
+  deployment only), `TEST_SITE_USERS`, the box on TEST, then a reply with Gmail closed and a look at
   **Last Hourly Check** an hour or two later. The same section says what failure looks like and how
   to remove the trigger.
-- **Then, only if it passed** (steps 39–42): the Marketplace SDK scopes, the admin re-accept, Deploy
-  → New version, and ticking the box on prod.
+- **Then, only if it passed** (steps 39–42): the Marketplace SDK scopes, the admin re-accept, the
+  nine-scope paste and Deploy → New version, and ticking the box on prod. A thread kept logged
+  before then is checked hourly only once its person presses **Check it every hour too**.
 - **Not run anywhere yet.** Bench-free tests and an executed add-on test only.
 
 ## [1.927.0] - 2026-12-15

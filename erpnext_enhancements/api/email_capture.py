@@ -128,7 +128,11 @@ def addon(action=None, id_token=None, payload=None):
 
 def _dispatch(action, user, cfg, p):
 	if action == "lookup":
-		return capture.describe(user, cfg, p.get("thread_id"), p.get("messages"), p.get("account"))
+		out = capture.describe(user, cfg, p.get("thread_id"), p.get("messages"), p.get("account"))
+		if p.get("hourly") in (1, True, "1"):
+			# The hourly trigger's lookup of one kept-logged thread (v1.928.0) stamps it as checked.
+			capture.mark_hourly_check(user, cfg, p.get("thread_id"))
+		return out
 	if action == "log":
 		if p.get("watched") in (1, True, "1"):
 			# Where they go is ERPNext's to say (the person's newest capture on the thread), so the
@@ -152,7 +156,7 @@ def _dispatch(action, user, cfg, p):
 	if action == "unwatch":
 		return capture.unwatch(user, p.get("thread_id"), p.get("name"))
 	if action == "watched":
-		return capture.watched_threads(user, cfg)
+		return capture.watched_threads(user, cfg, p.get("thread_ids"))
 	if action == "set_opt_in":
 		return capture.set_opt_in(user, p.get("enabled"))
 	if action == "search_accounts":

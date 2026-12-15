@@ -3,30 +3,39 @@
  * The Gmail add-on's hourly check of kept-logged threads (v1.928.0), executed rather than grepped.
  *
  * Loads the real `gmail_addon/Code.gs` through `gmail_addon_harness.mjs`, with a fake trigger API
- * (ScriptApp), a fake Gmail advanced service and a fake ERPNext. Pinned:
+ * (ScriptApp), a fake Gmail advanced service, the person's UserProperties and a fake ERPNext. Pinned:
  *
  * - inert while ERPNext's hourly switch is off: no trigger is made or even listed, and the cards say
  *   "each time you open it" only; without the script.scriptapp scope the cards still draw;
- * - with it on, opening a kept-logged thread (or the home card) keeps exactly one hourly trigger,
- *   `onWatchTick`, every hour, and the card says so;
- * - a run asks ERPNext which threads to check, reads exactly those through
- *   `Gmail.Users.Threads.get` (and their attachments through `Users.Messages.Attachments.get`),
- *   nothing else of the mailbox; asks `lookup` which emails are new; logs only those, with their
- *   bodies and as `watched` and `hourly`, sending no Account or record; uploads their attachments
- *   and never an inline image; leaves drafts and trashed messages alone;
+ * - the person's own list of threads the check may read (UserProperties): only their Keep logging
+ *   click, or "Check it every hour too" on a thread kept logged before, puts the open thread on it;
+ *   a kept-logged thread not on it makes no trigger and offers that button;
+ * - with the switch on and the thread on the list, opening it (or the home card) keeps exactly one
+ *   hourly trigger, `onWatchTick`, every hour, and the card says so;
+ * - a run sends ERPNext the list and reads only IDs that are on it and look like Gmail's, whatever
+ *   ERPNext answers, through `Gmail.Users.Threads.get` (and `Users.Messages.Attachments.get` for
+ *   files and large bodies), nothing else of the mailbox; asks `lookup` (marked `hourly`) which emails
+ *   are new; fetches and sends bodies only for those, never for one taken out of ERPNext earlier;
+ *   logs as `watched` and `hourly`, sending no Account or record; uploads their attachments and never
+ *   an inline image; leaves drafts and trashed messages alone; drops what ERPNext no longer watches;
+ * - a thread ERPNext now skips ends its watch with nothing sent; a thread gone from Gmail, or wholly
+ *   in the Trash, ends its watch; a thread Gmail cannot read just now waits for the next run;
  * - Gmail API messages are read as GmailApp would give them: headers, the date, HTML or plain text
- *   (in its charset, base64url without padding), attachments;
+ *   (in its charset, base64url without padding, inline or by attachmentId), attachments;
  * - the trigger deletes itself when ERPNext says there is nothing it may do (hourly off, capture off,
- *   no threads, a refused sign-in) and stays on a passing error; a run stops at its time budget;
- * - Stop, Undo and turning capture off delete it when no kept-logged thread is left;
- * - TEST_SITE_USERS sends only the people it names to the TEST site.
+ *   no threads, a refused sign-in), when the list is empty, and after three failed runs in a row (a
+ *   throw, or an answer that is not ERPNext's); a run that works resets the count; a run stops at its
+ *   time budget;
+ * - Stop, Undo and turning capture off take threads off the list, and delete the trigger when no
+ *   kept-logged thread is left;
+ * - TEST_SITE_USERS sends only the people it names to the TEST site, and their cards say so.
  *
  * Run: node scripts/test_gmail_addon_hourly.mjs
  */
 
 import assert from "node:assert/strict";
 
-import { cardOf, event, loadAddon, plain, texts } from "./gmail_addon_harness.mjs";
+import { arg, buttons, cardOf, event, loadAddon, plain, texts, toastOf } from "./gmail_addon_harness.mjs";
 
 // --- fakes -------------------------------------------------------------------------------------
 
@@ -35,10 +44,14 @@ const bytes = (data) => Array.from(Buffer.from(String(data).replace(/=+$/, ""), 
 
 let triggers = [];
 let scopeGranted = true;
+let tokenFails = false;
 let made = [];
 let listed = 0;
 const ScriptApp = {
-	getIdentityToken: () => "header.payload.signature",
+	getIdentityToken() {
+		if (tokenFails) throw new Error("Authorization is required to perform that action.");
+		return "header.payload.signature";
+	},
 	getProjectTriggers() {
 		listed++;
 		if (!scopeGranted) throw new Error("You do not have permission to call ScriptApp.getProjectTriggers.");
@@ -64,10 +77,20 @@ const ScriptApp = {
 };
 const trigger = (fn = "onWatchTick") => ({ getHandlerFunction: () => fn, hours: 1 });
 
+// Gmail thread IDs are sixteen hex digits. OPEN is the thread open in the panel.
+const OPEN = "18c2f0a1b2c3d4e5";
+const TA = "18c2f0a1b2c3d4a1";
+const TB = "18c2f0a1b2c3d4b2";
+const TEXT = "18c2f0a1b2c3d4c3";
+const TRASHED = "18c2f0a1b2c3d4d4";
+const MISSING = "18c2f0a1b2c3d4f0";
+const BROKEN = "18c2f0a1b2c3d4f1";
+const NOT_LISTED = "18c2f0a1b2c3d4ff";
+
 const header = (name, value) => ({ name, value });
 const THREADS = {
-	"t-a": {
-		id: "t-a",
+	[TA]: {
+		id: TA,
 		messages: [
 			{
 				id: "g1",
@@ -102,7 +125,8 @@ const THREADS = {
 									mimeType: "multipart/alternative",
 									parts: [
 										{ mimeType: "text/plain", headers: [header("Content-Type", "text/plain; charset=UTF-8")], body: { size: 9, data: b64url("New reply") } },
-										{ mimeType: "text/html", headers: [header("Content-Type", 'text/html; charset="UTF-8"')], body: { size: 16, data: b64url("<p>New reply</p>") } },
+										// A large body comes by attachmentId, not inline: it is still the body.
+										{ mimeType: "text/html", headers: [header("Content-Type", 'text/html; charset="UTF-8"')], body: { size: 16, attachmentId: "att-body" } },
 									],
 								},
 								{
@@ -125,15 +149,20 @@ const THREADS = {
 			{ id: "g3", internalDate: "0", labelIds: ["DRAFT"], payload: { mimeType: "text/plain", headers: [header("Message-ID", "<draft@sapphirefountains.com>")], body: { data: b64url("draft") } } },
 		],
 	},
-	"t-b": {
-		id: "t-b",
+	[TB]: {
+		id: TB,
 		messages: [
-			{ id: "g4", internalDate: "1", labelIds: ["INBOX"], payload: { mimeType: "text/plain", headers: [header("From", "buyer@acme.example"), header("Message-ID", "<m4@acme.example>")], body: { data: b64url("Old") } } },
+			// Already in ERPNext, with a large body: that body is never fetched.
+			{ id: "g4", internalDate: "1", labelIds: ["INBOX"], payload: { mimeType: "text/html", headers: [header("From", "buyer@acme.example"), header("Message-ID", "<m4@acme.example>")], body: { attachmentId: "att-old" } } },
 			{ id: "g5", internalDate: "2", labelIds: ["TRASH"], payload: { mimeType: "text/plain", headers: [header("Message-ID", "<m5@acme.example>")], body: { data: b64url("Gone") } } },
 		],
 	},
-	"t-text": {
-		id: "t-text",
+	[TRASHED]: {
+		id: TRASHED,
+		messages: [{ id: "g7", internalDate: "4", labelIds: ["TRASH"], payload: { mimeType: "text/plain", headers: [header("Message-ID", "<m7@acme.example>")], body: { data: b64url("Bin") } } }],
+	},
+	[TEXT]: {
+		id: TEXT,
 		messages: [
 			{
 				id: "g6",
@@ -150,7 +179,8 @@ const Gmail = {
 		Threads: {
 			get(user, id, opts) {
 				gmailCalls.push(["Threads.get", user, id, opts && opts.format]);
-				if (!THREADS[id]) throw new Error("Requested entity was not found.");
+				if (id === BROKEN) throw new Error("Service unavailable. Try again later.");
+				if (!THREADS[id]) throw new Error("GoogleJsonResponseException: API call to gmail.users.threads.get failed with error: Requested entity was not found.");
 				return JSON.parse(JSON.stringify(THREADS[id]));
 			},
 		},
@@ -158,7 +188,7 @@ const Gmail = {
 			Attachments: {
 				get(user, messageId, attachmentId) {
 					gmailCalls.push(["Attachments.get", user, messageId, attachmentId]);
-					return { data: b64url("%PDF-1.") };
+					return { data: b64url({ "att-body": "<p>New reply</p>", "att-pdf": "%PDF-1." }[attachmentId] || "?") };
 				},
 			},
 		},
@@ -171,7 +201,9 @@ const Utilities = {
 };
 
 let scriptProps = {};
+const userProps = {};
 let answers = {};
+let fetchThrows = false;
 let sent = [];
 let urls = [];
 let logs = [];
@@ -179,21 +211,27 @@ const addon = loadAddon({
 	onFetch(body, url) {
 		sent.push(body);
 		urls.push(url);
+		if (fetchThrows) throw new Error("Address unavailable: " + url);
 		const answer = answers[body.action];
 		return typeof answer === "function" ? answer(body.payload) : answer;
 	},
-	globals: {
-		ScriptApp,
-		Gmail,
-		Utilities,
-		console: { log: (...a) => logs.push(a.join(" ")) },
-		PropertiesService: {
-			getScriptProperties: () => ({ getProperty: (k) => (k in scriptProps ? scriptProps[k] : null) }),
-			getUserProperties: () => ({ getProperty: () => null, setProperty: () => {} }),
-		},
-	},
+	threadId: OPEN,
+	userProps,
+	globals: { ScriptApp, Gmail, Utilities, console: { log: (...a) => logs.push(a.join(" ")) } },
 });
+// Script properties a test can change; the person's own properties stay the harness's store.
+const userStore = addon.PropertiesService.getUserProperties;
+addon.PropertiesService = {
+	getScriptProperties: () => ({ getProperty: (k) => (k in scriptProps ? scriptProps[k] : null) }),
+	getUserProperties: userStore,
+};
 const actions = () => sent.map((b) => b.action);
+const allowed = () => JSON.parse(userProps.hourly_threads || "[]");
+function allow(...ids) {
+	if (ids.length) userProps.hourly_threads = JSON.stringify(ids);
+	else delete userProps.hourly_threads;
+}
+const subtitle = (card) => arg(arg(card, "setHeader"), "setSubtitle");
 
 function reset() {
 	sent = [];
@@ -225,85 +263,146 @@ function lookup(over = {}) {
 		...over,
 	};
 }
-const HOME = (over = {}) => ({ ok: true, opted_in: true, can_opt_in: true, items: [], watching: [{ name: WATCH.name, subject: "Pump quote", logged_count: 0, last_logged: "" }], hourly: false, ...over });
+const HOME = (over = {}) => ({ ok: true, opted_in: true, can_opt_in: true, items: [], watching: [{ name: WATCH.name, thread_id: OPEN, subject: "Pump quote", logged_count: 0, last_logged: "" }], hourly: false, ...over });
+const RUN = (over = {}) => ({ ok: true, hourly: true, opted_in: true, total: 2, threads: [{ name: "WET-a", thread_id: TA }, { name: "WET-b", thread_id: TB }], unknown: [], ...over });
+const NEW_IN_TA = [{ message_id: "m1@acme.example", state: "logged" }, { message_id: "m2@acme.example", state: "new" }];
+const LANDED = {
+	ok: true,
+	logged: 1,
+	landed_on: { doctype: "Project", name: "PRJ-00010" },
+	results: [
+		{ message_id: "m1@acme.example", state: "logged" },
+		{ message_id: "m2@acme.example", state: "landed", uploads: [{ name: "drawing.pdf", size: 7, index: 0, accepted: true }] },
+	],
+};
+const ONCE = "Keep logging is on: new emails on this thread are logged to PRJ-00010 each time you open it.";
+const HOURLY = "Keep logging is on: new emails on this thread are logged to PRJ-00010 each time you open it, and about once an hour while Gmail is closed.";
+const hasButton = (card, fn) => buttons(card).some((b) => b.fn === fn);
 
 // --- 1. inert while the switch is off ------------------------------------------------------------
 
+allow(OPEN);
 answers = { lookup: lookup(), mine: HOME() };
 reset();
 let card = addon.onGmailMessageOpen(event())[0];
 assert.equal(listed, 0, "hourly off: the add-on does not even list triggers");
-assert.ok(texts(card).some((t) => t.endsWith("each time you open it.")));
+assert.ok(texts(card).includes(ONCE));
 assert.ok(!texts(card).some((t) => t.includes("once an hour")));
+assert.ok(!hasButton(card, "onHourly"), "nothing to offer while the switch is off");
 card = addon.onHomepage({});
 assert.equal(listed, 0);
-assert.ok(texts(card).some((t) => t.includes("Kept logged when you open the thread in Gmail.")));
+assert.ok(texts(card).includes("<i>Kept logged when you open the thread in Gmail.</i>"));
 assert.deepEqual(gmailCalls, [], "the cards never use the Gmail API");
+assert.equal(subtitle(card), "Open an email to log it", "prod: no site in the header");
 
-// --- 2. on: one trigger, every hour ---------------------------------------------------------------
+// --- 2. the person's own list, and one trigger --------------------------------------------------------
 
+// Kept logged before the hourly check existed: not on the list, so no trigger, and a button.
+allow();
 answers = { lookup: lookup({ hourly: true }), mine: HOME({ hourly: true }) };
 reset();
 card = addon.onGmailMessageOpen(event())[0];
+assert.equal(listed, 0, "a thread not on the list makes no trigger");
+assert.ok(texts(card).includes(ONCE));
+const hourlyButton = buttons(card).find((b) => b.fn === "onHourly");
+assert.deepEqual([hourlyButton.text, hourlyButton.params], ["Check it every hour too", { account: "ACME" }]);
+let response = addon.onHourly(event({}, { account: "ACME" }));
+assert.deepEqual(allowed(), [OPEN], "the person's own click puts the open thread on the list");
 assert.deepEqual(made, [["onWatchTick", 1]]);
-assert.ok(texts(card).some((t) => t === "Keep logging is on: new emails on this thread are logged to PRJ-00010 each time you open it, and about once an hour while Gmail is closed."));
+assert.equal(toastOf(response), "This thread is now also checked about once an hour while Gmail is closed.");
+card = cardOf(response);
+assert.ok(texts(card).includes(HOURLY));
+assert.ok(!hasButton(card, "onHourly"));
+reset();
 addon.onGmailMessageOpen(event());
 addon.onHomepage({});
 assert.equal(triggers.length, 1, "opening again makes no second trigger");
 triggers.push(trigger()); // two, from two panels at once
 addon.onGmailMessageOpen(event());
 assert.equal(triggers.filter((t) => t.getHandlerFunction() === "onWatchTick").length, 1, "a second one is removed");
-// A thread nobody keeps logged makes no trigger, even with the switch on.
+
+// The Keep logging click puts the thread on the list; a refused one does not.
+allow();
+answers.watch = { ok: true, watching: true };
+addon.onWatch(event({}, { account: "ACME" }));
+assert.deepEqual(allowed(), [OPEN]);
+allow();
+answers.watch = { ok: false, error: "too_many", message: "You are keeping 50 threads logged, the most there can be. Stop one first." };
+addon.onWatch(event({}, { account: "ACME" }));
+assert.deepEqual(allowed(), []);
+answers.watch = { ok: true, watching: true };
+answers.log = { ok: true, logged: 0, results: [], landed_on: { doctype: "Project", name: "PRJ-00010" } };
+addon.onLog(event({ keep_logging: "1", target: "Project::PRJ-00010" }, { account: "ACME" }));
+assert.deepEqual(allowed(), [OPEN], "the tick by Log is the same click");
+addon.onLog(event({ keep_logging: "1", target: "Project::PRJ-00010" }, { account: "ACME" }));
+assert.deepEqual(allowed(), [OPEN], "each thread once");
+assert.equal(addon.allowHourly_("thread-1"), false, "only a Gmail thread ID");
+assert.equal(addon.allowHourly_("../../users/me"), false);
+userProps.hourly_threads = JSON.stringify([OPEN, "not-a-thread", 7]);
+assert.deepEqual(plain(addon.hourlyThreads_()), [OPEN], "and only those survive a read");
+
+// The home card: the trigger, the sentence, and each Stop names its thread.
+allow(OPEN);
 triggers = [];
+reset();
+card = addon.onHomepage({});
+assert.deepEqual(made, [["onWatchTick", 1]]);
+assert.ok(texts(card).includes("<i>Kept logged when you open the thread, and about once an hour for the threads you allowed it on.</i>"));
+assert.deepEqual(buttons(card).find((b) => b.fn === "onUnwatch").params, { home: "1", watch: WATCH.name, thread: OPEN });
+allow();
+triggers = [];
+reset();
+card = addon.onHomepage({});
+assert.equal(listed, 0, "an empty list makes no trigger");
+assert.ok(texts(card).includes("<i>Kept logged when you open the thread in Gmail.</i>"));
+// A thread nobody keeps logged makes no trigger, even on the list with the switch on.
+allow(OPEN);
 answers.lookup = lookup({ hourly: true, watch: null });
 reset();
 addon.onGmailMessageOpen(event());
 assert.equal(listed, 0);
-// Without the script.scriptapp scope: no trigger, the card still draws, and claims nothing hourly.
+// Without the script.scriptapp scope: no trigger, the cards still draw, and claim nothing hourly.
 answers.lookup = lookup({ hourly: true });
 scopeGranted = false;
 card = addon.onGmailMessageOpen(event())[0];
-assert.ok(texts(card).some((t) => t.endsWith("each time you open it.")));
+assert.ok(texts(card).includes(ONCE));
 card = addon.onHomepage({});
-assert.ok(texts(card).some((t) => t.includes("Kept logged when you open the thread in Gmail.")));
+assert.ok(texts(card).includes("<i>Kept logged when you open the thread in Gmail.</i>"));
+allow();
+response = addon.onHourly(event({}, { account: "ACME" }));
+assert.equal(toastOf(response), "The hourly check needs the add-on's newer permissions. Tell the ERPNext admin.");
 scopeGranted = true;
 
 // --- 3. a run --------------------------------------------------------------------------------------
 
+allow(TA, TB);
 triggers = [trigger()];
 answers = {
-	watched: { ok: true, hourly: true, opted_in: true, total: 2, threads: [{ name: "WET-a", thread_id: "t-a" }, { name: "WET-b", thread_id: "t-b" }] },
-	lookup: (p) =>
-		p.thread_id === "t-a"
-			? lookup({ hourly: true, new_count: 1, messages: [{ message_id: "m1@acme.example", state: "logged" }, { message_id: "m2@acme.example", state: "new" }] })
-			: lookup({ hourly: true, messages: [{ message_id: "m4@acme.example", state: "logged" }] }),
-	log: {
-		ok: true,
-		logged: 1,
-		landed_on: { doctype: "Project", name: "PRJ-00010" },
-		results: [
-			{ message_id: "m1@acme.example", state: "logged" },
-			{ message_id: "m2@acme.example", state: "landed", uploads: [{ name: "drawing.pdf", size: 7, index: 0, accepted: true }] },
-		],
-	},
+	// ERPNext may answer with more than it was given; the add-on reads only its own list.
+	watched: RUN({ threads: [{ name: "WET-a", thread_id: TA }, { name: "WET-x", thread_id: NOT_LISTED }, { name: "WET-y", thread_id: "../../me" }, { name: "WET-b", thread_id: TB }] }),
+	lookup: (p) => (p.thread_id === TA ? lookup({ hourly: true, new_count: 1, messages: NEW_IN_TA }) : lookup({ hourly: true, messages: [{ message_id: "m4@acme.example", state: "logged" }] })),
+	log: LANDED,
 	attach_file: { ok: true },
 };
 reset();
 addon.onWatchTick();
 assert.deepEqual(actions(), ["watched", "lookup", "log", "attach_file", "lookup"]);
+assert.deepEqual(plain(sent[0].payload), { thread_ids: [TA, TB] }, "ERPNext gets the person's list");
 assert.deepEqual(
 	gmailCalls,
 	[
-		["Threads.get", "me", "t-a", "full"],
+		["Threads.get", "me", TA, "full"],
+		["Attachments.get", "me", "g2", "att-body"],
 		["Attachments.get", "me", "g2", "att-pdf"],
-		["Threads.get", "me", "t-b", "full"],
+		["Threads.get", "me", TB, "full"],
 	],
-	"exactly the threads ERPNext named, and one attachment of one of their messages",
+	"only listed threads; the new email's large body and its file; never the old email's body",
 );
 const asked = sent[1].payload;
-assert.equal(asked.thread_id, "t-a");
+assert.equal(asked.thread_id, TA);
+assert.equal(asked.hourly, 1, "the hourly lookup stamps the thread as checked");
 assert.deepEqual(asked.messages.map((m) => m.message_id), ["m1@acme.example", "m2@acme.example"], "the draft is left out");
-assert.equal(asked.messages[0].body_html, undefined, "lookup sends headers only");
+assert.equal(asked.messages[1].body_html, undefined, "lookup sends headers only");
 const logged = sent[2].payload;
 assert.equal(logged.watched, 1);
 assert.equal(logged.hourly, 1);
@@ -319,26 +418,75 @@ assert.deepEqual(
 assert.deepEqual(plain(fresh.attachments), [{ name: "drawing.pdf", size: 7, index: 0 }], "the inline logo is not an attachment");
 const upload = sent[3].payload;
 assert.deepEqual([upload.message_id, upload.file_name, Buffer.from(upload.content, "base64").toString()], ["m2@acme.example", "drawing.pdf", "%PDF-1."]);
-assert.ok(logs.some((l) => l === "Keep logging, hourly: checked 2 of 2 threads, logged 1 email."));
+assert.ok(logs.includes("Keep logging, hourly: checked 2 of 2 threads, logged 1 email."));
 assert.equal(triggers.length, 1, "a run with work keeps its trigger");
+assert.equal(userProps.hourly_failures, undefined);
 
 // GmailApp's view of a plain-text email in another charset.
-const textThread = addon.apiThread_("t-text");
+const textThread = addon.apiThread_(TEXT);
 assert.equal(textThread.gmail[0].getPlainBody(), "Café <b>\r\nline two");
 assert.equal(textThread.gmail[0].getBody(), "<div>Café &lt;b&gt;<br>line two</div>");
 assert.equal(textThread.subject, "");
 
-// A thread Gmail cannot give back is skipped; a thread ERPNext stops keeping is skipped too.
-answers.watched = { ok: true, hourly: true, opted_in: true, total: 2, threads: [{ thread_id: "t-missing" }, { thread_id: "t-a" }] };
-answers.log = { ok: true, stopped: "blocked", message: "Stopped keeping this thread logged.", results: [], logged: 0, landed_on: null };
+// An email taken out of ERPNext earlier is new to the watch, and still neither read nor sent.
+answers.watched = RUN({ total: 1, threads: [{ thread_id: TA }] });
+answers.lookup = lookup({ hourly: true, new_count: 1, withdrawn_count: 1, messages: [NEW_IN_TA[0], { ...NEW_IN_TA[1], withdrawn: true }] });
+reset();
+addon.onWatchTick();
+assert.deepEqual(actions(), ["watched", "lookup"]);
+assert.deepEqual(gmailCalls, [["Threads.get", "me", TA, "full"]], "its body is not even fetched");
+
+// A thread ERPNext now skips ends its watch, with nothing sent, and leaves the list.
+answers.lookup = lookup({ hourly: true, status: "skip", reason: "blocked", new_count: 1, messages: NEW_IN_TA });
+answers.unwatch = { ok: true, stopped: 1, remaining_watches: 1 };
+reset();
+addon.onWatchTick();
+assert.deepEqual(actions(), ["watched", "lookup", "unwatch"]);
+assert.deepEqual(plain(sent[2].payload), { thread_id: TA });
+assert.deepEqual(allowed(), [TB]);
+assert.deepEqual(gmailCalls, [["Threads.get", "me", TA, "full"]]);
+
+// ERPNext ended the watch at log time: off the list too.
+allow(TA, TB);
+answers.lookup = lookup({ hourly: true, new_count: 1, messages: NEW_IN_TA });
+answers.log = { ok: true, stopped: "failed", message: "Stopped keeping this thread logged. An email of it could not be logged; press Log to try it yourself.", results: [], logged: 0, landed_on: null };
 reset();
 addon.onWatchTick();
 assert.deepEqual(actions(), ["watched", "lookup", "log"]);
-assert.ok(logs.some((l) => l.includes("could not be read from Gmail")));
-assert.ok(logs.some((l) => l === "Keep logging, hourly: Stopped keeping this thread logged."));
+assert.deepEqual(allowed(), [TB]);
+assert.ok(logs.includes("Keep logging, hourly: Stopped keeping this thread logged. An email of it could not be logged; press Log to try it yourself."));
+
+// What ERPNext no longer watches leaves the list: named as unknown, or looked up without a watch.
+allow(TA, TB);
+answers.watched = RUN({ total: 1, threads: [{ thread_id: TA }], unknown: [TB] });
+answers.lookup = lookup({ hourly: true, watch: null });
+reset();
+addon.onWatchTick();
+assert.deepEqual(actions(), ["watched", "lookup"], "no unwatch: there is nothing to end");
+assert.deepEqual(allowed(), []);
+
+// --- 4. threads that are gone, and one Gmail cannot read just now ---------------------------------
+
+allow(MISSING, TRASHED, BROKEN, TB);
+triggers = [trigger()];
+answers = {
+	watched: RUN({ total: 4, threads: [MISSING, TRASHED, BROKEN, TB].map((id) => ({ thread_id: id })) }),
+	unwatch: { ok: true, stopped: 1, remaining_watches: 2 },
+	lookup: lookup({ hourly: true }),
+};
+reset();
+addon.onWatchTick();
+assert.deepEqual(actions(), ["watched", "unwatch", "unwatch", "lookup"]);
+assert.deepEqual([sent[1].payload.thread_id, sent[2].payload.thread_id], [MISSING, TRASHED]);
+assert.deepEqual(allowed(), [BROKEN, TB], "a passing Gmail error keeps its place");
+assert.ok(logs.includes("Keep logging, hourly: a thread is no longer kept logged: it is no longer in Gmail."));
+assert.ok(logs.includes("Keep logging, hourly: a thread is no longer kept logged: every email of it is in the Trash."));
+assert.ok(logs.some((l) => l.startsWith("Keep logging, hourly: a thread could not be read from Gmail: ")));
 assert.equal(triggers.length, 1);
 
 // The time budget: a run past it checks nothing more.
+allow(TA, TB);
+answers = { watched: RUN() };
 const budget = addon.WATCH_TICK_SECONDS;
 addon.WATCH_TICK_SECONDS = -1;
 reset();
@@ -346,18 +494,30 @@ addon.onWatchTick();
 assert.deepEqual(actions(), ["watched"]);
 addon.WATCH_TICK_SECONDS = budget;
 
-// --- 4. the trigger deletes itself when there is nothing it may do --------------------------------
+// --- 5. the trigger deletes itself when there is nothing it may do, or it keeps failing ------------
+
+// An empty list: nothing may be read, so ERPNext is not even asked.
+allow();
+triggers = [trigger()];
+reset();
+addon.onWatchTick();
+assert.deepEqual(actions(), []);
+assert.equal(triggers.length, 0);
 
 for (const [answer, removed] of [
-	[{ ok: true, hourly: false, opted_in: null, threads: [], total: 0 }, true],
-	[{ ok: true, hourly: true, opted_in: false, threads: [], total: 0 }, true],
-	[{ ok: true, hourly: true, opted_in: true, threads: [], total: 0 }, true],
+	[RUN({ hourly: false, opted_in: null, threads: [], total: 0 }), true],
+	[RUN({ opted_in: false, threads: [], total: 0 }), true],
+	[RUN({ threads: [], total: 0 }), true],
 	[{ ok: false, error: "invalid_token", message: "Your Google sign-in was not sent." }, true],
+	[{ ok: false, error: "unverified", message: "Your Google address is not verified." }, true],
 	[{ ok: false, error: "disabled", message: "Off." }, true],
 	[{ ok: false, error: "hourly_off", message: "Off." }, true],
 	[{ ok: false, error: "rate_limited", message: "Too many." }, false],
 	[{ ok: false, error: "http_502", message: "ERPNext answered 502." }, false],
+	[{ ok: false, error: "http_403", message: "ERPNext answered 403." }, false],
 ]) {
+	allow(TA);
+	delete userProps.hourly_failures;
 	triggers = [trigger(), trigger("somethingElse")];
 	answers = { watched: answer };
 	reset();
@@ -365,56 +525,105 @@ for (const [answer, removed] of [
 	assert.equal(triggers.some((t) => t.getHandlerFunction() === "onWatchTick"), !removed, JSON.stringify(answer));
 	assert.ok(triggers.some((t) => t.getHandlerFunction() === "somethingElse"), "only its own trigger is touched");
 }
-// Refused part way through a run: it stops and removes itself.
+
+// Three failed runs in a row end it, whatever failed; a run that works in between resets the count.
+allow(TA);
+delete userProps.hourly_failures;
 triggers = [trigger()];
-answers = {
-	watched: { ok: true, hourly: true, opted_in: true, total: 2, threads: [{ thread_id: "t-a" }, { thread_id: "t-b" }] },
-	lookup: { ok: false, error: "turned_off", message: "A System Manager turned email capture off for you." },
-};
+answers = { watched: { ok: false, error: "http_404", message: "ERPNext answered 404." }, lookup: lookup({ hourly: true }) };
+addon.onWatchTick();
+addon.onWatchTick();
+assert.equal(userProps.hourly_failures, "2");
+assert.equal(triggers.length, 1);
+answers.watched = RUN({ total: 1, threads: [{ thread_id: TA }] });
+addon.onWatchTick();
+assert.equal(userProps.hourly_failures, undefined, "a run that works resets the count");
+tokenFails = true; // getIdentityToken throws
+addon.onWatchTick();
+addon.onWatchTick();
+tokenFails = false;
+fetchThrows = true; // UrlFetchApp throws
+reset();
+addon.onWatchTick();
+fetchThrows = false;
+assert.equal(triggers.length, 0, "the third failure in a row removes it");
+assert.equal(userProps.hourly_failures, undefined);
+assert.ok(logs.some((l) => l.startsWith("Keep logging, hourly: the run failed: ")));
+assert.ok(logs.includes("Keep logging, hourly: 3 runs in a row failed, so the trigger is removed. Opening a kept-logged thread makes it again."));
+// Opening a kept-logged thread makes it again, with a fresh count.
+userProps.hourly_failures = "2";
+allow(OPEN);
+answers = { lookup: lookup({ hourly: true }) };
+addon.onGmailMessageOpen(event());
+assert.equal(triggers.length, 1);
+assert.equal(userProps.hourly_failures, undefined);
+
+// Refused part way through a run: it stops and removes itself.
+allow(TA, TB);
+triggers = [trigger()];
+answers = { watched: RUN(), lookup: { ok: false, error: "turned_off", message: "A System Manager turned email capture off for you." } };
 reset();
 addon.onWatchTick();
 assert.deepEqual(actions(), ["watched", "lookup"]);
 assert.equal(triggers.length, 0);
 
-// --- 5. Stop, Undo and turning capture off delete it when nothing is left ------------------------
+// --- 6. Stop, Undo and turning capture off take threads off the list -------------------------------
 
 const mineAnswer = HOME({ watching: [] });
-for (const [fn, action, answer, removed] of [
-	["onUnwatch", "unwatch", { ok: true, stopped: 1, remaining_watches: 0 }, true],
-	["onUnwatch", "unwatch", { ok: true, stopped: 1, remaining_watches: 3 }, false],
-	["onUndoThread", "undo", { ok: true, removed: 2, stopped_watching: 1, remaining_watches: 0 }, true],
-	["onUndoThread", "undo", { ok: true, removed: 2, stopped_watching: 0, remaining_watches: null }, false],
-	["onUndoOne", "undo", { ok: true, removed: 1, stopped_watching: 1, remaining_watches: 0 }, true],
+for (const [fn, action, answer, params, left, removed] of [
+	["onUnwatch", "unwatch", { ok: true, stopped: 1, remaining_watches: 3 }, {}, [TA], false],
+	["onUnwatch", "unwatch", { ok: true, stopped: 1, remaining_watches: 3 }, { home: "1", watch: "WET-a", thread: TA }, [OPEN], false],
+	["onUnwatch", "unwatch", { ok: true, stopped: 1, remaining_watches: 0 }, {}, [], true],
+	["onUndoThread", "undo", { ok: true, removed: 2, stopped_watching: 1, remaining_watches: 2 }, {}, [TA], false],
+	["onUndoThread", "undo", { ok: true, removed: 2, stopped_watching: 0, remaining_watches: null }, {}, [OPEN, TA], false],
+	["onUndoThread", "undo", { ok: true, removed: 2, stopped_watching: 1, remaining_watches: 0 }, {}, [], true],
+	["onUndoOne", "undo", { ok: true, removed: 1, stopped_watching: 1, remaining_watches: 0 }, { home: "1", message_id: "m1@acme.example" }, [], true],
 ]) {
+	allow(OPEN, TA);
 	triggers = [trigger()];
 	answers = { lookup: lookup({ watch: null }), mine: mineAnswer, [action]: answer };
 	reset();
-	addon[fn](event({}, { account: "ACME", message_id: "m1@acme.example", home: fn === "onUndoOne" ? "1" : "" }));
-	assert.equal(triggers.length, removed ? 0 : 1, `${fn} ${JSON.stringify(answer)}`);
+	addon[fn](event({}, { account: "ACME", ...params }));
+	const label = `${fn} ${JSON.stringify(params)} ${JSON.stringify(answer)}`;
+	assert.deepEqual(allowed(), left, label);
+	assert.equal(triggers.length, removed ? 0 : 1, label);
 }
+allow(OPEN, TA);
 triggers = [trigger()];
 answers = { set_opt_in: { ok: true, opted_in: false }, mine: mineAnswer };
 addon.onOptIn(event({}, { enabled: "0", home: "1" }));
 assert.equal(triggers.length, 0, "turning capture off for yourself removes it");
+assert.deepEqual(allowed(), [], "and empties the list");
+allow(OPEN);
 triggers = [trigger()];
 answers.set_opt_in = { ok: true, opted_in: true };
 addon.onOptIn(event({}, { enabled: "1", home: "1" }));
 assert.equal(triggers.length, 1, "turning it on leaves it");
+assert.deepEqual(allowed(), [OPEN]);
 
-// --- 6. TEST_SITE_USERS ------------------------------------------------------------------------------
+// --- 7. TEST_SITE_USERS, and a header that says so ------------------------------------------------------
 
 answers = { mine: HOME() };
 reset();
-addon.onHomepage({});
+card = addon.onHomepage({});
 assert.ok(urls[0].startsWith("https://erp.sapphirefountains.com/api/method/"));
+assert.equal(subtitle(card), "Open an email to log it");
 scriptProps = { TEST_SITE_USERS: "someone@sapphirefountains.com, Sales@SapphireFountains.com" };
 reset();
-addon.onHomepage({});
+card = addon.onHomepage({});
 assert.ok(urls[0].startsWith("https://beta.erp.sapphirefountains.com/api/method/"), "a named tester goes to TEST");
+assert.equal(subtitle(card), "TEST site: beta.erp.sapphirefountains.com · Open an email to log it", "and every card says so");
+answers.lookup = lookup();
+card = addon.onGmailMessageOpen(event())[0];
+assert.equal(subtitle(card), "TEST site: beta.erp.sapphirefountains.com · Pump quote [PRJ-00010]");
 scriptProps = { TEST_SITE_USERS: "someone@sapphirefountains.com", ERP_URL: "https://erp.sapphirefountains.com/" };
 reset();
-addon.onHomepage({});
+card = addon.onHomepage({});
 assert.ok(urls[0].startsWith("https://erp.sapphirefountains.com/api/method/"), "everyone else stays where ERP_URL says");
+assert.equal(subtitle(card), "Open an email to log it");
+scriptProps = { ERP_URL: "https://beta.erp.sapphirefountains.com" };
+card = addon.onHomepage({});
+assert.equal(subtitle(card), "TEST site: beta.erp.sapphirefountains.com · Open an email to log it", "ERP_URL left on TEST shows too");
 scriptProps = {};
 
 console.log("gmail add-on hourly check: all checks passed");

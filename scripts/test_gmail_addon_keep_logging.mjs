@@ -297,16 +297,19 @@ answers.mine = {
 	can_opt_in: true,
 	items: [],
 	watching: [
-		{ name: WATCH.name, subject: "Pump quote", logged_count: 2, last_logged: "2026-12-15 09:00:00" },
-		{ name: "WET-ffffffffffffffffffff", subject: "", logged_count: 0, last_logged: "" },
+		{ name: WATCH.name, thread_id: "18c2f0a1b2c3d4e5", subject: "Pump quote", logged_count: 2, last_logged: "2026-12-15 09:00:00" },
+		{ name: "WET-ffffffffffffffffffff", thread_id: "18c2f0a1b2c3d4e6", subject: "", logged_count: 0, last_logged: "" },
 	],
 };
 card = addon.onHomepage({});
 const stops = buttons(card).filter((b) => b.fn === "onUnwatch");
 assert.deepEqual(
 	stops.map((b) => b.params),
-	[{ home: "1", watch: WATCH.name }, { home: "1", watch: "WET-ffffffffffffffffffff" }],
-	"every kept-logged thread has its own Stop",
+	[
+		{ home: "1", watch: WATCH.name, thread: "18c2f0a1b2c3d4e5" },
+		{ home: "1", watch: "WET-ffffffffffffffffffff", thread: "18c2f0a1b2c3d4e6" },
+	],
+	"every kept-logged thread has its own Stop, which also takes it off the hourly list (v1.928.0)",
 );
 answers.mine.watching = [];
 card = addon.onHomepage({});

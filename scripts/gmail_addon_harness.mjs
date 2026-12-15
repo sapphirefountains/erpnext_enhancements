@@ -146,13 +146,27 @@ export function message(id, over = {}) {
 	};
 }
 
+/** Apps Script's UserProperties over a plain object, so a test can read and set what the add-on keeps. */
+export function userProperties(store) {
+	return {
+		getProperty: (key) => (key in store ? store[key] : null),
+		setProperty: (key, value) => {
+			store[key] = String(value);
+		},
+		deleteProperty: (key) => {
+			delete store[key];
+		},
+	};
+}
+
 /**
  * Load Code.gs. `onFetch(body)` answers each ERPNext call; `messages()` is the open thread's
- * messages, asked for on every read so a test can add one; `globals` adds or replaces services.
+ * messages, asked for on every read so a test can add one; `threadId` is the open thread's Gmail ID;
+ * `userProps` is the person's UserProperties; `globals` adds or replaces services.
  */
-export function loadAddon({ onFetch, messages = () => [message("m1"), message("m2")], globals = {} }) {
+export function loadAddon({ onFetch, messages = () => [message("m1"), message("m2")], threadId = "thread-1", userProps = {}, globals = {} }) {
 	const thread = {
-		getId: () => "thread-1",
+		getId: () => threadId,
 		getFirstMessageSubject: () => "Pump quote [PRJ-00010]",
 		getMessages: () => messages(),
 	};
@@ -169,7 +183,7 @@ export function loadAddon({ onFetch, messages = () => [message("m1"), message("m
 		ScriptApp: { getIdentityToken: () => "header.payload.signature" },
 		PropertiesService: {
 			getScriptProperties: () => ({ getProperty: () => null }),
-			getUserProperties: () => ({ getProperty: () => null, setProperty: () => {} }),
+			getUserProperties: () => userProperties(userProps),
 		},
 		Session: { getEffectiveUser: () => ({ getEmail: () => "sales@sapphirefountains.com" }) },
 		Utilities: { base64Encode: () => "", base64DecodeWebSafe: () => [], newBlob: () => ({ getDataAsString: () => "{}" }) },

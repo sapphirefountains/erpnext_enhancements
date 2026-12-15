@@ -1347,7 +1347,7 @@ def mine(user, limit=25, cfg=None):
 	watching = frappe.get_all(
 		WATCHED,
 		filters={"user": user},
-		fields=["name", "subject", "last_logged", "logged_count"],
+		fields=["name", "gmail_thread_id", "subject", "last_logged", "logged_count"],
 		order_by="creation desc",
 		limit=rules.MAX_WATCHES,
 	)
@@ -1363,6 +1363,8 @@ def mine(user, limit=25, cfg=None):
 		"watching": [
 			{
 				"name": w.name,
+				# The home card's Stop also takes the thread off the add-on's hourly list (v1.928.0).
+				"thread_id": w.gmail_thread_id or "",
 				"subject": w.subject or "",
 				"last_logged": str(w.last_logged or ""),
 				"logged_count": cint(w.logged_count),
@@ -1585,35 +1587,54 @@ def log_watched(user, cfg, thread_id, messages, hourly=False):
 	return out
 
 
-def watched_threads(user, cfg):
+def watched_threads(user, cfg, thread_ids=None):
 	"""The add-on's hourly trigger asks which threads to check (v1.928.0).
 
+	``thread_ids`` is the add-on's own list of the threads its person allowed the hourly check to
+	read: only their own **Keep logging** click puts a thread on it, and Stop or Undo takes it off.
+	ERPNext can only narrow that list, never add to it, so a compromised ERPNext cannot point a
+	person's trigger at any other thread of their mailbox. The add-on checks every ID it is handed
+	against its list again before it reads anything.
+
 	Nothing while the hourly check is off, or while the person has capture off; the trigger deletes
-	itself on either. Otherwise at most ``WATCH_RUN_CAP`` of the person's own threads, the least
-	recently checked first, each stamped ``last_hourly_check`` as it is handed out. That stamp is
-	also the TEST check's proof: only a call carrying a valid ID token gets this far, so a stamp
-	means ``ScriptApp.getIdentityToken`` worked inside a time-driven trigger."""
+	itself on either. Otherwise the person's own watches among ``thread_ids``, at most
+	``WATCH_RUN_CAP``, the least recently checked first; ``total`` counts them all, and ``unknown``
+	names the IDs on the list that are not watched any more, which the add-on drops from it. Nothing
+	is stamped here: the trigger's lookup of each thread stamps it (:func:`mark_hourly_check`), so a
+	run that stops at its time budget does not cost the threads it never reached their turn."""
+	nothing = {"ok": True, "hourly": True, "opted_in": True, "threads": [], "total": 0, "unknown": []}
 	if not cfg.get("watch_hourly"):
-		return {"ok": True, "hourly": False, "opted_in": None, "threads": [], "total": 0}
+		return dict(nothing, hourly=False, opted_in=None)
 	if not is_opted_in(user):
-		return {"ok": True, "hourly": True, "opted_in": False, "threads": [], "total": 0}
+		return dict(nothing, opted_in=False)
+	allowed = rules.hourly_thread_ids(thread_ids)
+	if not allowed:
+		return nothing
 	rows = frappe.get_all(
 		WATCHED,
-		filters={"user": user},
+		filters={"user": user, "gmail_thread_id": ["in", allowed]},
 		fields=["name", "gmail_thread_id"],
 		order_by="last_hourly_check asc",
-		limit=rules.WATCH_RUN_CAP,
+		limit=rules.MAX_WATCHES,
 	)
-	now = now_datetime()
-	for row in rows:
-		frappe.db.set_value(WATCHED, row.name, "last_hourly_check", now, update_modified=False)
-	return {
-		"ok": True,
-		"hourly": True,
-		"opted_in": True,
-		"threads": [{"name": r.name, "thread_id": r.gmail_thread_id} for r in rows],
-		"total": _watch_count(user),
-	}
+	known = {r.gmail_thread_id for r in rows}
+	return dict(
+		nothing,
+		threads=[{"name": r.name, "thread_id": r.gmail_thread_id} for r in rows[: rules.WATCH_RUN_CAP]],
+		total=len(rows),
+		unknown=[t for t in allowed if t not in known],
+	)
+
+
+def mark_hourly_check(user, cfg, thread_id):
+	"""Stamp ``last_hourly_check`` on the person's watch of the thread, when the hourly trigger looks
+	it up (v1.928.0). It is also the TEST check's proof: only a call carrying a valid ID token gets
+	this far, so a stamp means ``ScriptApp.getIdentityToken`` worked inside a time-driven trigger."""
+	if not cfg.get("watch_hourly"):
+		return
+	row = _watch_row(user, _thread_id(thread_id))
+	if row:
+		frappe.db.set_value(WATCHED, row.name, "last_hourly_check", now_datetime(), update_modified=False)
 
 
 def _watch_ended(user, thread_id, reason, message):
