@@ -8,23 +8,35 @@ every change an assistant makes through it waits for approval as an AI Pending A
 Connect ships an MCP server of its own (``/api/method/kremio_connect.mcp.handle``), and an
 assistant connected to it would act without that approval. So it stays off here.
 
-Kremio Connect is not installed on this site yet. It will be, pinned to v0.12.0
-(kremio-connect ``924e14e``). Both halves below are inert until then, and live from the moment it
-is installed. Nothing here imports ``kremio_connect``.
+Kremio Connect is installed on the TEST site (0.14.0, 2026-12-15) and not yet on production. Both
+halves below are inert on a site without it, and live from the moment it is installed. Nothing here
+imports ``kremio_connect``.
 
-**1. The settings refusal** (:func:`refuse_mcp_settings`, ``doc_events["Kremio Settings"]
-["validate"]``). A save of Kremio Settings that sets any of :data:`MCP_FIELDS` to 1 is refused
-with a message that says why and names the site-config key that lifts it. Frappe looks a
-doc_event up by the saving document's DocType (``doc_events.get(self.doctype, {})``,
+**1. The settings refusal** (:func:`refuse_mcp_settings`, ``doc_events["Kremio Settings"]`` on
+``before_validate`` and ``validate``). A save of Kremio Settings that sets any of
+:data:`MCP_FIELDS` to 1 is refused with a message that says why and names the site-config key that
+lifts it. Frappe looks a doc_event up by the saving document's DocType (``doc_events.get(self.doctype, {})``,
 ``frappe/model/document.py`` at v16.63.2), so on a site without the DocType the entry is never
 consulted and this module is never imported for it.
 
-*Install and migrate store the switches off instead of refusing.* Kremio Connect's
-``after_install`` and ``after_migrate`` (``install.ensure_settings``) save Kremio Settings with
-every never-stored default, and ``enable_mcp`` defaults to **1**. A refusal there would abort
-``bench install-app`` and, on a later migrate, the deploy. So while ``frappe.flags.in_install``,
-``in_migrate`` or ``in_patch`` is set, the switches that are on are set to 0 on the document being
-saved and the save goes on. The first stored value of ``enable_mcp`` on this site is therefore 0.
+*Install and migrate store the switches off instead of refusing.* ``enable_mcp`` defaults to
+**1**, and Kremio Settings is saved with its defaults during ``bench install-app`` and on every
+migrate that adds a field (Kremio's ``install.ensure_settings``). A refusal there would abort the
+install and, on a later migrate, the deploy. So while ``frappe.flags.in_install``, ``in_migrate``
+or ``in_patch`` is set, the switches that are on are set to 0 on the document being saved and the
+save goes on.
+
+*Why ``before_validate`` too (v1.920.3).* The first save on install is frappe's, not Kremio's.
+frappe v16.63.2 ``installer.install_app`` calls ``add_to_installed_apps``, which during an install
+runs ``post_install`` → ``init_singles`` **before** the app's ``after_install``. ``init_singles``
+saves ``frappe.new_doc()`` (every JSON default) for each Single with no ``tabSingles`` rows, with
+``flags.ignore_validate``. ``Document.run_before_save_methods`` runs ``before_validate`` and then
+returns on ``ignore_validate``, so a ``validate`` hook never sees that save. On TEST on 2026-12-15,
+with only ``validate`` hooked, the install stored ``enable_mcp`` 1. Kremio's own "off beside Frappe
+Assistant Core" rule never ran either, because by ``after_install`` every field was stored. The
+request guard below held, and the switch was set to 0 by hand. Hooked on both events, the handler
+runs twice on an ordinary save: the first call refuses, or zeroes during setup, and the second
+finds nothing on. So the first stored value of ``enable_mcp`` on a site is 0.
 
 **2. The request guard** (:func:`refuse_mcp_requests`, ``before_request``). A save is not the
 only way to a stored 1: ``frappe.db.set_single_value`` skips validate, and Kremio reads a switch
@@ -218,10 +230,12 @@ def refusal_message(fields):
 
 
 def refuse_mcp_settings(doc, method=None):
-	"""``doc_events["Kremio Settings"]["validate"]``: refuse a save that turns an MCP switch on.
+	"""``doc_events["Kremio Settings"]``, on ``before_validate`` and ``validate``: refuse a save that
+	turns an MCP switch on.
 
 	During an install, a migrate or a patch the switches are stored off instead (see the module
-	docstring). The kill switch lifts it.
+	docstring). ``before_validate`` is the event that also runs under ``ignore_validate``, which is
+	how frappe's ``init_singles`` saves the settings on install. The kill switch lifts it.
 	"""
 	if mcp_allowed():
 		return
