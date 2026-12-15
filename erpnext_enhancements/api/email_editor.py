@@ -66,6 +66,10 @@ MAX_UPLOAD = 15 * 1024 * 1024
 MAX_PIXELS = 40_000_000
 MAX_WIDTH = 1600
 MAX_GIF = 3 * 1024 * 1024
+#: Every frame of a GIF together: an animation is decoded whole to be written again.
+MAX_GIF_PIXELS = 200_000_000
+#: What a GIF written again keeps of what it read: what plays it, nothing that describes it.
+GIF_KEPT = ("duration", "transparency", "background", "loop")
 PICTURE_FORMATS = {"JPEG": "jpg", "PNG": "png", "GIF": "gif"}
 
 
@@ -129,10 +133,18 @@ def _notes(doc):
 
 
 def _draw(construct):
-	"""The HTML a block component with plain arguments draws, for its chip; ``None`` when it cannot."""
+	"""The HTML a block component with plain arguments draws, for its chip; ``None`` when it cannot.
+
+	``frappe.render_template`` reports a template it cannot render through ``frappe.throw``, which
+	queues a message for the browser before it raises; caught here, that message would still open a
+	red dialog over the editor. So what a failed draw queued is taken back out."""
+	log = getattr(getattr(frappe, "local", None), "message_log", None)
+	queued = len(log) if isinstance(log, list) else None
 	try:
 		return frappe.render_template(construct, {}, is_path=False)
 	except Exception:
+		if queued is not None:
+			del log[queued:]
 		return None
 
 
@@ -236,6 +248,31 @@ def _source_of(markup_html, doc, layout, stored):
 			title=_("Not saved"),
 		)
 	return source
+
+
+def _subject_of(subject, doc, layout, title):
+	"""The posted subject, spaces tidied, or a refusal: the body's rule (``_source_of``) applied to it.
+
+	The subject is rendered as a template like the body, so a placeholder the stored subject does not
+	have must be one the editor offers, and the whole of it must be one Jinja can read. Preview applies
+	it too, so what it renders is never more than what is stored plus what the editor offers."""
+	subject = " ".join(str(subject).split())
+	try:
+		foreign = [c for c in markup.added(doc.get("subject") or "", subject) if not _offered(c, doc, layout)]
+	except markup.MarkupRefused as exc:
+		frappe.throw(exc.message, title=title)
+	if foreign:
+		frappe.throw(
+			_(
+				"The subject has a placeholder the editor did not make ({0}). Remove it, or keep the "
+				"subject's placeholders as they were."
+			).format(frappe.utils.escape_html(markup._short(foreign[0], 60))),
+			title=title,
+		)
+	problem = markup.syntax_problem(subject, frappe.get_jenv())
+	if problem:
+		frappe.throw(_("The subject's placeholders do not fit together ({0}).").format(problem), title=title)
+	return subject
 
 
 def _refuse(problems):
@@ -362,7 +399,7 @@ def preview(
 	field, layout = _target(doc)
 	doc.set(field, _source_of(html, doc, layout, doc.get(field) or ""))
 	if isinstance(subject, str):
-		doc.subject = subject
+		doc.subject = _subject_of(subject, doc, layout, _("Not shown"))
 	if layout == "campaign":
 		return _campaign_preview(doc)
 	return _letter_preview(doc, record_doctype, record_name, sign_off)
@@ -415,13 +452,9 @@ def save(doctype=None, name=None, html=None, subject=None, modified=None):
 		)
 	values = {field: _source_of(html, doc, layout, doc.get(field) or "")}
 	if isinstance(subject, str):
-		subject = " ".join(subject.split())
-		if not subject:
+		if not subject.strip():
 			frappe.throw(_("The email needs a subject."), title=_("Not saved"))
-		problem = markup.syntax_problem(subject, frappe.get_jenv())
-		if problem:
-			frappe.throw(_("The subject's placeholders do not fit together ({0}).").format(problem))
-		values["subject"] = subject
+		values["subject"] = _subject_of(subject, doc, layout, _("Not saved"))
 	found = []
 	for fieldname, value in values.items():
 		found += markup.problems(value, _sanitized(doc, fieldname))
@@ -490,13 +523,17 @@ def prepare_picture(content):
 
 	JPG and PNG are opened and written again, upright (the camera's rotation applied) and at most
 	``MAX_WIDTH`` wide; writing again keeps no metadata, so a photo's location and camera details never
-	reach a public file. A GIF is kept as it is (it may be animated) but no larger than ``MAX_GIF``.
-	Anything else is refused, in words a person can act on."""
+	reach a public file. A GIF is written again frame by frame (``_gif_again``), so it stays animated
+	but carries only its frames and their timing, and is no larger than ``MAX_GIF``. A JPEG that also
+	holds a second picture (MPO: many phone and camera photos) is a JPEG here; only its first picture is
+	kept. Anything else is refused, in words a person can act on."""
 	from PIL import Image, ImageOps, UnidentifiedImageError
 
 	try:
 		picture = Image.open(io.BytesIO(content))
-		kind = picture.format
+		kind = "JPEG" if picture.format == "MPO" else picture.format
+	except Image.DecompressionBombError:
+		frappe.throw(_("That picture is too large to use. Save a smaller copy and upload that."))
 	except (UnidentifiedImageError, OSError, ValueError):
 		frappe.throw(_("That file is not a picture ERPNext can read. Upload a JPG, PNG or GIF."))
 	if kind not in PICTURE_FORMATS:
@@ -512,8 +549,9 @@ def prepare_picture(content):
 	if kind == "GIF":
 		if len(content) > MAX_GIF:
 			frappe.throw(_("That GIF is over 3 MB, too heavy for an email. Use a shorter or smaller one."))
-		return content, "gif", width, height
+		return _gif_again(picture), "gif", width, height
 	try:
+		picture.seek(0)  # an MPO's first picture; a no-op for anything else
 		picture = ImageOps.exif_transpose(picture)
 		if picture.width > MAX_WIDTH:
 			picture = picture.resize(
@@ -535,3 +573,36 @@ def prepare_picture(content):
 			_("That picture could not be read all the way through. Save it again and upload the copy.")
 		)
 	return out.getvalue(), PICTURE_FORMATS[kind], picture.width, picture.height
+
+
+def _gif_again(picture):
+	"""A GIF written again from its frames, keeping only what plays it (``GIF_KEPT``).
+
+	Kept as it was, a GIF would publish whatever it carries besides its frames: comment blocks,
+	application blocks (XMP, which can say where and on what a picture was made) and any bytes after
+	its end. Pillow writes back a comment it read, so each frame's details are cut to ``GIF_KEPT``
+	before it is written."""
+	from PIL import ImageSequence
+
+	try:
+		frames = getattr(picture, "n_frames", 1)
+		if picture.width * picture.height * frames > MAX_GIF_PIXELS:
+			frappe.throw(_("That GIF has too many frames to use. Use a shorter or smaller one."))
+		copies = []
+		for frame in ImageSequence.Iterator(picture):
+			copy = frame.copy()
+			copy.info = {k: v for k, v in frame.info.items() if k in GIF_KEPT}
+			copies.append(copy)
+		out = io.BytesIO()
+		options = {"save_all": len(copies) > 1, "append_images": copies[1:]}
+		if "loop" in picture.info:
+			options["loop"] = picture.info["loop"]
+		copies[0].save(out, "GIF", **options)
+	except (OSError, ValueError, EOFError):
+		frappe.throw(
+			_("That picture could not be read all the way through. Save it again and upload the copy.")
+		)
+	data = out.getvalue()
+	if len(data) > MAX_GIF:
+		frappe.throw(_("That GIF is over 3 MB, too heavy for an email. Use a shorter or smaller one."))
+	return data

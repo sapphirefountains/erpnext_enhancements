@@ -884,9 +884,14 @@ def test_a_sanitized_field_refuses_a_placeholder_its_cleaner_would_rewrite(env):
 
 def test_the_subject_is_checked_too(env):
 	doc = template(env)
-	for subject in ("   ", "{% if x %}Quote"):
+	for subject in ("   ", "{% if x %}Quote", "Quote {{ unknown_name }}", "Quote {{ open"):
 		with pytest.raises(ValidationError):
 			env.api.save("Email Template", doc.name, edited(env, doc), subject, OPENED)
+	assert not [c for c in env.state.calls if c[0] == "save"]
+	# A placeholder the editor offers may be added, as in the body.
+	env.api.save("Email Template", doc.name, edited(env, doc), "Quote for {{ ee_sender() }}", OPENED)
+	saves = [c for c in env.state.calls if c[0] == "save"]
+	assert saves[-1][2]["subject"] == "Quote for {{ ee_sender() }}"
 
 
 # ------------------------------------------------------------------------------- the API: preview
@@ -915,6 +920,46 @@ def test_preview_renders_a_campaign_as_a_test_send_would(env):
 	assert out["as"] == USER and out["html"].startswith("<shell><p>Hello")
 	assert next(c for c in env.state.calls if c[0] == "render_for")[2] == USER
 	assert not [c for c in env.state.calls if c[0] in ("save", "insert")]
+
+
+def _reader_only(env):
+	env.state.doctype_perms -= {("Email Template", "write"), ("Newsletter", "write")}
+	env.state.doc_perms = {"read"}
+
+
+def test_preview_checks_the_subject_the_same_way_as_the_body(env):
+	# Preview needs only read, and the subject is rendered as a template: a reader may not bring a
+	# placeholder of their own into it, on either path.
+	_reader_only(env)
+	letter = template(env, reference_doctype="Quotation")
+	news = campaign(env)
+	for doc, field in ((letter, "response"), (news, "message")):
+		body = browser(design_of(env.markup, doc.get(field)))
+		for subject in ("Quote {{ unknown_name }}", "Quote {% if x %}yes{% endif %}", "Quote {{ open"):
+			with pytest.raises(ValidationError):
+				env.api.preview(doc.doctype, doc.name, body, subject, "Quotation", "QTN-0001")
+	assert not [c for c in env.state.calls if c[0] in ("render_record", "render_for")]
+
+
+def test_preview_shows_a_subject_whose_placeholders_are_stored_or_offered(env):
+	_reader_only(env)
+	stored = "Your quote {{ unknown_name }}"
+	letter = template(env, reference_doctype="Quotation", subject=stored)
+	body = browser(design_of(env.markup, letter.get("response")))
+	out = env.api.preview("Email Template", letter.name, body, stored, "Quotation", "QTN-1")
+	assert out["subject"] == stored
+	out = env.api.preview(
+		"Email Template", letter.name, body, "Hi {{ ee_greeting_name(doctype, name) }}", "Quotation", "QTN-1"
+	)
+	assert out["subject"] == "Hi {{ ee_greeting_name(doctype, name) }}"
+	news = campaign(env)
+	out = env.api.preview(
+		"Newsletter",
+		news.name,
+		browser(design_of(env.markup, news.get("message"))),
+		'For {{ first_name or "there" }}',
+	)
+	assert out["subject"] == 'For {{ first_name or "there" }}'
 
 
 # ------------------------------------------------------------------------------- pictures
@@ -973,16 +1018,99 @@ def test_a_png_keeps_its_transparency_and_nothing_else(env):
 	assert Image.open(io.BytesIO(data)).info.get("transparency") is not None
 
 
-def test_a_gif_is_kept_as_it_is_unless_it_is_too_heavy(env, monkeypatch):
+def animated_gif_with_extras():
+	"""Two frames, looping, with a comment, an XMP application block and bytes after the end."""
+	from PIL import Image
+
+	# Two different frames: Pillow merges frames that look the same.
+	frames = [Image.new("RGB", (20, 20), (200, 0, 0)), Image.new("RGB", (20, 20), (0, 0, 200))]
+	out = io.BytesIO()
+	frames[0].save(
+		out,
+		"GIF",
+		save_all=True,
+		append_images=frames[1:],
+		duration=[120, 240],
+		loop=0,
+		comment=b"camera note",
+	)
+	raw = out.getvalue()
+	xmp = b"<x:xmpmeta>GPSLatitude 40,45N</x:xmpmeta>"
+	block = b"!\xff\x0bXMP DataXMP" + bytes([len(xmp)]) + xmp + b"\x00"
+	at = raw.index(b"!\xfe")  # Pillow writes the comment block in the header
+	return raw[:at] + block + raw[at:] + b"trailing bytes"
+
+
+def test_a_gif_is_written_again_with_only_what_plays_it(env):
+	from PIL import Image, ImageSequence
+
+	raw = animated_gif_with_extras()
+	for trace in (b"camera note", b"GPSLatitude", b"trailing bytes"):
+		assert trace in raw, trace
+	data, extension, width, height = env.api.prepare_picture(raw)
+	assert (extension, width, height) == ("gif", 20, 20)
+	for trace in (b"camera note", b"GPSLatitude", b"XMP Data", b"trailing bytes"):
+		assert trace not in data, trace
+	again = Image.open(io.BytesIO(data))
+	assert again.format == "GIF" and again.n_frames == 2 and again.info.get("loop") == 0
+	assert [f.info.get("duration") for f in ImageSequence.Iterator(again)] == [120, 240]
+
+
+def test_a_gif_too_heavy_or_too_long_is_refused(env, monkeypatch):
+	raw = animated_gif_with_extras()
+	monkeypatch.setattr(env.api, "MAX_GIF", 10)
+	with pytest.raises(ValidationError, match="over 3 MB"):
+		env.api.prepare_picture(raw)
+	monkeypatch.setattr(env.api, "MAX_GIF", 3 * 1024 * 1024)
+	monkeypatch.setattr(env.api, "MAX_GIF_PIXELS", 799)  # two frames of 20 x 20 are 800
+	with pytest.raises(ValidationError, match="too many frames"):
+		env.api.prepare_picture(raw)
+
+
+def test_a_jpeg_holding_a_second_picture_is_a_jpeg(env):
+	# MPO: Pillow names a JPEG with a second picture in it (many phone and camera photos) "MPO".
 	from PIL import Image
 
 	out = io.BytesIO()
-	Image.new("P", (20, 20), 1).save(out, "GIF")
-	raw = out.getvalue()
-	assert env.api.prepare_picture(raw) == (raw, "gif", 20, 20)
-	monkeypatch.setattr(env.api, "MAX_GIF", 10)
-	with pytest.raises(ValidationError):
-		env.api.prepare_picture(raw)
+	first, second = Image.new("RGB", (40, 20), (200, 10, 10)), Image.new("RGB", (40, 20), (10, 10, 200))
+	first.save(out, "MPO", save_all=True, append_images=[second])
+	assert Image.open(io.BytesIO(out.getvalue())).format == "MPO"
+	data, extension, width, height = env.api.prepare_picture(out.getvalue())
+	assert (extension, width, height) == ("jpg", 40, 20)
+	again = Image.open(io.BytesIO(data))
+	assert again.format == "JPEG" and getattr(again, "n_frames", 1) == 1
+	assert again.getpixel((20, 10))[0] > 150, "the first picture, not the second"
+
+
+def test_a_picture_past_pillows_bomb_limit_is_too_large_not_an_error(env, monkeypatch):
+	from PIL import Image
+
+	monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)  # Pillow refuses past twice this
+	out = io.BytesIO()
+	Image.new("RGB", (20, 20)).save(out, "PNG")
+	with pytest.raises(ValidationError, match="too large"):
+		env.api.prepare_picture(out.getvalue())
+
+
+def test_a_chip_that_cannot_be_drawn_leaves_no_message_behind(env, monkeypatch):
+	# frappe.render_template queues a message before it raises; caught, it would still show a dialog.
+	log = ["an earlier message"]
+	monkeypatch.setattr(env.frappe, "local", types.SimpleNamespace(message_log=log), raising=False)
+
+	def fails(*a, **k):
+		log.append("Error in Template")
+		raise ValidationError("Error in Template")
+
+	monkeypatch.setattr(env.frappe, "render_template", fails, raising=False)
+	assert env.api._draw("{{ broken(") is None
+	assert log == ["an earlier message"]
+
+
+def test_the_page_saves_only_a_change():
+	js = (APP / "marketing" / "page" / "email_editor" / "email_editor.js").read_text(encoding="utf-8")
+	start = js.index("async save() {")
+	body = js[start : start + 700]
+	assert "if (!rec.dirty) {" in body and body.index("if (!rec.dirty) {") < body.index('this.call("save"')
 
 
 def test_anything_but_a_jpg_png_or_gif_is_refused(env, monkeypatch):

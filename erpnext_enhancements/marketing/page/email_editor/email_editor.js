@@ -976,6 +976,12 @@ class EmailEditorPage {
 	async save() {
 		const rec = this.rec;
 		if (!rec || !rec.editable || rec.saving) return;
+		// Nothing changed: saving would only write the body back, and on an approved campaign a body
+		// that comes back written differently takes the approval away for nothing.
+		if (!rec.dirty) {
+			frappe.show_alert({ message: __("No changes to save."), indicator: "blue" });
+			return;
+		}
 		rec.saving = true;
 		this.page.set_indicator(__("Saving…"), "blue");
 		try {

@@ -37,7 +37,7 @@ template's or a campaign's words and pictures without touching HTML, as the oper
   inside one.
 - **`addon_templates.render_record`**: the add-on's render after its offered check, split out
   unchanged so the editor's preview of a personal template is that exact render.
-- `tests/test_email_editor.py` (81 tests, its own CI step) and `scripts/test_email_editor.mjs` (47
+- `tests/test_email_editor.py` (88 tests, its own CI step) and `scripts/test_email_editor.mjs` (47
   checks).
 
 ### Why it works the way it does
@@ -73,6 +73,20 @@ template's or a campaign's words and pictures without touching HTML, as the oper
 
   It does not use frappe's FileUploader, which shrinks files over 200 KB to 1024×768 and keeps their
   metadata.
+
+### Review fixes before merge
+- **The preview now checks the subject the same way as the body.** A placeholder the posted subject
+  adds must be one the editor offers, and the subject must read as a template, before Preview renders
+  it or Save stores it.
+- **A JPG holding a second picture was refused as "not JPG".** Pillow names such a file MPO (many
+  phone and camera photos are); it is now a JPG, and only its first picture is kept.
+- **A GIF was published as uploaded.** It is now written again from its frames, keeping their timing
+  and looping, so a comment, an XMP block or bytes after its end no longer reach the public file. An
+  animation whose frames together pass 200 million pixels is refused.
+- **A picture past Pillow's safety limit** is refused as too large rather than failing the request.
+- **A chip that cannot be drawn no longer opens an error dialog.** `frappe.render_template` queues
+  its message before it raises; `_draw` takes it back out.
+- **Save with nothing changed writes nothing**, so it cannot take back a campaign's approval.
 
 ### Notes
 - **Who can save is the record's permission.** The page is open to every Desk user. On prod, an Email

@@ -36,9 +36,10 @@ It opens from the page's list or from **Edit in the email editor** on either for
   A replaced picture keeps its place and is never drawn wider than before.
 - **Preview.** A campaign is rendered as *Send a test to me* would render it, for the person
   previewing; a personal template against a record they pick, signed in full or with their first
-  name. Nothing is saved and nothing is sent.
+  name. Nothing is saved and nothing is sent. The subject is checked the same way as the body: a
+  placeholder it adds must be one the editor offers.
 - **Save.** Unsaved changes stay in the page when the person goes elsewhere in the Desk and come back
-  with the template; closing the tab asks first.
+  with the template; closing the tab asks first. With nothing changed, Save says so and writes nothing.
 
 ## What it refuses, and why
 
@@ -73,8 +74,11 @@ picture is re-encoded on the way in:
 - it gets a name of its own, `email-picture-<random>.jpg`, because the uploaded name can carry a
   person's or a site's name.
 
-JPG, PNG and GIF are accepted (a GIF as it is, at most 3 MB, since it may be animated); a HEIC photo
-must be exported as JPG first. The upload is the editor's own endpoint rather than frappe's
+JPG, PNG and GIF are accepted. A JPG that holds a second picture (Pillow calls it MPO; many phone
+and camera photos do) is a JPG, and only its first picture is kept. A GIF is written again frame by
+frame, so it stays animated but keeps only its frames, timing and looping, at most 3 MB; a comment, an
+XMP block or bytes after its end do not reach the public file. A HEIC photo must be exported as JPG
+first. A picture too large for Pillow to open safely is refused as too large. The upload is the editor's own endpoint rather than frappe's
 FileUploader, which shrinks files over 200 KB to 1024×768, keeps metadata, and has no setting for any
 of it.
 
