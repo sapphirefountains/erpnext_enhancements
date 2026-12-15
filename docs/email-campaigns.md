@@ -126,6 +126,12 @@ list. The group is filled again when someone presses *Start sending* (campaigns 
 scheduled), so the campaign goes to the people the recipe finds that day. The refill runs under the
 campaign's row lock, after the approval check; if it fails, *Start sending* shows the error and the
 campaign does not start. Consent is checked again for each address as it is queued either way.
+**The approval covers each audience's recipe.** The fingerprint a Marketing Manager approves holds
+the recipe of every audience that fills one of the campaign's Email Groups (`audiences.reviewed`).
+Change a recipe, or add or delete such an audience, and the campaign needs approving again before
+*Start sending* goes; a sending run stops a campaign whose audience changed mid-send, because a fill
+by hand would otherwise send the rest to people nobody approved. Edit an audience that an approved
+campaign uses only when that campaign should go back for approval.
 Newsletter Manager and System Manager
 make and fill audiences; Marketing Manager can read them. A recipe that can find nobody (no Account
 type ticked, neither Accounts nor Leads included) is refused when it is saved.
@@ -326,9 +332,13 @@ None of these is done by this change.
   and re-reads the campaign before it checks anything; a save that comes after it waits for the
   lock, finds *Sending*, and is refused. Each ten-minute run compares the fingerprint again and
   stops the campaign if the content no longer matches.
-- **An Email Account with an "always Bcc" address** gets a copy of every campaign email, with the
-  recipient's own working unsubscribe link in it. Prod's account has none (checked 2026-12-15); keep
-  it that way for the campaign From address. The one-click headers are added whatever the Bcc.
+- **A campaign does not send through an Email Account with an "Always BCC" address.** frappe
+  copies every email the account sends to that address, and the copy is the very message the person
+  got: their own signed Unsubscribe link and one-click headers included, so pressing Unsubscribe in
+  that mailbox would unsubscribe the customer. *Start sending* refuses while it is set, and a run
+  stops a sending campaign if it is set later (`sending.copied_to`, which asks frappe's own
+  `EmailAccount.find_outgoing` for the campaign's sender). Prod's account has none (checked
+  2026-12-15). *Send a test to me* still goes; its copy carries only the tester's own link.
 - **A doctype JSON's `modified` must move forward when fields are added.** `bench migrate` skips a
   doctype file that is not newer than the database's copy, so new fields with an older stamp never
   arrive. Campaign Recipient's stamp went past part 1's for that reason.

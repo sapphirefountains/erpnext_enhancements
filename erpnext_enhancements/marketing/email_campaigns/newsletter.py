@@ -32,7 +32,7 @@ What changes on a Newsletter:
 import frappe
 from frappe import _
 
-from erpnext_enhancements.marketing.email_campaigns import recipients, rules, sending
+from erpnext_enhancements.marketing.email_campaigns import audiences, recipients, rules, sending
 
 
 def _refuse(problems, title):
@@ -67,7 +67,7 @@ class CampaignNewsletter:
 		problem = rules.edit_problem(before.as_dict() if before else None, self.as_dict())
 		if problem:
 			frappe.throw(_(problem), title=_("Not saved"))
-		if rules.approval_stale(self.as_dict()):
+		if rules.approval_stale(audiences.reviewed(self)):
 			# An edit to approved content takes the approval back; it goes for review again.
 			self.custom_campaign_status = rules.DRAFT
 			self.custom_approved_by = None
@@ -142,7 +142,7 @@ class CampaignNewsletter:
 				"custom_campaign_status": rules.APPROVED,
 				"custom_approved_by": user,
 				"custom_approved_on": frappe.utils.now(),
-				"custom_approval_hash": rules.approval_hash(doc.as_dict()),
+				"custom_approval_hash": rules.approval_hash(audiences.reviewed(doc)),
 			}
 		)
 		doc.add_comment("Info", frappe.utils.escape_html(f"Approved for sending by {user}."))
@@ -174,7 +174,7 @@ def campaign_status(name):
 		"status": rules.status_of(doc.as_dict()),
 		"approved_by": doc.get("custom_approved_by"),
 		"approved_on": doc.get("custom_approved_on"),
-		"stale": rules.approval_stale(doc.as_dict()),
+		"stale": rules.approval_stale(audiences.reviewed(doc)),
 		"stopped_reason": doc.get("custom_stopped_reason"),
 		"recipients": doc.get("total_recipients") or 0,
 		"queued": counts["queued"],

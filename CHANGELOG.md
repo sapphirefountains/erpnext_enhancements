@@ -225,6 +225,13 @@ new Python package. Not run on a bench, and no email of any kind was sent while 
 - *Open Opportunity* treats ERPNext's own Converted and Closed as closed too, beside Lost and Closed
   Won: ERPNext's Quotation flow can still write them onto a deal (none on prod on 2026-12-15).
 - **Review fixes before merge.**
+  - **A campaign's approval did not cover its audiences' recipes.** *Start sending* fills each
+    audience's Email Group again from the recipe as it stands then, so a recipe widened after the
+    approval (Any Account, all Leads, role addresses back in) sent to people nobody approved. The
+    approval fingerprint now includes the recipe of every audience that fills one of the campaign's
+    groups (`audiences.reviewed`). A changed, added or deleted audience makes the campaign need
+    approving again, as changed content does, and a sending run stops a campaign whose audience
+    changed mid-send. A campaign with no audience keeps the fingerprint it had.
   - **The panel showed every campaign's subject and recipient to anyone who could read a Customer.**
     `recipients.history` read the log with raw SQL. It now answers no rows unless the user can read
     Campaign Recipient (System Manager, Marketing Manager), and the form script does not call it for
@@ -353,7 +360,9 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
     (`consent.refusals_elsewhere`).
   - **An address stored with a leading space was never matched.** MariaDB's collation ignores
     trailing spaces, not leading ones; the lookups compare `lower(trim(column))`.
-  - **The one-click headers survive an Email Account's "always Bcc".** Prod has none.
+  - **A campaign does not send through an Email Account with an "Always BCC" address.** That copy
+    would carry each person's own Unsubscribe link. *Start sending* refuses, and a run stops a
+    campaign whose account gains one. Prod has none.
   - **The form replaces the newsletter app's progress poller.** That poller never stopped on a
     stopped or short campaign.
   - **`/email-preferences` passes its data as `ep`.** Using `boot` replaced frappe's own page boot,

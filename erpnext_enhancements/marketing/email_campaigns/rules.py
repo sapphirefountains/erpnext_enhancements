@@ -179,6 +179,9 @@ REVIEWED_FIELDS = (
 #: Same rule for the Newsletter's two tables: the audience and the attachments.
 REVIEWED_TABLES = {"email_group": "email_group", "attachments": "attachment"}
 
+#: Where ``approval_hash`` finds the recipes of the campaign's audiences (``audiences.reviewed``).
+AUDIENCE_RECIPES = "_audience_recipes"
+
 APPROVER_ROLE = "Marketing Manager"
 
 
@@ -187,6 +190,11 @@ def approval_hash(doc):
 	reviewed = {f: doc.get(f) or "" for f in REVIEWED_FIELDS}
 	for table, field in REVIEWED_TABLES.items():
 		reviewed[table] = sorted(str((row or {}).get(field) or "") for row in (doc.get(table) or []))
+	# Who the audiences find is part of what was approved: Start sending fills their groups again
+	# from the recipes as they stand then. Added only when there are any, so a campaign without an
+	# audience keeps the fingerprint it had.
+	if doc.get(AUDIENCE_RECIPES):
+		reviewed["audience_recipes"] = doc.get(AUDIENCE_RECIPES)
 	blob = json.dumps(reviewed, sort_keys=True, ensure_ascii=False, default=str)
 	return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
@@ -219,6 +227,13 @@ def owner_change_problem(before_owner, after_owner):
 SCHEDULE_PROBLEM = (
 	"Campaigns are not scheduled: one starts only when someone presses Start sending, after a Marketing "
 	"Manager has approved it. Untick Schedule sending."
+)
+
+# Why a campaign does not start, or stops, while its Email Account copies every email elsewhere.
+# Lower case: it is one item of ``send_problems``' list and the reason in "Stopped: ...".
+COPIED_PROBLEM = (
+	"its Email Account copies every email to another address (Always BCC), and each copy would carry "
+	"the person's own Unsubscribe link: clear Always BCC on the account, or send from another one"
 )
 
 
