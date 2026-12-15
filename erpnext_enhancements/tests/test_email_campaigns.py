@@ -1731,6 +1731,54 @@ def test_the_headers_survive_the_email_accounts_always_bcc(env):
 	assert mail.msg_root["List-Unsubscribe"] == "<https://x.test/u>"
 
 
+def _email_account(monkeypatch, always_bcc):
+	"""frappe's EmailAccount.find_outgoing, answering with an account whose Always BCC is given."""
+	asked = []
+
+	class EmailAccount:
+		@classmethod
+		def find_outgoing(cls, match_by_email=None, match_by_doctype=None, _raise_error=False):
+			asked.append((match_by_email, match_by_doctype))
+			return {"name": "Campaigns", "always_bcc": always_bcc}
+
+	leaf = types.ModuleType("frappe.email.doctype.email_account.email_account")
+	leaf.EmailAccount = EmailAccount
+	for name in ("frappe.email", "frappe.email.doctype", "frappe.email.doctype.email_account"):
+		monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+	monkeypatch.setitem(sys.modules, leaf.__name__, leaf)
+	return asked
+
+
+def test_a_campaign_does_not_start_from_an_account_that_copies_every_email(env, monkeypatch):
+	_people(env.db)
+	_settings(env)
+	asked = _email_account(monkeypatch, "archive@example.com")
+	doc = _approved(env)
+	with pytest.raises(ValidationError, match="Always BCC"):
+		env.sending.start(doc)
+	assert asked == [("The team <team@example.com>", "Newsletter")], "the account frappe would pick"
+	assert doc.custom_campaign_status == "Approved" and doc.db_sets == []
+	_email_account(monkeypatch, "  ")
+	env.sending.start(doc)
+	assert doc.custom_campaign_status == "Sending"
+
+
+def test_a_sending_campaign_stops_once_its_account_copies_every_email(env, monkeypatch):
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env, custom_campaign_status="Sending")
+	_email_account(monkeypatch, "archive@example.com")
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
+	assert env.frappe.sent == [] and env.db.tables["Campaign Recipient"] == []
+	assert doc.custom_campaign_status == "Stopped"
+	assert "Always BCC" in doc.custom_stopped_reason
+
+
+def test_no_email_account_lookup_reads_as_no_copy(env):
+	# The stub has no frappe.email: the import fails, and frappe's own send would fail the same way.
+	assert env.sending.copied_to(_approved(env)) == ""
+
+
 def test_the_form_replaces_the_newsletter_apps_endless_poller():
 	script = (APP / "public" / "js" / "email_campaigns" / "newsletter_campaign.js").read_text(
 		encoding="utf-8"

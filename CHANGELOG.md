@@ -219,7 +219,9 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
     (`consent.refusals_elsewhere`).
   - **An address stored with a leading space was never matched.** MariaDB's collation ignores
     trailing spaces, not leading ones; the lookups compare `lower(trim(column))`.
-  - **The one-click headers survive an Email Account's "always Bcc".** Prod has none.
+  - **A campaign does not send through an Email Account with an "Always BCC" address.** That copy
+    would carry each person's own Unsubscribe link. *Start sending* refuses, and a run stops a
+    campaign whose account gains one. Prod has none.
   - **The form replaces the newsletter app's progress poller.** That poller never stopped on a
     stopped or short campaign.
   - **`/email-preferences` passes its data as `ep`.** Using `boot` replaced frappe's own page boot,
