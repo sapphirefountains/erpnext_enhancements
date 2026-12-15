@@ -553,7 +553,7 @@ def ee_project(project, number=None):
 	return project_label(project, number)
 
 
-# v1.921.0: the merge helpers of the personal email library (email_library.py, option P1 of
+# v1.923.0: the merge helpers of the personal email library (email_library.py, option P1 of
 # docs/email-templates-plan.md). An Email Template is rendered with the record's fields as top-level
 # names, so these take `doctype` and `name` rather than a doc. Each returns text and never raises:
 # a raise is an empty composer for the person who picked the template.

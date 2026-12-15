@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.921.0] - 2026-12-15
+## [1.923.0] - 2026-12-15
 
 The personal email library: a shared set of starter Email Templates with merge fields, the helpers
 they need, and one house signature for every member of staff. Options P1 and S1 of

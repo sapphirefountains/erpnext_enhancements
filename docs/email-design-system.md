@@ -318,7 +318,7 @@ link to the report instead.
 
 ## Personal email: templates and signatures
 
-Everything above is mail **the app** sends. Since v1.921.0 there is also a small kit for mail a
+Everything above is mail **the app** sends. Since v1.923.0 there is also a small kit for mail a
 **person** writes to a customer themselves, which is most customer mail: staff write from Gmail
 (options P1, P2 and S1 of [`email-templates-plan.md`](email-templates-plan.md), picked on
 2026-12-15). It is deliberately *not* the shell: a person's email carries no letterhead, no stripe
@@ -566,5 +566,5 @@ be reverted by the next migrate rather than persisting — see the note in
   want it.
 - **Stock ERPNext `Email Template` records** (7, e.g. Request For Quote, Leave Approval)
   are untouched framework defaults.
-- **The personal starter templates** (16, v1.921.0) carry no chrome on purpose: a person's email
+- **The personal starter templates** (16, v1.923.0) carry no chrome on purpose: a person's email
   is not a notification. See [Personal email](#personal-email-templates-and-signatures).
