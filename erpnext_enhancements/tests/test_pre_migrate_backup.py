@@ -693,7 +693,7 @@ printf '{"token": "%s", "expirationTime": "2026-12-10T00:00:00Z"}\n' "$STUB_READ
 #: Programs either half of the pin may run, wrapped so each call's arguments are logged before the
 #: real one runs. `printf` is among them: the shell's own printf never looks on PATH, so a logged
 #: printf call would mean a token passed as an argument of a program.
-LOGGED_TOOLS = ("base64", "tr", "cut", "grep", "python3", "printf")
+LOGGED_TOOLS = ("base64", "tr", "cut", "grep", "sed", "printf")
 
 
 def _stub_bin(testcase, tmp, stubs):
@@ -743,15 +743,18 @@ class ProdPinTests(unittest.TestCase):
 		self.assertIn('PIN="$COMMIT_SHA"', self.block)
 		self.assertIn('if [ "$_TARGET" = "prod" ]; then', self.block)
 
-	def run_pin(self, target, commit, tip, **stub_env):
-		"""(result, git's calls, every other program's calls) for one run of the pin."""
+	def run_pin(self, target, commit, tip, without=(), **stub_env):
+		"""(result, git's calls, every other program's calls) for one run of the pin. Each program
+		named in `without` is shadowed on PATH by one that is "not found", as in a build image that
+		lacks it."""
 		_tool_or_skip(self, sys.platform != "win32" and shutil.which("sh"), "a POSIX sh")
 		block = self.block
 		check = block[block.index("# prod pin: begin") : block.index("# prod pin: end")]
 		with tempfile.TemporaryDirectory() as tmp:
-			bin_dir = _stub_bin(
-				self, tmp, {"git": STUB_CONTAINER_GIT, "gcloud": STUB_GCLOUD, "curl": STUB_CURL}
-			)
+			stubs = {"git": STUB_CONTAINER_GIT, "gcloud": STUB_GCLOUD, "curl": STUB_CURL}
+			for name in without:
+				stubs[name] = f'#!/bin/sh\necho "sh: 1: {name}: not found" >&2\nexit 127\n'
+			bin_dir = _stub_bin(self, tmp, stubs)
 			calls, argv = Path(tmp) / "calls", Path(tmp) / "argv"
 			env = {
 				"PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
@@ -801,6 +804,22 @@ class ProdPinTests(unittest.TestCase):
 		self.assertIn("gcloud auth print-access-token", argv)
 		(curl,) = [line for line in argv if line.startswith("curl ")]
 		self.assertTrue(curl.endswith(f"/v2/{REPO_RESOURCE}:accessReadToken"), curl)
+
+	def test_a_prod_build_needs_no_python(self):
+		"""google/cloud-sdk:latest has no python3 on PATH; gcloud runs on a Python of its own. The
+		first approved prod build (2026-12-15) stopped at the token with "python3: not found", so the
+		pin reads the token with sed (v1.927.2) and must go on in an image without any python."""
+		needs_python = [
+			line.strip()
+			for line in self.block.splitlines()
+			if not line.lstrip().startswith("#") and re.search(r"\bpython", line)
+		]
+		self.assertEqual(needs_python, [], "the deploy script must not need a Python")
+		result, called, argv = self.run_pin("prod", PIN_SHA, PIN_SHA, without=("python", "python3"))
+		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertEqual(called, [f"ls-remote {APP_REPO_URL} refs/heads/main"])
+		self.assertIn(f"PIN=[{PIN_SHA}] TOKEN=[held]", result.stdout)
+		self.assertTrue([line for line in argv if line.startswith("sed ")], argv)
 
 	def test_no_token_is_ever_an_argument_or_printed(self):
 		"""The two tokens and the header built from the read token reach git, curl and the VM
@@ -867,9 +886,11 @@ class ProdPinTests(unittest.TestCase):
 				f"(accessReadToken for {REPO_RESOURCE}) failed",
 			),
 			(
+				# Read with sed since v1.927.2: an answer that is not JSON yields no token, which the
+				# shape check refuses.
 				"the answer is not JSON",
 				{"STUB_ANSWER": "<html>" + READ_TOKEN},
-				"reading the read token out of the connection's answer failed",
+				"the connection's answer held no token of the expected shape",
 			),
 			(
 				"the answer holds no token",

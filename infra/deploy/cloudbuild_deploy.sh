@@ -54,8 +54,12 @@ if [ "$_TARGET" = "prod" ]; then
       "https://cloudbuild.googleapis.com/v2/$REPO_RES:accessReadToken") ||
     no_token "asking the Cloud Build GitHub connection for a read token (accessReadToken for $REPO_RES) failed"
   ACCESS=""
-  GH_TOKEN=$(printf '%s' "$ANSWER" |
-    python3 -c 'import json, sys; print(json.load(sys.stdin).get("token") or "")') ||
+  # The token is read with sed, not Python: google/cloud-sdk:latest has no python3 on PATH (gcloud runs
+  # on a Python of its own), and the first approved prod build, on 2026-12-15, stopped right here with
+  # "python3: not found" (v1.927.2). The answer is one small JSON object; anything sed cannot read out
+  # of it leaves the token blank, and the shape check below refuses that.
+  GH_TOKEN=$(printf '%s' "$ANSWER" | tr -d '\n' |
+    sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p') ||
     no_token "reading the read token out of the connection's answer failed"
   ANSWER=""
   case "$GH_TOKEN" in

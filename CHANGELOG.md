@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.927.2] - 2026-12-15
+
+The prod deploy no longer needs a `python3` that its build image does not have. PATCH: two Cloud
+Build steps and their tests; no app code. Both files run from `main` without an approval, so this is a
+change to how production deploys.
+
+### Fixed
+
+- **`infra/deploy/cloudbuild_deploy.sh` reads the read token with `sed`, not `python3`.** The first
+  prod build approved under the gate (999a01a0, commit 46fca47, 2026-12-15 21:48 UTC) stopped 70
+  seconds in with `cloudbuild_deploy.sh: 58: python3: not found`, then "reading the read token out of
+  the connection's answer failed. Nothing was changed". Prod was not touched. The step runs in
+  `google/cloud-sdk:latest`, and that image has no `python3` on `PATH`: gcloud runs on a Python of its
+  own. A probe build in the same image (e4d6e067) showed `command -v python3` finding nothing and
+  gcloud's Python at `/usr/lib/google-cloud-sdk/platform/bundledpythonunix/bin/python3` (3.14.11). TEST
+  deploys never reached the line, because the token is fetched only on the prod pin path (`_TARGET=prod`),
+  so this was its first real run. The answer is one small JSON object. `sed` takes the `token` out of it,
+  and anything else leaves the token blank, which the existing shape check refuses. A non-JSON answer
+  is now reported as "held no token of the expected shape" rather than "reading … failed".
+- **`infra/cloudbuild-upstream-auto.yaml` runs `upstream_auto.py` with gcloud's own Python** when the
+  image has no `python3`. It looks up the interpreter with `gcloud info
+  --format='value(basic.python_location)'` and refuses, changing nothing, if it finds none. The
+  automatic update's scheduler job is still paused, so this had not failed yet. Its first night would
+  have died the same way. The probe build imported every module `upstream_auto.py` imports with that
+  interpreter.
+
+### Tests
+
+- `test_pre_migrate_backup.ProdPinTests.test_a_prod_build_needs_no_python` runs the prod pin with
+  `python` and `python3` shadowed by "not found" programs, as in the image. It also fails the build on
+  any non-comment line of the deploy script that names a Python. Against the old script it fails.
+  `sed` replaces `python3` among the logged tools, so its arguments are checked for tokens too.
+- `test_upstream_auto` holds the step to the looked-up interpreter and refuses a bare `python3` call.
+
 ## [1.927.0] - 2026-12-15
 
 "Log to ERPNext" in Gmail can log a thread to any Opportunity, Project, Service job or Event of the

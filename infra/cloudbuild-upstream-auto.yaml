@@ -50,7 +50,11 @@ steps:
         echo "$$DEPLOY_SSH_KEY" > /root/.ssh/id_rsa
         chmod 600 /root/.ssh/id_rsa
         ssh-keygen -y -f /root/.ssh/id_rsa > /root/.ssh/id_rsa.pub 2>/dev/null
-        exec python3 infra/upstream_auto.py run
+        # google/cloud-sdk:latest has no python3 on PATH; gcloud runs on a Python of its own, which
+        # has the whole standard library, all upstream_auto.py needs (v1.927.2).
+        PY=$$(command -v python3 || gcloud info --format='value(basic.python_location)')
+        [ -x "$$PY" ] || { echo "❌  no Python 3 in this build image, so the update cannot run. Nothing was changed."; exit 1; }
+        exec "$$PY" infra/upstream_auto.py run
 
 # 10800s: two updates of up to 3300s each (infra/cloudbuild-upstream.yaml's budget), two health
 # checks of up to 1100s, the records, the checks and the pre-flight report's shallow fetches, with

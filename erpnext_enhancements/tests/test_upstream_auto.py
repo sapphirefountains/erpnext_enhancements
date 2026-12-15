@@ -2021,7 +2021,13 @@ class WiringTests(unittest.TestCase):
 	def test_the_build_file_runs_the_script_with_settings_from_substitutions(self):
 		text = AUTO_YAML.read_text(encoding="utf-8")
 		block = backup_tests._script_block(AUTO_YAML)
-		self.assertIn("exec python3 infra/upstream_auto.py run", block)
+		# google/cloud-sdk:latest has no python3 on PATH (the first approved prod deploy, 2026-12-15,
+		# died on it), so the step runs the script with the Python gcloud itself runs on (v1.927.2).
+		self.assertIn("PY=$$(command -v python3 || gcloud info --format='value(basic.python_location)')", block)
+		self.assertIn('[ -x "$$PY" ] ||', block)
+		self.assertIn('exec "$$PY" infra/upstream_auto.py run', block)
+		code = "\n".join(line for line in block.splitlines() if not line.lstrip().startswith("#"))
+		self.assertNotRegex(code, r"(?m)^\s*(exec\s+)?python3?\s", "no bare python: the image has none")
 		self.assertNotIn("$_", block, "a substitution must reach the script as an environment variable")
 		for env in (
 			"PROJECT_ID=$PROJECT_ID",
