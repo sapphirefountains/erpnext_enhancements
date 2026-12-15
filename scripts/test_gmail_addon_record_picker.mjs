@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The Gmail add-on's record picker (v1.926.0), executed rather than grepped.
+ * The Gmail add-on's record picker (v1.927.0), executed rather than grepped.
  *
  * `gmail_addon/Code.gs` is Apps Script: plain JavaScript run against Google's CardService. This
  * loads the real file into a node VM with a fake CardService that records every builder call, a
@@ -9,7 +9,7 @@
  *
  * - a matched Account offers its open records, with the proposal picked; a proposal that is not
  *   open (a subject tag naming a closed record) is still in the list and still picked, where before
- *   v1.926.0 the card fell back to "The Account only" without a word;
+ *   v1.927.0 the card fell back to "The Account only" without a word;
  * - "Find" sends the type, the search and the closed tick to ERPNext's `records`, lists what came
  *   back, keeps the record picked so far when it is still listed, picks the only result of a
  *   search, and otherwise leaves "The Account only" picked until the person picks;

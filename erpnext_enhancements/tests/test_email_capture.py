@@ -2061,7 +2061,7 @@ def test_the_endpoint_routes_templates_without_asking_about_opt_in(env, template
 	assert env.api.addon("templates", "tok", {})["error"] == "bad_request"
 
 
-# ------------------------------------------------------------------- the record picker (v1.926.0)
+# ------------------------------------------------------------------- the record picker (v1.927.0)
 #
 # Once an Account is set, the add-on lists that Account's Opportunities, Projects, Service jobs or
 # Events, open first, closed on request, with a search. Pinned: the kinds follow the Project Type,

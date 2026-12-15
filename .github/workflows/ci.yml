@@ -1883,7 +1883,7 @@ jobs:
       # or Authorization header in it. Its own frappe stub, so a pytest step of its own.
       - name: Customer email capture (bench-free pytest suite)
         run: python -m pytest erpnext_enhancements/tests/test_email_capture.py -q
-      # The add-on's record picker (v1.926.0), executed rather than grepped: the real Code.gs in a
+      # The add-on's record picker (v1.927.0), executed rather than grepped: the real Code.gs in a
       # node VM against a recording CardService and a fake ERPNext. A closed proposal is still listed
       # and picked; Find sends the type, search and closed tick and keeps the earlier pick when it is
       # still listed; no Account matched or several did: the card offers the Account search.

@@ -20,7 +20,7 @@
  * - Personal templates (v1.926.0) sign with the person's own name, title and phone. A reply draft
  *   made here carries no Gmail signature, so it signs in full; Insert asks, because the draft may
  *   already hold the person's signature, and remembers the answer in their user properties.
- * - The record picker (v1.926.0): once the Account is known (matched, picked from several, or found
+ * - The record picker (v1.927.0): once the Account is known (matched, picked from several, or found
  *   by "Search Accounts by name"), "Find another record" lists that Account's Opportunities,
  *   Projects, Service jobs or Events, open ones first, closed ones on a tick, with a search box.
  *   Gmail cards have no search-as-you-type, so a search is a button (or a change of the type) that

@@ -145,7 +145,7 @@ without a bench). `crm_enhancements/email_capture.py` does the lookups and the w
    The person sees the proposal, with the reason, and can pick another open record or the Account
    alone before logging, or find any other record of the Account (4.5). Today 85 Accounts have an
    open record: **59 have exactly one** and 26 have several.
-4. **Which Projects are the Account's** (v1.926.0): those whose customer is the Account, and those
+4. **Which Projects are the Account's** (v1.927.0): those whose customer is the Account, and those
    made from one of the Account's Opportunities, even when the Project names another customer. On
    2026-12-15 that second group was 22 Projects: 21 billed to a different Account, such as a
    contractor on the owner's job (2 of them Active), and one with no customer. The card shows them
@@ -159,7 +159,7 @@ without a bench). `crm_enhancements/email_capture.py` does the lookups and the w
    `custom_opportunity` names the Opportunity while the Opportunity names a different Project; it is
    still offered under its own customer's Account.
 5. **A proposal that is not open is still shown.** A subject tag or an earlier capture can name a
-   Completed Project. Log always accepted one; before v1.926.0 the card did not list it and picked
+   Completed Project. Log always accepted one; before v1.927.0 the card did not list it and picked
    **The Account only** instead, silently.
 
 ### 4.4 Landing
@@ -187,7 +187,7 @@ without a bench). `crm_enhancements/email_capture.py` does the lookups and the w
   cannot lose one. An upload cut short (an add-on click has about 30 seconds) shows "Upload N
   attachments" on the panel until it is finished.
 
-### 4.5 Picking any record of the Account (v1.926.0)
+### 4.5 Picking any record of the Account (v1.927.0)
 
 Asked for by the operations manager on 2026-12-15: when the proposal is wrong, or nothing matched,
 the person can still log to the right Opportunity or Project.
@@ -414,9 +414,9 @@ or Admin console step. After the release reaches prod:
 Until step 22, everyone else's add-on asks for no sign-off, and ERPNext signs personal templates by
 the Desk's rule: first name alone for a person with an ERPNext email signature, in full otherwise.
 
-### Updating the add-on for the record picker (v1.926.0)
+### Updating the add-on for the record picker (v1.927.0)
 
-v1.926.0 changes `Code.gs` and adds one read-only action on the ERPNext side. No new scope, so no
+v1.927.0 changes `Code.gs` and adds one read-only action on the ERPNext side. No new scope, so no
 consent-screen, Marketplace SDK or Admin console step. After the release reaches prod:
 
 23. **Apps Script project**: paste the new `Code.gs`. Try it from your test deployment on a customer
@@ -446,7 +446,7 @@ for example after the project in step 6 was changed.
   signature. Then **Insert** it into a new email whose Gmail signature is on: with the tick off,
   it signs with your first name above the signature, and the tick stays off the next time. That a
   draft the add-on makes carries no Gmail signature is the Google behaviour this assumes.
-- **The record picker (v1.926.0) is not clicked through.** Check on TEST: on a thread whose Account
+- **The record picker (v1.927.0) is not clicked through.** Check on TEST: on a thread whose Account
   has a Completed Project, pick **Project**, tick **Include closed and finished ones**, pick it and
   **Log**; it lands there. A search that finds nothing says so. On a thread with no matching
   Account, **Search Accounts by name** → **Use** → the picker. Changing the type redraws the card at
@@ -485,7 +485,7 @@ for example after the project in step 6 was changed.
 | `crm_enhancements/doctype/captured_email/` | One row per logged message; delete it to delete the email; Move button. |
 | `gmail_addon/` | The add-on: `appsscript.json` and `Code.gs`. |
 | `tests/test_email_capture.py` | The bench-free suite. |
-| `scripts/test_gmail_addon_record_picker.mjs` | Runs the real `Code.gs` against a recording CardService: the record picker (v1.926.0). |
+| `scripts/test_gmail_addon_record_picker.mjs` | Runs the real `Code.gs` against a recording CardService: the record picker (v1.927.0). |
 
 ## 11. Watching a thread: options (researched 2026-12-15, not built)
 

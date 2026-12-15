@@ -874,7 +874,7 @@ def describe(user, cfg, thread_id, messages, account=None):
 def _proposed(a):
 	"""The proposal for the panel, with its title and status. A subject tag or an earlier capture can
 	name a closed record, which is not among the open candidates, so the panel would otherwise have
-	nothing to show for it (before v1.926.0 it fell back to "The Account only" without a word)."""
+	nothing to show for it (before v1.927.0 it fell back to "The Account only" without a word)."""
 	if not a.proposal["target"]:
 		return None
 	doctype, name = a.proposal["target"]
