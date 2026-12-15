@@ -162,8 +162,22 @@ body,table,td,th,div,p,span,a,li,h1,h2,h3,h4{font-family:{{ ee.MSO_SANS }} !impo
 		{%- if footer_note is defined and footer_note %}
 		<div style="margin-bottom:8px">{{ footer_note|e }}</div>
 		{%- endif %}
+		{#- A campaign (marketing) email: the advertisement notice, the postal address and an
+		    Unsubscribe link, which CAN-SPAM asks of every commercial email. -#}
+		{%- if campaign is defined and campaign and campaign.notice %}
+		<div style="margin-bottom:8px">{{ campaign.notice|e }}</div>
+		{%- endif %}
 		Sapphire Fountains, LLC &middot; 85 W 300 S, Bountiful, UT 84010<br>
+		{%- if campaign is defined and campaign %}
+		Don't want these emails? <a class="btn" href="{{ campaign.unsubscribe_url|e }}" style="{{ ee.LINK_RESET }};color:#00609c;text-decoration:underline">Unsubscribe</a>. Emails about your own projects, invoices and visits still reach you.
+		{#- The campaign's open pixel (v1.924.0): one per email, naming its Campaign Recipient row. A test
+		    send has none. Opens are an indicator only: mail filters fetch images on delivery. -#}
+		{%- if campaign.open_url %}
+		<img src="{{ campaign.open_url|e }}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">
+		{%- endif %}
+		{%- else %}
 		Automated notification from <a class="btn" href="{{ site_url if site_url is defined and site_url else 'https://erp.sapphirefountains.com' }}" style="{{ ee.LINK_RESET }};color:#00609c;text-decoration:none">Sapphire Fountains ERP</a>.
+		{%- endif %}
 {%- endblock %}
 	</td></tr>
 

@@ -1,0 +1,132 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-15 12:00:00.000000",
+ "description": "How campaign emails (Newsletters) go out: on or off, the pace, the sending window and the automatic stop.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "sending_section",
+  "enabled",
+  "hourly_rate",
+  "column_break_sending",
+  "send_window_start",
+  "send_window_end",
+  "safety_section",
+  "max_failure_percent",
+  "column_break_safety",
+  "failure_check_after",
+  "footer_section",
+  "advertisement_notice"
+ ],
+ "fields": [
+  {
+   "fieldname": "sending_section",
+   "fieldtype": "Section Break",
+   "label": "Sending"
+  },
+  {
+   "default": "0",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Send campaigns",
+   "description": "While off, no campaign email goes to anyone: an approved campaign can be started, but nothing is queued until this is on. A test to yourself works either way."
+  },
+  {
+   "default": "200",
+   "fieldname": "hourly_rate",
+   "fieldtype": "Int",
+   "label": "Emails per hour",
+   "non_negative": 1,
+   "description": "Across every campaign sending at once. The sending job runs every ten minutes and queues a sixth of this each time. Between 1 and 2000."
+  },
+  {
+   "fieldname": "column_break_sending",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "8",
+   "fieldname": "send_window_start",
+   "fieldtype": "Int",
+   "label": "Send from (hour)",
+   "non_negative": 1,
+   "description": "Site time, 0 to 23. Nothing is queued before this hour."
+  },
+  {
+   "default": "18",
+   "fieldname": "send_window_end",
+   "fieldtype": "Int",
+   "label": "Send until (hour)",
+   "non_negative": 1,
+   "description": "Site time, 1 to 24. Nothing is queued from this hour on."
+  },
+  {
+   "fieldname": "safety_section",
+   "fieldtype": "Section Break",
+   "label": "Automatic stop"
+  },
+  {
+   "default": "5",
+   "fieldname": "max_failure_percent",
+   "fieldtype": "Float",
+   "label": "Stop above this share of refused emails (%)",
+   "non_negative": 1,
+   "description": "When the mail server refuses more than this share of a campaign's emails, the campaign stops and its unsent emails are deleted. Between 1 and 50."
+  },
+  {
+   "fieldname": "column_break_safety",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "50",
+   "fieldname": "failure_check_after",
+   "fieldtype": "Int",
+   "label": "Judge after this many emails",
+   "non_negative": 1,
+   "description": "The share is judged once this many of a campaign's emails have been sent or refused. Between 10 and 10000."
+  },
+  {
+   "fieldname": "footer_section",
+   "fieldtype": "Section Break",
+   "label": "Campaign footer"
+  },
+  {
+   "default": "This email is an advertisement from Sapphire Fountains. You are getting it because you have done business with us.",
+   "fieldname": "advertisement_notice",
+   "fieldtype": "Small Text",
+   "label": "Advertisement notice",
+   "reqd": 1,
+   "description": "Printed above the postal address in every campaign email, except to people whose Contact or Lead says Subscribed. US law (CAN-SPAM) asks a commercial email to say it is an advertisement unless the person opted in."
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-15 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Marketing",
+ "name": "Marketing Email Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Marketing Manager"
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

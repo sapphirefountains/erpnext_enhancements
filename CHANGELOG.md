@@ -51,6 +51,195 @@ seeded templates, one Jinja global, one add-on option. Nothing is sent by any of
   add-on asks for no sign-off and ERPNext signs by the Desk's rule.
 - **Not yet clicked through in Gmail.** Section 8 of the same document lists the check.
 
+## [1.924.0] - 2026-12-15
+
+Marketing email campaigns, part 2: who a campaign goes to, and what its emails did. A saved
+**Campaign Audience** fills an Email Group from a recipe and a list check, opens are counted through
+a signed pixel (as an indicator only), clicks are counted per campaign by UTM tags, and the Contact,
+Lead and Account forms show the campaign emails each was sent. MINOR: a new doctype, three new
+fields on the Campaign Recipient log, one guest endpoint, and a script on three forms. No patch, no
+new Python package. Not run on a bench, and no email of any kind was sent while building it. Guide:
+`docs/email-campaigns.md`, sections *Audiences* and *Opens and clicks*.
+
+### Added
+
+- **Campaign Audience** (`marketing/doctype/campaign_audience/`, `email_campaigns/audiences.py`,
+  `audience_rules.py`). A recipe in ticks and choices: Account types (Commercial, Residential,
+  Partnership; all three ticked also takes in records with no type), business size, the relationship
+  (any Account, an active maintenance contract, a finished Project, either, or an open Opportunity),
+  how recently the Project finished, and whether to include open Leads or all but Do Not Contact.
+  Every choice becomes a bound condition; no field value reaches the SQL text. Addresses come from
+  every field that holds one, so the Contacts that keep theirs in `custom_email` are found (the Email
+  Group's own *Import from* reads `email_id` only). *Check list* says how many it reaches, what it
+  left out and why, and the first ten people; *Fill Email Group* makes the audience's own group hold
+  exactly that list. The group is filled again when a campaign sending to it starts, by hand or on
+  its schedule, so the campaign goes to who the recipe finds that day. A recipe that can find nobody
+  is refused when saved. Newsletter Manager writes; Marketing Manager reads.
+- **An audience fills only its own Email Group.** A fill deletes every member the recipe does not
+  find, and frappe lets an API update or a Data Import write the read-only *Email Group* field, so an
+  audience pointed at any other group (a website sign-up list, another audience's) is refused on save
+  and on fill.
+- **A scheduled send whose refill fails still goes**, to its groups as last filled, with a timeline
+  note and an Error Log. Raising there would make the newsletter app reset the send and retry every
+  hour; consent is checked again for each address as it is queued either way. A send started by hand
+  still shows the error.
+- **The list check.** Always left out, counted under the first reason that applies: staff (every
+  enabled System User and Email Capture Settings' internal domains), its blocked domains, supplier
+  Contacts, disabled Contacts, anyone who refused campaigns or is on frappe's global unsubscribe list
+  or is marked unsubscribed in the audience's own group (a fill never deletes that row, so the next one
+  cannot add them back, however they were unsubscribed), a broken address, a domain with no mail server, and (on by default) role addresses such as
+  `accounts@`. The mail-server check (`mx.py`) asks the server's own resolver for each domain's MX
+  record over UDP, by hand, because dnspython is not a frappe dependency and the deploy cannot install
+  one. A null MX or a domain that does not exist means no; no MX but a domain that resolves means yes,
+  since mail falls back to it. A domain that does not answer in 20 seconds in all, or answers with a
+  reply cut short, is "not checked" and stays in. A campaign's start, a web request, gives all its
+  audiences 8 seconds together, then answers from the cache. Answers are cached in Redis for a week, a "no" for a
+  day.
+- **Opens, as an indicator** (`tracking.py`, `templates/emails/_shell.html`). Each campaign email
+  carries a 1x1 image whose address names its Campaign Recipient row, signed with HMAC-SHA256 under the
+  site secret. The guest GET endpoint always answers with the image and records an open only when the
+  signature holds, after the response, as frappe's own read tracker does. The row keeps the first open
+  and a count. Mail filters and privacy features fetch images on delivery, so opens are shown as an
+  indicator and never as proof anyone read it. A test send carries no pixel.
+- **Clicks per campaign, by UTM.** Every link in the content to the company's website gets
+  `utm_source=newsletter`, `utm_medium=email` and the campaign (the Newsletter's *Campaign*, else its
+  subject without merge fields), through the Tracked Link code, so GA4 and the Marketing Performance
+  page count the visits and a web lead's source reads "Email Campaign". This replaces the newsletter
+  app's `add_source`, which tags only links to this ERPNext site, which GA4 never sees. A link the
+  author already tagged is left as written, as for social posts. Only changed `<a>` tags are rebuilt,
+  from their parsed attributes with every value escaped; the rest of the HTML is kept byte for byte.
+  No per-person click tracking and no redirect, per the operations manager's pick.
+- **The Campaigns panel** on the Contact, Lead and Account forms
+  (`public/js/email_campaigns/campaign_history.js`, `recipients.history`). One line per campaign email:
+  status, dates, opened (indicator) and unsubscribed. A Contact's or Lead's lines are the rows naming
+  it and the rows sent to any address it holds; an Account's are the rows naming it. Anyone who can
+  read the record sees its panel, checked against the DocType, then the record's existence, then the
+  record. The Newsletter's status line now counts opens and unsubscribes too.
+- **Campaign Recipient** gains *Opened on*, *Open count* and *Unsubscribed on*. An unsubscribe through
+  a campaign's link stamps that campaign's row; the first date is kept.
+
+### Notes
+
+- **The log's JSON `modified` stamp moves past part 1's.** `bench migrate` skips a doctype file that is
+  not newer than the database's copy, so the new fields would otherwise never arrive on a site that
+  already has part 1.
+- **`frm.dashboard.add_section` returns the section's body**, not the section, so the panel finds its
+  section by a class of its own to replace it; and frappe never resets form handlers, so the one script
+  listed on three doctypes registers its handlers once.
+- The guard that nothing writes frappe's Email Unsubscribe now allows one read of it: an audience
+  leaves those addresses out.
+- *Open Opportunity* treats ERPNext's own Converted and Closed as closed too, beside Lost and Closed
+  Won: ERPNext's Quotation flow can still write them onto a deal (none on prod on 2026-12-15).
+- **The panel is open to anyone who can read the record**, though the Campaign Recipient log itself is
+  readable only by System Manager and Marketing Manager. That is deliberate (whoever works the account
+  sees what was sent to it) and is the operations manager's to reverse: one `has_permission` line.
+
+## [1.923.0] - 2026-12-15
+
+Marketing email campaigns from ERPNext, part 1 of the operations manager's picks in
+`docs/email-templates-plan.md` (option M1, audience (a): people the company already does business with,
+opt-out). A campaign is a Newsletter, extended rather than replaced. It gets a consent field on every
+Contact and Lead, one-click unsubscribe, one email per person in the shared shell, a paced send, and a
+second person's approval. **Nothing sends** until Marketing Email Settings has *Send campaigns* on (it
+ships off), a Marketing Manager approves the campaign and someone presses *Start sending*. MINOR: a new
+Single, a new log doctype, 17 new Custom Fields, two guest endpoints, a page and a scheduler step. No patch writes data on
+migrate. Not run on a bench, and no email of any kind was sent while building it. Guide:
+`docs/email-campaigns.md`.
+
+### Added
+
+- **Consent on Contact and Lead** (`marketing/email_campaigns/consent.py`). "Marketing emails" (*Not
+  asked*, *Subscribed*, *Unsubscribed*), with when it changed, what changed it and, for the person's own
+  unsubscribe, the IP address. It is kept in step with the stock Unsubscribed box, which ERPNext's own
+  Email Campaign reads: changing either moves the other, and when they disagree the refusal wins. So a
+  box ticked before the field existed still reads as a refusal, and no backfill patch is needed. An
+  address counts as one person. Every address field on both doctypes is checked (Contact `email_id`,
+  `custom_email`, `custom_secondary_email_address` and the Contact Email table; Lead `email_id`,
+  `custom_contact_email` and `custom_account_email`), and one Unsubscribed record holding the address
+  stops campaigns to it.
+- **Unsubscribe that is never global** (`unsubscribe.py`, `links.py`, `www/email-preferences`). Every
+  campaign email carries `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC
+  8058), which Gmail and Yahoo require of bulk senders, and a footer link to `/email-preferences`. Both
+  links are signed with HMAC-SHA256 under the site's secret, with a purpose string so no other frappe
+  signature passes. Both endpoints are guest, POST only and rate limited. The page changes nothing when
+  it opens, because mail filters open every link in a message to scan it; its button does the
+  unsubscribe. An unsubscribe sets every Contact and Lead with the address, and every Email Group
+  Member, and adds a timeline note. **It never writes frappe's Email Unsubscribe**, which would also stop
+  contracts, sign-off requests, payment links and visit notices to that address.
+- **The campaign on the Newsletter** (`newsletter.py`, `public/js/email_campaigns/newsletter_campaign.js`,
+  `fixtures/custom_field_newsletter.json`). Reply-To, Pillar, and a status that runs Draft → Approved →
+  Sending → Sent, or Stopped. *Approve* applies the Social Post rule: a Marketing Manager in a signed-in
+  browser, never the author or the last editor, and only for the version they opened. The approval
+  records a fingerprint of what was reviewed (subject, content, sender, Reply-To, pillar, Email Groups,
+  attachments), and any later change to those takes it back. The form's *Send a test email* and *Send
+  now* become *Send a test to me*, which goes to the person pressing it and nobody else, and *Start
+  sending*. *Stop sending* deletes every queued email not yet sent. The methods behind the stock buttons
+  are replaced too, so a direct call meets the same rules.
+- **One email per person, paced** (`sending.py`). Merge fields (`first_name`, `full_name`,
+  `account_name` and others) are escaped in the content and plain in the subject. Each email is wrapped
+  in the shell with the campaign footer: the advertisement notice (left off for people marked
+  *Subscribed*, as CAN-SPAM allows), the postal address and the Unsubscribe link. An email whose
+  unsubscribe link is missing is never queued. The ten-minute job queues a sixth of the hourly rate per
+  run, inside the sending window. Each run works out from the database who is still to get the
+  campaign and re-checks their consent. A person who unsubscribes mid-campaign is skipped, and a deploy's
+  Redis flush loses nothing, because nothing waits in a job queue. A campaign stops itself when the mail
+  server refuses more than the set share of its emails.
+- **Campaign Recipient: the campaign's record of who it has tried** (`recipients.py`). A row is
+  written for every email before frappe is asked to queue it, and an address with a row is never tried
+  again. The row follows its email to Sent or Failed, is Failed at once when frappe queues nothing, and
+  is Stopped when a stop deletes it unsent. It names the Contact or Lead and the Account. The Email Queue
+  could not be this record, for two reasons:
+  - frappe deletes its rows after 30 days, so the campaign would then send to everyone again;
+  - frappe silently queues nothing for an address on the global unsubscribe list, one ending in
+    `.invalid` or one it cannot parse, so such an address would block the campaign from ever
+    finishing.
+
+  Found in review before merge.
+- **Marketing Email Settings** (Single): the on switch, emails per hour (200), the sending window
+  (8–18), the automatic stop (5% after 50) and the advertisement notice. Out-of-range values are clamped
+  when read, so a never-saved page sends at the declared pace. Nothing in the app writes a single field
+  to it.
+- **`email_style.wrap(..., campaign=...)`** and the campaign footer in `templates/emails/_shell.html`.
+  Every other email renders exactly as before.
+- `tests/test_email_campaigns.py`, a bench-free pytest suite with its own CI step. It covers the consent
+  rules, signing, both endpoints, header folding, rendering and queueing, every Newsletter action, the
+  settings, and the wiring in `hooks.py` and the fixtures. `tests/test_email_design.py` gains a footer
+  case.
+
+### Notes
+
+- **frappe cannot set `List-Unsubscribe` through `email_headers`**: `EMail.add_headers` puts `X-` in
+  front of every name (v16.63.2). The pair is added by a `make_email_body_message` hook, only on an
+  email the campaign flagged for exactly one recipient. It is written as a header value Python's SMTP
+  policy never folds or encodes, because a 200-character signed URL otherwise risks an encoded header
+  that no provider can read.
+- **`frm.call` posts the form's copy of the document**, and `run_doc_method` builds the controller from
+  it. A method that trusted `self` would approve or send whatever the request carried. Every campaign
+  action reloads the saved Newsletter first, and the form calls by name.
+- **The Newsletter is extended with `extend_doctype_class`**, so the app never imports the newsletter
+  app. Its Custom Fields sit in their own fixture file (the hrms pattern), outside the main file's
+  filter.
+- **Review fixes before merge.**
+  - **A run and a Stop lock the Newsletter's row.** Each commits first, then reads it `for update`,
+    because MariaDB keeps the snapshot of the first plain read, so a Stop can no longer race a run
+    mid-batch.
+  - **The hourly scheduled send no longer raises for a campaign nobody can receive.** It clears the
+    schedule and leaves a note. A raise made the newsletter app reset `email_sent` and log an error
+    every hour.
+  - **The one-click headers survive an Email Account's "always Bcc".** Prod has none.
+  - **The form replaces the newsletter app's progress poller.** That poller never stopped on a
+    stopped or short campaign.
+  - **`/email-preferences` passes its data as `ep`.** Using `boot` replaced frappe's own page boot,
+    leaving `<html lang>` empty and `frappe.sys_defaults` undefined.
+- **No backfill patch, on purpose.** Custom Fields from fixtures sync after patches run, so a patch in
+  the same migrate cannot see the new columns. A new Select column with a default on a normal doctype
+  is filled for every existing row by the `ALTER` itself. The consent check also treats a ticked box as
+  a refusal.
+- The operations manager's steps before a first send are listed in `docs/email-campaigns.md`: roles
+  through profiles, a From address and Reply-To mailbox, the footer address, Postmaster Tools, a small
+  first Email Group, the on switch, and each approval. Audience recipes, a list check, the Campaigns
+  panel on the Contact, Lead and Account, opens and per-campaign clicks are part 2.
+
 ## [1.922.0] - 2026-12-15
 
 Email Templates inside Gmail, through the email capture add-on: option P2 of
@@ -204,6 +393,76 @@ section, "Personal email: templates and signatures", with the rules.
 - Each person who wants the signature opens **My Settings → Email signature** once.
 - **Not checked in a browser or on a bench yet.** Still to try: the composer picker on a real record,
   the dialog's copy into a real Gmail signature, and the seed on TEST.
+
+## [1.920.3] - 2026-12-15
+
+The guard that keeps Kremio Connect's MCP server off (v1.914.0) missed the first save of Kremio
+Settings on install, so the TEST dry run stored `enable_mcp` 1. The request guard held: every MCP route
+answered 404 throughout, and the switch was set to 0 by hand. PATCH: one hook entry, comments and
+tests. No schema change, no patch.
+
+### Fixed
+
+- **The Kremio Settings guard also runs on `before_validate`** (`hooks.py`, `kremio_actions/mcp_guard.py`).
+  The first save of the settings on install is frappe's, not Kremio's.
+  - frappe v16.63.2 `installer.install_app` calls `add_to_installed_apps`, which during an install runs
+    `post_install` → `init_singles` **before** the app's `after_install`.
+  - `init_singles` saves `frappe.new_doc()` for every Single with no `tabSingles` rows, so Kremio
+    Settings with its JSON defaults, `enable_mcp` 1 among them. It saves under `flags.ignore_validate`,
+    and `Document.run_before_save_methods` runs `before_validate` and then returns, so the guard,
+    hooked on `validate` alone, never saw it.
+  - Kremio's own "MCP starts off beside Frappe Assistant Core" rule never ran either, because by
+    `after_install` every field was already stored.
+  - Because MCP then read as on, Kremio's install also created its MCP Tool and Prompt rows (43 and 7
+    on TEST). They do nothing while the switch is 0.
+  - The handler now runs on both events. During an install, migrate or patch it stores the switches 0,
+    as it already did on `validate`, so the first stored value of `enable_mcp` is 0. Outside them it
+    refuses, whether or not the save ignores validation. On an ordinary save the second call finds
+    nothing on. The site-config kill switch `allow_kremio_mcp` still lifts both.
+  - The hooks.py comment and the module docstring said the 1 came from Kremio's own `after_install`.
+    They now say where it comes from.
+  - `tests/test_kremio_mcp_guard.py` runs the doc-event half of frappe v16.63.2's save over the handlers
+    hooks.py registers:
+    - an `init_singles`-style save during install is stored off;
+    - with the `validate` entry alone, that same save keeps the 1 (the regression);
+    - an `ignore_validate` save outside setup is refused;
+    - an ordinary setup save is stored off once;
+    - an ordinary save that turns a switch on is still refused;
+    - the kill switch lifts both events.
+
+    The wiring tests expect both events. Against the old hooks entry, four tests fail.
+- **Not changed here:** Kremio Connect's own install rule. That fix belongs in kremio-connect.
+  Production does not have Kremio Connect yet, and this release must be live there before it does.
+
+## [1.920.2] - 2026-12-15
+
+The operations manager asked for email templates in ERPNext, both for branded mass campaigns and for
+the personal emails staff send every day. This release is the research and the options, not a build.
+PATCH: one new document and an index line. No code, schema or patch change.
+
+### Added
+
+- **`docs/email-templates-plan.md`**: the options to pick from, with what each costs to build, what the
+  operations manager sets up, and the risks. Read from prod (read-only), from frappe `v16.63.2`, erpnext
+  `v16.62.0` and the newsletter app's `version-16` branch, and from the domain's public DNS. Findings
+  worth keeping whatever is picked:
+  - Staff sent one email from the Desk composer in 90 days. They write from Gmail, so a template
+    library pays off only if it reaches Gmail; the Gmail add-on (v1.911.0, not yet switched on) can
+    reach it with two more Gmail scopes.
+  - frappe emits no `List-Unsubscribe` or `List-Unsubscribe-Post` header anywhere, the one-click pair
+    Gmail and Yahoo require of marketing mail. The newsletter app renders one message for everybody and
+    sends it in a fixed 600px box, outside this app's email shell. Its Email Group "Import from" reads
+    a Contact's first email field, `email_id`, so it misses the Contacts whose address is in
+    `custom_email`.
+  - Because the Email Account has "Send unsubscribe message" on, every email a person sends from the
+    Desk composer ends with "Leave this conversation", and one click silently stops later ERPNext email
+    to that address about that record.
+  - A global Email Unsubscribe row stops every email to an address, contracts and payment links
+    included, so a marketing unsubscribe must never write one.
+  - frappe has no hourly or daily send limit; pacing is the sender's job.
+  - 93% of sent email is marked Read: image proxies and privacy preloading fire the open pixel, so
+    opens are not a measure of reading.
+- `docs/README.md` lists the new document.
 
 ## [1.920.1] - 2026-12-15
 

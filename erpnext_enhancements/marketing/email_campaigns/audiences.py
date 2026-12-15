@@ -1,0 +1,310 @@
+# Copyright (c) 2026, Sapphire Fountains and contributors
+# For license information, please see license.txt
+
+"""Campaign audiences: saved recipes that fill an Email Group (v1.924.0).
+
+A Campaign Audience says who a campaign is for in ticks and choices: Account types, business size,
+the relationship (an active maintenance contract, a finished Project, an open Opportunity), and
+Leads. ``build`` turns the recipe into addresses and runs the list check; ``fill`` makes the
+audience's own Email Group hold exactly those addresses. A campaign sends to Email Groups, so it
+picks the audience by its group, and the group is filled again when the campaign starts
+(``refill_for``), so it goes to the people the recipe finds on the day.
+
+**Addresses come from every field that holds one.** Most customer Contacts keep theirs in
+``custom_email``, not the Contact Email table, which is why the Email Group's own "Import from" (it
+reads ``email_id``) misses them. ``consent.ADDRESS_FIELDS`` lists them all, and the table is read too.
+
+**Always left out**, whatever the recipe: staff (every enabled System User, and the internal
+domains in Email Capture Settings), the block list there, supplier Contacts, disabled Contacts
+(``custom_disabled``), anyone who refused campaigns or is on frappe's global unsubscribe list, and
+anyone marked unsubscribed in the audience's own Email Group (that row is kept, never deleted, so a
+later fill cannot put them back).
+Then the list check: broken addresses, domains with no mail server (``mx``), and, unless the
+audience says otherwise, role addresses such as ``accounts@``.
+"""
+
+import time
+
+import frappe
+from frappe import _
+
+from erpnext_enhancements.marketing.email_campaigns import audience_rules as ar
+from erpnext_enhancements.marketing.email_campaigns import consent, mx
+
+DOCTYPE = "Campaign Audience"
+GROUP = "Email Group"
+MEMBER = "Email Group Member"
+SAMPLE = 10
+MX_DEADLINE = 20.0
+# Starting a campaign refills every audience it sends to inside a web request, so the mail-server
+# lookups of all of them share this budget; past it a domain is answered from the cache or not checked.
+REFILL_MX_DEADLINE = 8.0
+
+
+def available():
+	try:
+		return bool(frappe.db.has_column(DOCTYPE, "email_group"))
+	except Exception:
+		return False
+
+
+def _add(found, address, owner):
+	address = ar.normalize(address)
+	if address:
+		found.setdefault(address, set()).add(owner)
+
+
+def _contacts_of_accounts(recipe, today):
+	built = ar.account_conditions(
+		recipe, today, size_column=consent._has_column("Customer", "custom_business_size")
+	)
+	if built is None:
+		return set()
+	conditions, params = built
+	return set(
+		frappe.db.sql(
+			"select distinct dl.parent from `tabDynamic Link` dl "
+			"join `tabCustomer` c on c.name = dl.link_name "
+			"where dl.parenttype = 'Contact' and dl.link_doctype = 'Customer' and "
+			+ " and ".join(conditions),
+			params,
+			pluck=True,
+		)
+	)
+
+
+def contact_addresses(names):
+	"""``{address: {contact}}`` for the Contacts named, from every address field and the Contact Email table."""
+	found = {}
+	columns = consent._address_columns("Contact")
+	for chunk in consent._chunks(names or ()):
+		if columns:
+			select = ", ".join(f"`{c}`" for c in ("name", *columns))
+			for row in frappe.db.sql(
+				f"select {select} from `tabContact` where name in %(names)s", {"names": chunk}, as_dict=True
+			):
+				for column in columns:
+					_add(found, row.get(column), row.name)
+		for row in frappe.db.sql(
+			"select parent, email_id from `tabContact Email` where parenttype = 'Contact' and parent in %(names)s",
+			{"names": chunk},
+			as_dict=True,
+		):
+			_add(found, row.email_id, row.parent)
+	return found
+
+
+def _lead_addresses(recipe):
+	built = ar.lead_conditions(recipe, type_column=consent._has_column("Lead", "custom_account_type"))
+	columns = consent._address_columns("Lead")
+	if built is None or not columns:
+		return {}
+	conditions, params = built
+	found = {}
+	select = ", ".join(f"l.`{c}`" for c in ("name", *columns))
+	for row in frappe.db.sql(
+		f"select {select} from `tabLead` l where " + " and ".join(conditions), params, as_dict=True
+	):
+		for column in columns:
+			_add(found, row.get(column), row.name)
+	return found
+
+
+def _supplier_addresses():
+	names = frappe.db.sql(
+		"select distinct parent from `tabDynamic Link` where parenttype = 'Contact' and link_doctype = 'Supplier'",
+		pluck=True,
+	)
+	return set(contact_addresses(names))
+
+
+def _disabled_addresses():
+	if not consent._has_column("Contact", "custom_disabled"):
+		return set()
+	names = frappe.db.sql("select name from `tabContact` where custom_disabled = 1", pluck=True)
+	return set(contact_addresses(names))
+
+
+def _globally_unsubscribed():
+	return {
+		ar.normalize(email)
+		for email in frappe.db.sql(
+			"select email from `tabEmail Unsubscribe` where global_unsubscribe = 1", pluck=True
+		)
+	}
+
+
+def _staff():
+	from erpnext_enhancements.crm_enhancements import email_capture
+
+	config = email_capture.load_config()
+	return email_capture.internal_users(), config.internal_domains, config.blocked_domains
+
+
+def build(recipe, check_mail=True, deadline=MX_DEADLINE, unsubscribed=()):
+	"""``{"keep", "left_out", "not_checked"}`` for a recipe: who it reaches after every check.
+	``unsubscribed`` are the addresses marked so in the audience's Email Group."""
+	today = frappe.utils.getdate()
+	candidates = set(contact_addresses(_contacts_of_accounts(recipe, today))) | set(_lead_addresses(recipe))
+	staff, internal_domains, blocked_domains = _staff()
+	unsubscribed = {ar.normalize(a) for a in unsubscribed}
+	refused = consent.refused(candidates) | ((_globally_unsubscribed() | unsubscribed) & candidates)
+	mail = {}
+	if check_mail and candidates:
+		domains = {ar.domain_of(a) for a in candidates if ar.syntax_ok(a)}
+		mail = mx.has_mail(domains, deadline=deadline, cache=frappe.cache)
+	keep, left_out = ar.screen(
+		candidates,
+		staff=staff,
+		internal_domains=internal_domains,
+		blocked_domains=blocked_domains,
+		supplier=_supplier_addresses() & candidates,
+		disabled=_disabled_addresses() & candidates,
+		refused=refused,
+		mail=mail,
+		leave_out_roles=bool(frappe.utils.cint(recipe.get("leave_out_role_addresses", 1))),
+	)
+	not_checked = sum(1 for value in mail.values() if value is None)
+	return {"keep": keep, "left_out": left_out, "not_checked": not_checked}
+
+
+def _answer(result):
+	people = consent.people(result["keep"][:SAMPLE])
+	return {
+		"count": len(result["keep"]),
+		"summary": ar.summary(result["keep"], result["left_out"], result["not_checked"]),
+		"sample": [
+			{
+				"email": address,
+				"name": (people.get(address) or {}).get("full_name") or "",
+				"account": (people.get(address) or {}).get("account_name") or "",
+			}
+			for address in result["keep"][:SAMPLE]
+		],
+	}
+
+
+def _record(doc, result, filled=False):
+	now = frappe.utils.now()
+	values = {
+		"last_count": len(result["keep"]),
+		"last_checked_on": now,
+		"check_summary": "\n".join(ar.summary(result["keep"], result["left_out"], result["not_checked"])),
+	}
+	if filled:
+		values["last_filled_on"] = now
+	doc.db_set(values)
+
+
+def _group_for(doc):
+	"""The audience's own Email Group, made on first fill and named after the audience.
+
+	Only that one: a fill deletes every member the recipe does not find, so an ``email_group`` pointed
+	elsewhere (frappe lets an API update or a Data Import write a read-only field) would empty a group
+	something else fills, such as a website sign-up list. Audiences cannot be renamed."""
+	group = doc.get("email_group")
+	if group and group != doc.name:
+		frappe.throw(
+			_("This audience fills only its own Email Group, {0}, not {1}.").format(
+				frappe.utils.escape_html(doc.name), frappe.utils.escape_html(group)
+			),
+			title=_("Not filled"),
+		)
+	if group and frappe.db.exists(GROUP, group):
+		return group
+	title = doc.name
+	if frappe.db.exists(GROUP, title):
+		frappe.throw(
+			_(
+				"An Email Group called {0} already exists and does not belong to this audience. Rename the audience."
+			).format(frappe.utils.escape_html(title)),
+			title=_("Not filled"),
+		)
+	group = frappe.get_doc({"doctype": GROUP, "title": title}).insert(ignore_permissions=True).name
+	doc.db_set("email_group", group)
+	return group
+
+
+def _unsubscribed_members(doc):
+	"""Addresses marked unsubscribed in the audience's Email Group, by any route."""
+	group = doc.get("email_group")
+	if not group:
+		return set()
+	rows = frappe.get_all(MEMBER, filters={"email_group": group, "unsubscribed": 1}, pluck="email")
+	return {ar.normalize(a) for a in rows}
+
+
+def _build_for(doc, deadline=MX_DEADLINE):
+	return build(doc.as_dict(), deadline=deadline, unsubscribed=_unsubscribed_members(doc))
+
+
+def sync_group(doc, keep):
+	"""Make the audience's Email Group hold exactly ``keep``, plus the members marked unsubscribed,
+	which are never deleted: their row is what keeps the next fill from adding them back. Returns
+	``(added, removed)``."""
+	group = _group_for(doc)
+	wanted = set(keep)
+	existing = {}
+	fields = ["name", "email", "unsubscribed"]
+	for row in frappe.get_all(MEMBER, filters={"email_group": group}, fields=fields):
+		if frappe.utils.cint(row.get("unsubscribed")):
+			wanted.discard(ar.normalize(row.email))
+			existing.setdefault(ar.normalize(row.email), [])
+			continue
+		existing.setdefault(ar.normalize(row.email), []).append(row.name)
+	stale = [name for address, names in existing.items() if address not in wanted for name in names]
+	for start in range(0, len(stale), 500):
+		frappe.db.delete(MEMBER, {"name": ("in", stale[start : start + 500])})
+	new = sorted(wanted - set(existing))
+	if new:
+		now = frappe.utils.now()
+		user = frappe.session.user
+		frappe.db.bulk_insert(
+			MEMBER,
+			["name", "email_group", "email", "unsubscribed", "creation", "modified", "owner", "modified_by"],
+			[(frappe.generate_hash(length=12), group, address, 0, now, now, user, user) for address in new],
+			ignore_duplicates=True,
+		)
+	frappe.get_doc(GROUP, group).update_total_subscribers()
+	return len(new), len(stale)
+
+
+def _editable(name):
+	doc = frappe.get_doc(DOCTYPE, name)
+	doc.check_permission("write")
+	return doc
+
+
+@frappe.whitelist(methods=["POST"])
+def check(name):
+	"""Run the recipe and the list check; record the counts, change no Email Group."""
+	doc = _editable(name)
+	result = _build_for(doc)
+	_record(doc, result)
+	return _answer(result)
+
+
+@frappe.whitelist(methods=["POST"])
+def fill(name):
+	"""Run the recipe and the list check, and make the audience's Email Group hold the result."""
+	doc = _editable(name)
+	result = _build_for(doc)
+	added, removed = sync_group(doc, result["keep"])
+	_record(doc, result, filled=True)
+	return {**_answer(result), "added": added, "removed": removed, "email_group": doc.get("email_group")}
+
+
+def refill_for(newsletter):
+	"""Before a campaign starts: fill again every audience whose Email Group it sends to."""
+	groups = [row.get("email_group") for row in (newsletter.get("email_group") or [])]
+	groups = [g for g in groups if g]
+	if not groups or not available():
+		return []
+	names = frappe.get_all(DOCTYPE, filters={"email_group": ("in", groups)}, pluck="name")
+	end = time.monotonic() + REFILL_MX_DEADLINE
+	for name in names:
+		doc = frappe.get_doc(DOCTYPE, name)
+		result = _build_for(doc, deadline=max(0.0, end - time.monotonic()))
+		sync_group(doc, result["keep"])
+		_record(doc, result, filled=True)
+	return names

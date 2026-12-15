@@ -535,6 +535,33 @@ def _render_shell(**context):
 	return _env().get_template(SHELL_REL).render(**context)
 
 
+def test_a_campaign_footer_says_what_it_is_and_how_to_leave():
+	"""A campaign email (v1.923.0, ``wrap(campaign=...)``) carries what CAN-SPAM asks of every
+	commercial email: the advertisement notice, the postal address and a working Unsubscribe link,
+	which replaces "Automated notification". The link opts out of frappe's link rule like every
+	other anchor here, and the values are escaped: the URL holds an ``&``."""
+	url = "https://erp.example.com/email-preferences?email=a%40example.com&campaign=N-1&sig=abc"
+	notice = "This email is an advertisement <from us>."
+	shell = _render_shell(body="<p>Hi</p>", campaign={"notice": notice, "unsubscribe_url": url})
+	footer = shell.split("<p>Hi</p>", 1)[1]
+	assert "This email is an advertisement &lt;from us&gt;." in footer
+	assert "85 W 300 S, Bountiful, UT 84010" in footer
+	assert "Automated notification" not in footer
+	anchors = list(_tags(footer, "a"))
+	assert len(anchors) == 1
+	tag, style = anchors[0]
+	assert f'href="{url.replace("&", "&amp;")}"' in tag
+	assert re.search(r'class="[^"]*\bbtn\b', tag)
+	missing = [p for p in FRAPPE_BTN_PROPERTIES if not _declares(style, p)]
+	assert not missing, f"frappe's .btn would supply {missing} to the Unsubscribe link"
+	# A recipient who opted in gets no advertisement line, and the address stays.
+	quiet = _render_shell(body="<p>Hi</p>", campaign={"notice": "", "unsubscribe_url": url})
+	assert "advertisement" not in quiet and "Bountiful" in quiet
+	# Every other email keeps its footer exactly as before.
+	plain = _render_shell(body="<p>Hi</p>")
+	assert "Automated notification" in plain and "Unsubscribe" not in plain
+
+
 @pytest.mark.parametrize("rel,src", ALL_TEMPLATES, ids=_ids(ALL_TEMPLATES))
 def test_no_email_template_names_the_old_faces(rel, src):
 	"""Big Noodle Titling, its Arial Narrow stand-in and Lato are gone from email.

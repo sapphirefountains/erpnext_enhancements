@@ -1,0 +1,194 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-15 12:00:00.000000",
+ "description": "One row per email a campaign (Newsletter) sent or tried to send: who it went to and what became of it. Written by the campaign; never edited by hand.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "reference_doctype",
+  "campaign",
+  "subject",
+  "email",
+  "status",
+  "column_break_who",
+  "contact",
+  "lead",
+  "customer",
+  "delivery_section",
+  "queued_on",
+  "sent_on",
+  "column_break_delivery",
+  "email_queue",
+  "response_section",
+  "opened_on",
+  "open_count",
+  "column_break_response",
+  "unsubscribed_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "reference_doctype",
+   "fieldtype": "Link",
+   "label": "Campaign type",
+   "options": "DocType",
+   "default": "Newsletter",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "campaign",
+   "fieldtype": "Dynamic Link",
+   "label": "Campaign",
+   "options": "reference_doctype",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "subject",
+   "fieldtype": "Data",
+   "label": "Subject",
+   "read_only": 1
+  },
+  {
+   "fieldname": "email",
+   "fieldtype": "Data",
+   "label": "Email",
+   "options": "Email",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Queued\nSent\nFailed\nStopped",
+   "default": "Queued",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Queued until the mail server takes it: Sent, or Failed when it refused it (or ERPNext would not queue it, for an address on its global unsubscribe list or one it cannot read). Stopped: deleted unsent when the campaign was stopped."
+  },
+  {
+   "fieldname": "column_break_who",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "contact",
+   "fieldtype": "Link",
+   "label": "Contact",
+   "options": "Contact",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "lead",
+   "fieldtype": "Link",
+   "label": "Lead",
+   "options": "Lead",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "label": "Account",
+   "options": "Customer",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "delivery_section",
+   "fieldtype": "Section Break",
+   "label": "Delivery"
+  },
+  {
+   "fieldname": "queued_on",
+   "fieldtype": "Datetime",
+   "label": "Queued on",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sent_on",
+   "fieldtype": "Datetime",
+   "label": "Sent on",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_delivery",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "email_queue",
+   "fieldtype": "Data",
+   "label": "Email Queue",
+   "read_only": 1,
+   "description": "The Email Queue row it went into. frappe deletes those after 30 days; this row stays."
+  },
+  {
+   "fieldname": "response_section",
+   "fieldtype": "Section Break",
+   "label": "Response"
+  },
+  {
+   "fieldname": "opened_on",
+   "fieldtype": "Datetime",
+   "label": "Opened on",
+   "read_only": 1,
+   "description": "When the email's image was first fetched. An indicator, not a fact: mail filters and privacy features fetch images on delivery, and a reader who blocks images never fetches it."
+  },
+  {
+   "fieldname": "open_count",
+   "fieldtype": "Int",
+   "label": "Open count",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "column_break_response",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "unsubscribed_on",
+   "fieldtype": "Datetime",
+   "label": "Unsubscribed on",
+   "read_only": 1,
+   "description": "When the person unsubscribed through this email's link."
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-15 13:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Marketing",
+ "name": "Campaign Recipient",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Marketing Manager"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "email",
+ "track_changes": 0
+}
