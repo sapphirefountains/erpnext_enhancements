@@ -104,11 +104,18 @@ thread card. Stacked on #1631 (v1.925.0); the number is a placeholder until merg
 ### Changed
 
 - **A Project made from one of the Account's Opportunities is the Account's** (`account_projects`),
-  through the Project's `custom_opportunity` or the Opportunity's `custom_created_project`, even when
-  the Project names another customer. On 2026-12-15 that was 22 Projects on prod: 21 billed to a
-  different Account (2 of them Active) and one with no customer. They are listed with "via
-  CRM-OPP-…", proposed when open like any other, and accepted by Log, Move and a subject tag. Log
-  still refuses any other Account's record (`wrong_account`).
+  even when the Project names another customer. On 2026-12-15 that was 22 Projects on prod: 21
+  billed to a different Account (2 of them Active) and one with no customer. They are listed with
+  "via CRM-OPP-…", proposed when open like any other, and accepted by Log, Move and a subject tag.
+  Log still refuses any other Account's record (`wrong_account`). **For a Project with a customer of
+  its own, both links must agree**: the Opportunity's `custom_created_project` names the Project and
+  the Project's `custom_opportunity` names the Opportunity. Both are plain editable Links, so one
+  alone would let anyone who can edit one of an Account's Opportunities make another Account's
+  Project a candidate, a proposal, a subject-tag target and a pass on `wrong_account`. A Project with
+  no customer counts through either link. On 2026-12-15, 20 of the 21 agreed on both sides; the one
+  dropped, an Active Service job (SRV-00773), is named only by its own `custom_opportunity` and is
+  still offered under its own customer's Account.
+  The "via" Opportunity is named only to someone who may open it (`_readable_via`).
 - **Service jobs and Events are told apart by Project Type**, never by the SRV-/EVT- prefix, as the
   naming rules are (`job_prefixes.py`).
 - **A proposal that is not open is no longer dropped.** A subject tag or an earlier capture can name

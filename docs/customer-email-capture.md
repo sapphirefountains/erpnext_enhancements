@@ -146,14 +146,46 @@ without a bench). `crm_enhancements/email_capture.py` does the lookups and the w
    alone before logging, or find any other record of the Account (4.5). Today 85 Accounts have an
    open record: **59 have exactly one** and 26 have several.
 4. **Which Projects are the Account's** (v1.926.0): those whose customer is the Account, and those
-   made from one of the Account's Opportunities (the Project's `custom_opportunity`, or the
-   Opportunity's `custom_created_project`), even when the Project names another customer. On
+   made from one of the Account's Opportunities, even when the Project names another customer. On
    2026-12-15 that second group was 22 Projects: 21 billed to a different Account, such as a
    contractor on the owner's job (2 of them Active), and one with no customer. The card shows them
-   with "via CRM-OPP-…". Subject tags, Log and Move all use the same rule.
+   with "via CRM-OPP-…", and names the Opportunity only to someone who may open it. Subject tags,
+   Log and Move all use the same rule. **Both links must agree** for a Project that has a customer
+   of its own: the Opportunity's `custom_created_project` names the Project *and* the Project's
+   `custom_opportunity` names the Opportunity. Both are plain editable Link fields, so one alone
+   would let anyone who can edit an Account's Opportunity make another Account's Project count as
+   that Account's. A Project with no customer counts through either link. On 2026-12-15, 20 of the
+   21 had both links agreeing. The one the rule drops is an Active Service job (SRV-00773) whose own
+   `custom_opportunity` names the Opportunity while the Opportunity names a different Project; it is
+   still offered under its own customer's Account.
 5. **A proposal that is not open is still shown.** A subject tag or an earlier capture can name a
    Completed Project. Log always accepted one; before v1.926.0 the card did not list it and picked
    **The Account only** instead, silently.
+
+### 4.4 Landing
+
+- **One Communication per message**, medium Email, type Communication. It is **Sent** when the sender is
+  staff and **Received** otherwise. Its reference is the chosen Opportunity or Project, or the Account.
+  Its timeline links are the Account, the matched Contacts that belong to that Account, and the chosen
+  record, and nothing else. A Communication `validate` hook puts the links back after Frappe's own
+  linking: on insert and Move to exactly these; on any later save to the links the email had before
+  Frappe's `validate` ran (a `before_validate` hook notes them). So a link someone adds by hand on the
+  Communication form stays, and only Frappe's automatic additions go.
+- **What an outside sender wrote is sanitized first.** The body goes through `sanitize_html` with
+  `always_sanitize`; the subject and the sender's name are sanitized and then kept as plain text,
+  with no tags (section 2.2).
+- **One Captured Email row per message** records who logged it, from which Gmail thread, and where it
+  landed. Its Message-ID is unique, so two people logging the same message at the same moment cannot
+  make two copies.
+- **No Email Account on the Communication,** so `create_contact` can never fire.
+- **The body** is the HTML when it fits (300,000 characters), else the plain text, marked as shortened.
+  Capture sanitizes it before saving, and Frappe again on save.
+- **Attachments** follow, one request each, after the messages: a file over the per-file cap (10 MB)
+  or past the per-message total (25 MB) stays in Gmail and is named on the panel. Inline signature
+  images are not sent. Files are private.
+- **Nothing is queued.** Every log runs inside the click's own request, so the deploy's Redis FLUSHDB
+  cannot lose one. An upload cut short (an add-on click has about 30 seconds) shows "Upload N
+  attachments" on the panel until it is finished.
 
 ### 4.5 Picking any record of the Account (v1.926.0)
 
@@ -186,31 +218,6 @@ the person can still log to the right Opportunity or Project.
   whatever the add-on sends.
 - **Not offered:** Quotations (capture has never logged to one), and the 227 Projects with no
   customer and no Opportunity (86 of them closed Service jobs and Events), which belong to no Account.
-
-### 4.4 Landing
-
-- **One Communication per message**, medium Email, type Communication. It is **Sent** when the sender is
-  staff and **Received** otherwise. Its reference is the chosen Opportunity or Project, or the Account.
-  Its timeline links are the Account, the matched Contacts that belong to that Account, and the chosen
-  record, and nothing else. A Communication `validate` hook puts the links back after Frappe's own
-  linking: on insert and Move to exactly these; on any later save to the links the email had before
-  Frappe's `validate` ran (a `before_validate` hook notes them). So a link someone adds by hand on the
-  Communication form stays, and only Frappe's automatic additions go.
-- **What an outside sender wrote is sanitized first.** The body goes through `sanitize_html` with
-  `always_sanitize`; the subject and the sender's name are sanitized and then kept as plain text,
-  with no tags (section 2.2).
-- **One Captured Email row per message** records who logged it, from which Gmail thread, and where it
-  landed. Its Message-ID is unique, so two people logging the same message at the same moment cannot
-  make two copies.
-- **No Email Account on the Communication,** so `create_contact` can never fire.
-- **The body** is the HTML when it fits (300,000 characters), else the plain text, marked as shortened.
-  Capture sanitizes it before saving, and Frappe again on save.
-- **Attachments** follow, one request each, after the messages: a file over the per-file cap (10 MB)
-  or past the per-message total (25 MB) stays in Gmail and is named on the panel. Inline signature
-  images are not sent. Files are private.
-- **Nothing is queued.** Every log runs inside the click's own request, so the deploy's Redis FLUSHDB
-  cannot lose one. An upload cut short (an add-on click has about 30 seconds) shows "Upload N
-  attachments" on the panel until it is finished.
 
 ### 4.6 Keep logging a thread (v1.927.0)
 

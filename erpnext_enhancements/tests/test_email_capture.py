@@ -2273,6 +2273,80 @@ def test_a_project_made_from_the_accounts_opportunity_is_the_accounts(env, picke
 	assert all(call[3] == c.ACCOUNT_RECORD_CAP for call in picker.rows.calls)
 
 
+def _project(name, customer, opportunity=None):
+	return {
+		"name": name,
+		"customer": customer,
+		"status": "Active",
+		"project_name": name,
+		"project_type": "Build",
+		"modified": "2026-08-01",
+		"custom_opportunity": opportunity,
+		"custom_former_name": None,
+	}
+
+
+def _acme_opportunity(name, project=None):
+	return {
+		"name": name,
+		"opportunity_from": "Customer",
+		"party_name": "ACME",
+		"status": "Qualification",
+		"title": name,
+		"modified": "2026-08-01",
+		"custom_created_project": project,
+	}
+
+
+def test_a_project_with_its_own_customer_counts_through_an_opportunity_only_when_both_links_agree(
+	env, picker
+):
+	"""Both links are plain editable Link fields. Whoever can write one of ACME's Opportunities must
+	not be able to make another Account's Project count as ACME's by pointing a link at it."""
+	t = picker.tables
+	# ACME's Opportunity names GLOBEX's PRJ-00050, which names no Opportunity back: one side only.
+	t["Opportunity"].append(_acme_opportunity("CRM-OPP-2026-00003", "PRJ-00050"))
+	# GLOBEX's PRJ-00060 names ACME's Opportunity, which does not name it: one side only.
+	t["Project"].append(_project("PRJ-00060", "GLOBEX", "CRM-OPP-2026-00001"))
+	# Projects with no customer count through either link.
+	t["Project"].append(_project("PRJ-00070", None, "CRM-OPP-2026-00001"))
+	t["Opportunity"].append(_acme_opportunity("CRM-OPP-2026-00004", "PRJ-00080"))
+	t["Project"].append(_project("PRJ-00080", ""))
+	c = env.capture
+	assert c.account_projects("ACME") == {
+		"PRJ-00010": None,
+		"SRV-00101": None,
+		"PRJ-00040": "CRM-OPP-2026-00002",
+		"PRJ-00070": "CRM-OPP-2026-00001",
+		"PRJ-00080": "CRM-OPP-2026-00004",
+	}
+	for name in ("PRJ-00050", "PRJ-00060"):
+		assert c.target_belongs("Project", name, "ACME") is False, name
+		assert c.target_belongs("Project", name, "GLOBEX") is True, name
+	assert c.target_belongs("Project", "PRJ-00070", "ACME") is True
+	# A Project whose customer is the Account counts however its links point.
+	t["Project"].append(_project("PRJ-00090", "ACME", "CRM-OPP-2026-00009"))
+	assert c.account_projects("ACME")["PRJ-00090"] is None
+
+
+def test_the_opportunity_a_project_was_reached_through_is_named_only_to_who_may_read_it(env, picker):
+	out = env.capture.list_records(STAFF, "ACME", "project", None, False)
+	assert {r["name"]: r["via"] for r in out["items"]}["PRJ-00040"] == "CRM-OPP-2026-00002"
+	picker.denied.add(("Opportunity", "CRM-OPP-2026-00002"))
+	out = env.capture.list_records(STAFF, "ACME", "project", None, False)
+	assert {r["name"]: r["via"] for r in out["items"]} == {"PRJ-00010": None, "PRJ-00040": None}
+	records = [{"via": "A"}, {"via": "A"}, {"via": None}, {"via": "B"}]
+	asked = []
+	env.capture.can_read = lambda doctype, name, user: asked.append((doctype, name)) or name == "B"
+	assert env.capture._readable_via(records, STAFF) == [
+		{"via": None},
+		{"via": None},
+		{"via": None},
+		{"via": "B"},
+	]
+	assert asked == [("Opportunity", "A"), ("Opportunity", "B")], "each Opportunity checked once"
+
+
 def test_without_the_opportunity_link_fields_only_the_accounts_own_projects_count(env, picker):
 	env.frappe.db.has_column = lambda doctype, column: False
 	assert env.capture.account_projects("ACME") == {"PRJ-00010": None, "SRV-00101": None}
