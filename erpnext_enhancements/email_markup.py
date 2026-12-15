@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""A template's source and the email editor's markup, each turned into the other (v1.926.0).
+"""A template's source and the email editor's markup, each turned into the other (v1.929.0).
 
 The email editor (``api/email_editor.py``, the ``email-editor`` Desk page) lets the person who maintains
 the templates change an Email Template or a campaign's content in the browser's own editing, inside

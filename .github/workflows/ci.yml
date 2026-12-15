@@ -4540,18 +4540,6 @@ jobs:
       # functions with their own frappe stub, so a pytest step of its own.
       - name: Personal email library (bench-free pytest suite)
         run: python -m pytest erpnext_enhancements/tests/test_email_library.py -q
-      # The email editor (v1.926.0, api/email_editor.py, email_markup.py and the email-editor Desk page):
-      # every starter and personal template survives the editor byte for byte (through a recorded run of
-      # a real browser and a stand-in for one); a placeholder the browser would move opens read-only; a
-      # chip that lost its code, words typed with {{ and a placeholder the editor did not offer are never
-      # saved; the save is the record's own, refused when someone saved since and rolled back if it
-      # changed a placeholder; preview saves and sends nothing; an uploaded picture is public and loses
-      # its location. Pillow and nh3 at Frappe 16.63.2's own pins. The node harness for the page's
-      # helpers (scripts/test_email_editor.mjs) runs from inside this suite.
-      - name: Email editor (bench-free pytest suite)
-        run: |
-          python -m pip install "Pillow~=13.0.0" "nh3~=0.3.2"
-          python -m pytest erpnext_enhancements/tests/test_email_editor.py -q
       # Projects by name in emails (v1.903.0): "PRJ-00769 · Sample Plaza Fountain" in place of
       # the bare number, the visit invoice line that no longer claims a draft that does not exist,
       # and the Notification fixtures rendered end to end through the real email_style. Its own
@@ -4654,14 +4642,6 @@ jobs:
       # Field, and nothing may target the removed `source` field.
       - name: Lead/Opportunity attribution (bench-free pytest suite)
         run: python -m pytest erpnext_enhancements/tests/test_lead_attribution.py -q
-      # v1.923.0 -- email campaigns on the Newsletter: consent read from every address field and
-      # never written to frappe's global Email Unsubscribe; the signed unsubscribe links and the two
-      # guest endpoints refusing an altered one before any write; List-Unsubscribe written unfolded on
-      # the flagged one-recipient email only; the paced job re-checking consent, holding to its
-      # window and stopping itself; the Newsletter actions reading the saved document. Its own frappe
-      # stub, so a pytest step of its own.
-      - name: Email campaigns (bench-free pytest suite)
-        run: python -m pytest erpnext_enhancements/tests/test_email_campaigns.py -q
       # The website lead ingress, executed rather than read (v1.501.0). Its contract said
       # `Authorization: Bearer <secret>`, which Frappe v16 401s before the endpoint runs --
       # found on prod the day before anyone would have wired WordPress to it. Pins the

@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Email campaigns: every rule that needs no database (v1.923.0).
+"""Email campaigns: every rule that needs no database (v1.927.0).
 
 Pure: no frappe import, so the bench-free suite (``tests/test_email_campaigns.py``) reaches every
 rule here. ``consent.py``, ``sending.py`` and ``newsletter.py`` hold the parts that read and write.
@@ -175,6 +175,8 @@ REVIEWED_FIELDS = (
 	"send_from",
 	"custom_reply_to",
 	"custom_pillar",
+	# The UTM Campaign the website links are tagged with (``tracking.campaign_tag``, v1.928.0).
+	"campaign",
 )
 #: Same rule for the Newsletter's two tables: the audience and the attachments.
 REVIEWED_TABLES = {"email_group": "email_group", "attachments": "attachment"}
@@ -199,8 +201,52 @@ def approval_hash(doc):
 	return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
+#: The endings frappe 16.63.2 takes for a template file's name (``frappe.utils.jinja.guess_is_path``).
+FILE_ENDINGS = ("html", "css", "scss", "py", "md", "json", "js", "xml", "txt")
+
+
+def looks_like_a_file_name(text):
+	"""Whether frappe would take ``text`` for the name of a template file rather than a template.
+
+	``frappe.render_template`` asks ``guess_is_path`` first, whatever its ``is_path`` argument says:
+	one line, with a dot, whose last part is one of ``FILE_ENDINGS``. Such text is not rendered as
+	written. frappe's own function decides when frappe can be imported; the copy serves the
+	bench-free tests."""
+	text = str(text or "")
+	try:
+		from frappe.utils.jinja import guess_is_path
+	except Exception:
+		return "\n" not in text and "." in text and text.rsplit(".")[-1] in FILE_ENDINGS
+	return bool(guess_is_path(text))
+
+
+FILE_NAME_PROBLEM = (
+	"The {0} looks like a file name (it ends in “.{1}”), and ERPNext would not send it as written. "
+	"Change the ending, or add a word after it."
+)
+
+
+def file_name_problems(doc):
+	"""Why the campaign's subject or content would not be rendered as written, as messages.
+
+	The content is the field its ``content_type`` sends as it stands (``sending._content``);
+	Markdown is converted to HTML first, which wraps it in a tag, so it is never taken for a file."""
+	content = {"HTML": "message_html", "Markdown": None}.get(doc.get("content_type"), "message")
+	problems = []
+	for field, label in (("subject", "subject"), (content, "content")):
+		value = doc.get(field) if field else ""
+		if looks_like_a_file_name(value):
+			problems.append(FILE_NAME_PROBLEM.format(label, str(value).rsplit(".")[-1]))
+	return problems
+
+
 def status_of(doc):
 	return doc.get("custom_campaign_status") or DRAFT
+
+
+def _person(value):
+	"""A user id as the rules compare it: case and surrounding spaces are not a different person."""
+	return str(value or "").strip().lower()
 
 
 def owner_change_problem(before_owner, after_owner):
@@ -211,12 +257,8 @@ def owner_change_problem(before_owner, after_owner):
 	``frappe.client.save``, ``savedocs``), so an author could hand their campaign to someone else
 	and approve it themselves. Refused for everyone, as the Knowledge Base refuses it
 	(``knowledge_base/workflow.owner_change_problem``). Case and surrounding spaces alone are not
-	a change."""
-
-	def person(value):
-		return str(value or "").strip().lower()
-
-	if person(before_owner) == person(after_owner):
+	a change, and ``approval_problems`` compares the same way."""
+	if _person(before_owner) == _person(after_owner):
 		return None
 	return (
 		f"This campaign was created by {before_owner or 'nobody recorded'}, and who created a campaign "
@@ -263,9 +305,11 @@ def approval_problems(doc, user, roles, browser, unchanged):
 		problems.append(f"it is {status_of(doc)}, not Draft")
 	if doc.get("email_sent"):
 		problems.append("it has already been sent")
-	if user == doc.get("owner"):
+	# Compared as ``owner_change_problem`` compares: a save may store the owner re-spelled (case,
+	# spaces), and an exact match would then take the author for someone else.
+	if _person(user) == _person(doc.get("owner")):
 		problems.append("you wrote it, so someone else must approve it")
-	elif user == doc.get("modified_by"):
+	elif _person(user) == _person(doc.get("modified_by")):
 		problems.append("you made the latest change to it, so someone else must approve it")
 	if not unchanged:
 		problems.append("it changed after you opened it; reload it and review it again")

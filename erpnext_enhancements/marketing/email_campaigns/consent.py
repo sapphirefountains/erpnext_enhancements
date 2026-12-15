@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Marketing-email consent on Contacts and Leads (v1.923.0).
+"""Marketing-email consent on Contacts and Leads (v1.927.0).
 
 Each Contact and Lead has a "Marketing emails" field (Not asked, Subscribed, Unsubscribed) with
 the date, the source and, for the person's own unsubscribe, the IP address beside it. It is kept
@@ -173,7 +173,7 @@ def records_for(emails):
 
 def addresses_of(doctype, name):
 	"""Every address one Contact or Lead holds, normalized: its address fields, and for a Contact
-	the Contact Email table too (v1.924.0, for the Campaigns panel)."""
+	the Contact Email table too (v1.928.0, for the Campaigns panel)."""
 	if doctype not in ADDRESS_FIELDS or not name:
 		return set()
 	found = set()
@@ -274,12 +274,16 @@ def unsubscribe(email, source, ip=None, campaign=None):
 		_note(doctype, record["name"], source, campaign)
 		changed["records"] += 1
 
-	for member in frappe.get_all(
-		"Email Group Member", filters={"email": email, "unsubscribed": 0}, pluck="name"
+	# Matched as the lookups match (``_matchable``): a row stored as " pat@example.com" is the same
+	# person, and a plain filter would leave it subscribed.
+	for member in frappe.db.sql(
+		f"select name from `tab{MEMBER_REFUSAL}` where unsubscribed = 0 and {_matchable('email')} = %(email)s",
+		{"email": email},
+		pluck=True,
 	):
 		frappe.db.set_value("Email Group Member", member, "unsubscribed", 1)
 		changed["members"] += 1
-	# The campaign's own row says which email the person left from (v1.924.0).
+	# The campaign's own row says which email the person left from (v1.928.0).
 	recipients.unsubscribed(email, campaign)
 	return changed
 

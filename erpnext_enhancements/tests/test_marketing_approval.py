@@ -242,9 +242,9 @@ class RoleTests(unittest.TestCase):
 	METRICS = {"GA4 Daily Metric", "Search Console Daily Metric", "Business Profile Daily Metric", "Social Page Daily Metric"}
 	#: ... and what Marketing Manager reads on top: the key-page checks and the alert log.
 	MANAGER_READS = {"Key Page Check", "Marketing Alert"}
-	#: Email campaigns (v1.923.0): Marketing Manager approves campaigns, so it reads the sending
+	#: Email campaigns (v1.927.0): Marketing Manager approves campaigns, so it reads the sending
 	#: settings, the per-email log and the audiences; it writes none of them (System Manager turns
-	#: sending on; Newsletter Manager builds audiences, v1.924.0).
+	#: sending on; Newsletter Manager builds audiences, v1.928.0).
 	EMAIL_CAMPAIGNS = {"Marketing Email Settings", "Campaign Recipient", "Campaign Audience"}
 	EDITABLE = {"Social Post", "Marketing Media Asset", *INSIGHTS}
 	ALLOWED_KEYS = {"role", "read", "write", "create", "delete", "report"}

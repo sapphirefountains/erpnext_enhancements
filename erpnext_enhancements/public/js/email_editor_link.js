@@ -1,4 +1,4 @@
-// Email editor (v1.926.0): "Edit in the email editor" on the Email Template and Newsletter forms, which
+// Email editor (v1.929.0): "Edit in the email editor" on the Email Template and Newsletter forms, which
 // opens the template in the email-editor Desk page (marketing/page/email_editor). Loaded as doctype_js for
 // both DocTypes; the guard registers the two handlers once, whichever form loads it first.
 //

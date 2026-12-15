@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.926.0] - 2026-12-15
+## [1.929.0] - 2026-12-15
 
 The email editor: a Desk page where the person who maintains the email templates changes a personal
 template's or a campaign's words and pictures without touching HTML, as the operations manager asked.
@@ -97,65 +97,7 @@ template's or a campaign's words and pictures without touching HTML, as the oper
 - Stacked on #1631 (1.925.0) and also containing #1629 and #1630, whose campaign layout the editor
   edits; the version is renumbered when those merge.
 
-## [1.926.0] - 2026-12-15
-
-Personal 1-on-1 email templates: emails a person writes to one customer that read as a note from
-them, not as a mailing. Asked for by the operations manager on 2026-12-15, on top of the template
-library (v1.923.0) and the templates in Gmail (v1.924.0), which this is stacked on. MINOR: four
-seeded templates, one Jinja global, one add-on option. Nothing is sent by any of it.
-
-### Added
-
-- **Four "Personal" templates** (`email_library.PERSONAL_TEMPLATES`, seeded insert-only by
-  `patches/seed_personal_email_templates.py`): *After our visit or call* and *Finding a time to
-  visit* (offered on a Contact or an Account), *Checking in on your quote* (a Quotation) and *Thank
-  you* (a Project). Each greets by first name, says what it has to in a few short paragraphs, leaves
-  the parts only the sender knows in [square brackets], and closes with a word and the sender's own
-  sign-off under it, one paragraph a line apart (`<p>Thanks,<br>{{ ee_sign_off() }}</p>`). No heading, bold, link, button, logo, footer or unsubscribe line, and never a
-  team or company sign-off: `tests/test_email_library.py` holds each to that shape (45 words a
-  paragraph at most, 130 in all), as well as to every rule the starter templates keep. Every value
-  they draw on may be blank without leaving a gap. Neither the quote nor the thank-you claims what the
-  record may not bear out: Gmail offers draft Quotations (`docstatus < 2`) and Projects of any status,
-  so the one asks about "your quote", never "the quote I sent you", and the other thanks the customer
-  for choosing us, never "now that it is finished".
-- **`ee_sign_off()`**, the sign-off: the sender's full name, title and phone from their User and
-  Employee records, one per line, or their first name alone when the draft will carry their signature
-  anyway. Escaped, because a person types their own title; never raises.
-  - **Gmail, Draft reply:** in full, because a draft the add-on makes carries no Gmail signature.
-  - **Gmail, Insert:** as the person ticks **Personal templates: sign with my title and phone**, on
-    until they untick it and then remembered in their own Apps Script user properties, but only from
-    an insert of a template that signs: `render_template` answers `signs` (`email_library.signs_off`),
-    so inserting a team template, which ignores the tick, never overwrites the choice. The compose
-    window may already hold their Gmail signature, which the add-on cannot see.
-  - **The Desk composer:** first name alone when they have an ERPNext email signature, which the
-    composer adds below the message; in full otherwise.
-
-### Changed
-
-- `addon_templates.render_template` takes `sign_off` and sets `frappe.flags.ee_sign_off` for that
-  one render, clearing it after, even when the render raises: `frappe.flags` lasts the whole request.
-- The starter seed's loop moved to `email_library.seed_templates`, which both seeds call. The patch
-  for the starters has already run wherever v1.923.0 is installed, so this changes nothing there.
-
-### For the operations manager
-
-- **Stacked on #1625 and #1627**, both merged (v1.923.0 and v1.924.0).
-- **After the deploy, two clicks on the Google side:** paste the new `Code.gs` into the Apps Script
-  project and deploy a new version (`docs/customer-email-capture.md`, "Updating the add-on for the
-  personal templates"). No new scope, so no consent-screen or Admin console step. Until then the
-  add-on asks for no sign-off and ERPNext signs by the Desk's rule.
-- **Not yet clicked through in Gmail.** Section 8 of the same document lists the check.
-
-### Notes
-
-- **Why the closing word and the sign-off share a paragraph.** `ee_sign_off()` is `""` for
-  Administrator and for a user with no name, and a paragraph of its own would then reach the customer
-  as an empty one. In one paragraph the most left over is a `<br>` at the end of the closing line,
-  which draws nothing. A caveat: the Desk's Text Editor (Quill) turns a `<br>` inside a paragraph into
-  two paragraphs when someone edits the template there and saves, so a template edited that way goes
-  back to two; the email editor keeps it as written. Only a nameless sender would see the difference.
-
-## [1.924.0] - 2026-12-15
+## [1.928.0] - 2026-12-15
 
 Marketing email campaigns, part 2: who a campaign goes to, and what its emails did. A saved
 **Campaign Audience** fills an Email Group from a recipe and a list check, opens are counted through
@@ -180,9 +122,10 @@ new Python package. Not run on a bench, and no email of any kind was sent while 
   that sends to it, so the campaign goes to who the recipe finds that day. A recipe that can find nobody
   is refused when saved. Newsletter Manager writes; Marketing Manager reads.
 - **An audience fills only its own Email Group.** A fill deletes every member the recipe does not
-  find, and frappe lets an API update or a Data Import write the read-only *Email Group* field, so an
-  audience pointed at any other group (a website sign-up list, another audience's) is refused on save
-  and on fill.
+  find, and frappe lets an API update or a Data Import write the read-only *Email Group* field. So no
+  save may set, change or clear that field: only the audience's first fill writes it, making a group
+  named after the audience, and refusing when a group of that name already exists. A fill also
+  refuses any group but its own.
 - **The refill runs under the campaign's row lock**, after the approval check, so a campaign that
   cannot start never pays for one. A refill that fails shows its error and the campaign does not
   start. (Campaigns are never scheduled: part 1 removed the newsletter app's scheduled send.)
@@ -261,8 +204,20 @@ new Python package. Not run on a bench, and no email of any kind was sent while 
   - **Leading spaces** are handled in part 1's lookups (`lower(trim(column))`). A read-only check on
     prod on 2026-12-15 found no address starting with whitespace, and none with a tab or newline, in
     Contact, Lead, Contact Email or Email Unsubscribe; Email Group Member was empty.
+- **Re-review fixes before merge.**
+  - **Approve checked only the Newsletter's own version**, and an audience is saved without touching
+    the Newsletter, so an audience widened while the approver was reading would have been approved.
+    The form now sends back the approval fingerprint it was given when it was drawn
+    (`campaign_status`), and *Approve* refuses when that is missing or no longer matches. The Draft
+    line names the audiences the approval covers.
+  - **An audience could be pointed at an existing Email Group of its own name** through an API save,
+    and a fill would then have emptied that group of everyone its recipe did not find. A save can no
+    longer set the field at all (above).
+  - **The UTM Campaign is part of the approval fingerprint**: the website links are tagged with it.
+    What the fingerprint does not cover is listed in the guide: the Email Account's footer, the
+    advertisement notice, and Newsletter fields the content prints through `{{ doc.<field> }}`.
 
-## [1.923.0] - 2026-12-15
+## [1.927.0] - 2026-12-15
 
 Marketing email campaigns from ERPNext, part 1 of the operations manager's picks in
 `docs/email-templates-plan.md` (option M1, audience (a): people the company already does business with,
@@ -333,10 +288,12 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
   to it.
 - **`email_style.wrap(..., campaign=...)`** and the campaign footer in `templates/emails/_shell.html`.
   Every other email renders exactly as before.
-- `tests/test_email_campaigns.py`, a bench-free pytest suite with its own CI step. It covers the consent
+- `tests/test_email_campaigns.py`, a bench-free pytest suite. It covers the consent
   rules, signing, both endpoints, header folding, rendering and queueing, every Newsletter action, the
   settings, and the wiring in `hooks.py` and the fixtures. `tests/test_email_design.py` gains a footer
-  case.
+  case. Its CI step is added to `.github/workflows/ci-suites.yml` at merge, because `ci.yml` is at
+  GitHub's 500 KB workflow-file limit; `tests/test_suites_are_in_ci.py` allows it to be absent until
+  then.
 
 ### Notes
 
@@ -381,6 +338,14 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
     stopped or short campaign.
   - **`/email-preferences` passes its data as `ep`.** Using `boot` replaced frappe's own page boot,
     leaving `<html lang>` empty and `frappe.sys_defaults` undefined.
+  - **A subject or content that looks like a file name is refused on save, and rendered as text if
+    one is already stored.** frappe 16.63.2's `render_template` takes one line ending in `.html`,
+    `.txt` and seven other template endings for the name of a file, whatever `is_path` says, so such
+    a subject would have failed every sending run.
+  - **The approval check compares who wrote the campaign without case or surrounding spaces**, as
+    the rule that keeps the creator fixed does.
+  - **An unsubscribe marks a group member row stored with spaces around the address**, matched as
+    the consent lookups match it.
 - **No backfill patch, on purpose.** Custom Fields from fixtures sync after patches run, so a patch in
   the same migrate cannot see the new columns. A new Select column with a default on a normal doctype
   is filled for every existing row by the `ALTER` itself. The consent check also treats a ticked box as
@@ -389,6 +354,63 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
   through profiles, a From address and Reply-To mailbox, the footer address, Postmaster Tools, a small
   first Email Group, the on switch, and each approval. Audience recipes, a list check, the Campaigns
   panel on the Contact, Lead and Account, opens and per-campaign clicks are part 2.
+## [1.926.0] - 2026-12-15
+
+Personal 1-on-1 email templates: emails a person writes to one customer that read as a note from
+them, not as a mailing. Asked for by the operations manager on 2026-12-15, on top of the template
+library (v1.923.0) and the templates in Gmail (v1.924.0), which this is stacked on. MINOR: four
+seeded templates, one Jinja global, one add-on option. Nothing is sent by any of it.
+
+### Added
+
+- **Four "Personal" templates** (`email_library.PERSONAL_TEMPLATES`, seeded insert-only by
+  `patches/seed_personal_email_templates.py`): *After our visit or call* and *Finding a time to
+  visit* (offered on a Contact or an Account), *Checking in on your quote* (a Quotation) and *Thank
+  you* (a Project). Each greets by first name, says what it has to in a few short paragraphs, leaves
+  the parts only the sender knows in [square brackets], and closes with a word and the sender's own
+  sign-off under it, one paragraph a line apart (`<p>Thanks,<br>{{ ee_sign_off() }}</p>`). No heading, bold, link, button, logo, footer or unsubscribe line, and never a
+  team or company sign-off: `tests/test_email_library.py` holds each to that shape (45 words a
+  paragraph at most, 130 in all), as well as to every rule the starter templates keep. Every value
+  they draw on may be blank without leaving a gap. Neither the quote nor the thank-you claims what the
+  record may not bear out: Gmail offers draft Quotations (`docstatus < 2`) and Projects of any status,
+  so the one asks about "your quote", never "the quote I sent you", and the other thanks the customer
+  for choosing us, never "now that it is finished".
+- **`ee_sign_off()`**, the sign-off: the sender's full name, title and phone from their User and
+  Employee records, one per line, or their first name alone when the draft will carry their signature
+  anyway. Escaped, because a person types their own title; never raises.
+  - **Gmail, Draft reply:** in full, because a draft the add-on makes carries no Gmail signature.
+  - **Gmail, Insert:** as the person ticks **Personal templates: sign with my title and phone**, on
+    until they untick it and then remembered in their own Apps Script user properties, but only from
+    an insert of a template that signs: `render_template` answers `signs` (`email_library.signs_off`),
+    so inserting a team template, which ignores the tick, never overwrites the choice. The compose
+    window may already hold their Gmail signature, which the add-on cannot see.
+  - **The Desk composer:** first name alone when they have an ERPNext email signature, which the
+    composer adds below the message; in full otherwise.
+
+### Changed
+
+- `addon_templates.render_template` takes `sign_off` and sets `frappe.flags.ee_sign_off` for that
+  one render, clearing it after, even when the render raises: `frappe.flags` lasts the whole request.
+- The starter seed's loop moved to `email_library.seed_templates`, which both seeds call. The patch
+  for the starters has already run wherever v1.923.0 is installed, so this changes nothing there.
+
+### For the operations manager
+
+- **Stacked on #1625 and #1627**, both merged (v1.923.0 and v1.924.0).
+- **After the deploy, two clicks on the Google side:** paste the new `Code.gs` into the Apps Script
+  project and deploy a new version (`docs/customer-email-capture.md`, "Updating the add-on for the
+  personal templates"). No new scope, so no consent-screen or Admin console step. Until then the
+  add-on asks for no sign-off and ERPNext signs by the Desk's rule.
+- **Not yet clicked through in Gmail.** Section 8 of the same document lists the check.
+
+### Notes
+
+- **Why the closing word and the sign-off share a paragraph.** `ee_sign_off()` is `""` for
+  Administrator and for a user with no name, and a paragraph of its own would then reach the customer
+  as an empty one. In one paragraph the most left over is a `<br>` at the end of the closing line,
+  which draws nothing. A caveat: the Desk's Text Editor (Quill) turns a `<br>` inside a paragraph into
+  two paragraphs when someone edits the template there and saves, so a template edited that way goes
+  back to two; the email editor keeps it as written. Only a nameless sender would see the difference.
 
 ## [1.925.0] - 2026-12-15
 
@@ -522,7 +544,7 @@ MINOR: four new endpoints and one patch. No schema change and no new Custom Fiel
   number**, uncapped, so a match cannot be missed in a big city. With no house number it reads
   the whole city.
 
-## [1.924.0] - 2026-12-15
+## [1.928.0] - 2026-12-15
 
 Email Templates inside Gmail, through the email capture add-on: option P2 of
 `docs/email-templates-plan.md`, picked by the operations manager on 2026-12-15. Staff write most

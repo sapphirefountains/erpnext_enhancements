@@ -19,7 +19,7 @@ curated exports and are unchanged by this scheme.
 whole file when one record names a doctype the site does not have, so a field on a doctype that
 an optional app owns would silently take every record in `custom_field.json` down with it on a
 site without that app. `custom_field_hrms.json` holds the hrms ones, and
-`custom_field_newsletter.json` (v1.923.0, the email campaign fields) the newsletter app's. Each
+`custom_field_newsletter.json` (v1.927.0, the email campaign fields) the newsletter app's. Each
 such doctype is also in the `"dt" not in` filter of the Custom Field entry in `hooks.fixtures`,
 so a re-export never pulls those records back into `custom_field.json`.
 

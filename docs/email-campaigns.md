@@ -2,7 +2,7 @@
 
 Marketing email from ERPNext, on the newsletter app's **Newsletter**, with consent, one-click
 unsubscribe, paced sending and a second person's approval. Option M1 of
-[`email-templates-plan.md`](email-templates-plan.md), parts 1 (v1.923.0) and 2 (v1.924.0), with
+[`email-templates-plan.md`](email-templates-plan.md), parts 1 (v1.927.0) and 2 (v1.928.0), with
 audience (a): people the company already does business with, opt-out. Picked by the operations
 manager on 2026-12-15.
 
@@ -11,12 +11,14 @@ manager on 2026-12-15.
 has pressed *Start sending*. No email of any kind has been sent while building this.
 
 Code: [`marketing/email_campaigns/`](../erpnext_enhancements/marketing/email_campaigns/).
-Tests: `tests/test_email_campaigns.py` (bench-free, its own CI step) and the campaign footer test
-in `tests/test_email_design.py`.
+Tests: `tests/test_email_campaigns.py` (bench-free) and the campaign footer test in
+`tests/test_email_design.py`. The suite's CI step goes into `.github/workflows/ci-suites.yml` when
+that file is split out of `ci.yml`, which is at GitHub's 500 KB limit; until then
+`tests/test_suites_are_in_ci.py` lists it as allowed to be absent.
 
 ## What the two parts add
 
-| Part 1 (v1.923.0) | Part 2 (v1.924.0) |
+| Part 1 (v1.927.0) | Part 2 (v1.928.0) |
 |---|---|
 | A "Marketing emails" consent field on Contact and Lead, with its date, source and IP | Campaign Audience: saved recipes that fill an Email Group (Account type, business size, maintenance contract, finished Project, open Opportunity, Leads) |
 | One-click unsubscribe (`List-Unsubscribe`, RFC 8058) and a footer link to `/email-preferences` | A list check on every fill: staff, blocked domains, suppliers, disabled Contacts, refusals, broken addresses, domains with no mail server, role addresses |
@@ -44,8 +46,12 @@ customer Contacts (they keep their address in `custom_email`).
    (`marketing/publish/workflow.py`): from a signed-in browser (never an API key, token or job),
    never the author, never the person who made the latest change, and only for the version they
    opened. The approval records who, when and a fingerprint of everything reviewed: subject,
-   content, sender, Reply-To, pillar, Email Groups and attachments. **Any later change to those
-   takes the approval back** and the campaign returns to Draft. Who created a campaign cannot be
+   content, sender, Reply-To, pillar, UTM Campaign, Email Groups and attachments. **Any later change
+   to those takes the approval back** and the campaign returns to Draft. It does not cover what lies
+   outside the campaign: the Email Account's own footer, the advertisement notice in Marketing Email
+   Settings, and any other Newsletter field the content prints through `{{ doc.<field> }}` (a
+   placeholder such as `{{ doc.route }}` prints a field nobody approved). Keep campaign content to the
+   person placeholders. Who created a campaign cannot be
    changed by a save, because it decides who may approve it.
 4. **Start sending** (*Send*). Allowed only for an approved, unchanged campaign while *Send
    campaigns* is on. It locks the campaign, reads it again and checks it as stored, so an edit saved
@@ -106,7 +112,7 @@ The Email Queue cannot be that memory:
 
 The rows are read-only. System Manager can list and export them; Marketing Manager can list them.
 
-From v1.924.0 each row also holds *Opened on* and *Open count* (from the pixel, see below) and
+From v1.928.0 each row also holds *Opened on* and *Open count* (from the pixel, see below) and
 *Unsubscribed on*, when the person unsubscribed through that email's link. The Contact, Lead and
 Account forms show their rows in a **Campaigns** panel: a Contact's or Lead's rows are the ones
 naming it and the ones sent to any address it holds, so an email that went to the address before the
@@ -119,10 +125,11 @@ timeline.
 
 A **Campaign Audience** is a saved recipe of who a campaign is for. It fills its own Email Group
 (named after the audience; an existing group of that name is never taken over), and a campaign picks
-it by that group. An audience fills only that group: one whose Email Group field points anywhere else
-(frappe lets an API update or a Data Import write a read-only field) is refused on save and on fill,
-because a fill deletes every member the recipe does not find and would empty, say, a website sign-up
-list. The group is filled again when someone presses *Start sending* (campaigns are never
+it by that group. An audience fills only that group. Its Email Group field is written by its first
+fill and by nothing else: a save that sets, changes or clears it is refused (frappe lets an API update
+or a Data Import write a read-only field, and a group of the audience's own name may be someone
+else's), and a fill refuses any group but its own, because a fill deletes every member the recipe
+does not find and would empty, say, a website sign-up list. The group is filled again when someone presses *Start sending* (campaigns are never
 scheduled), so the campaign goes to the people the recipe finds that day. The refill runs under the
 campaign's row lock, after the approval check; if it fails, *Start sending* shows the error and the
 campaign does not start. Consent is checked again for each address as it is queued either way.
@@ -131,7 +138,11 @@ the recipe of every audience that fills one of the campaign's Email Groups (`aud
 Change a recipe, or add or delete such an audience, and the campaign needs approving again before
 *Start sending* goes; a sending run stops a campaign whose audience changed mid-send, because a fill
 by hand would otherwise send the rest to people nobody approved. Edit an audience that an approved
-campaign uses only when that campaign should go back for approval.
+campaign uses only when that campaign should go back for approval. *Approve* checks the recipes as
+the form was given them when it was drawn: the form sends that fingerprint back, and an audience
+saved while the approver was reading (it does not touch the Newsletter, so the Newsletter's own
+version cannot show it) refuses the approval until the form is reloaded. The Draft line names the
+audiences whose recipes the approval covers.
 Newsletter Manager and System Manager
 make and fill audiences; Marketing Manager can read them. A recipe that can find nobody (no Account
 type ticked, neither Accounts nor Leads included) is refused when it is saved.
@@ -265,7 +276,7 @@ it, so a page that was never saved still sends at the declared pace. At the defa
 
 ## Editing a campaign without HTML
 
-From v1.926.0 a campaign can be written and changed in the email editor (`/desk/email-editor`, or
+From v1.929.0 a campaign can be written and changed in the email editor (`/desk/email-editor`, or
 **Edit in the email editor** on the Newsletter form): inside its shell, with pictures uploaded as public,
 re-encoded files and a preview that is *Send a test to me*'s render without the send. A campaign that
 is Sending, Sent or Stopped opens read-only, and a change to an approved one takes its approval back.
@@ -351,6 +362,18 @@ None of these is done by this change.
 - **`frm.dashboard.add_section` returns the section's body, not the section**, and frappe never resets
   form handlers. The Campaigns panel finds its section by class to replace it, and registers its
   handlers once for all three doctypes.
+- **A subject or content that looks like a file name is refused on save.** frappe 16.63.2's
+  `render_template` asks `guess_is_path` before it looks at `is_path`: one line, with a dot, whose
+  last part is `html`, `txt`, `md`, `json` or one of five other template endings, is taken for the
+  name of a file in an app. "Our spring menu.txt" as a subject would fail every run. Save refuses it
+  (`rules.file_name_problems`); one stored before that rule is rendered as text, with a line break
+  added that the subject loses again (`sending._render`).
+- **Who wrote it is compared without case or surrounding spaces**, in the approval check as in the
+  rule that keeps the creator fixed (`rules._person`). The rule lets a save store the creator
+  re-spelled, so an exact comparison would have taken the author for someone else.
+- **Unsubscribing marks a group member row stored with spaces around the address**, as the consent
+  lookups match it (`lower(trim(email))`). SQL `TRIM` takes off spaces only; tabs and line breaks
+  around an address are not matched (prod has none, checked 2026-12-15).
 - **`/email-preferences` passes its data as `ep`, not `boot`.** frappe's web pages put their own
   `boot` in the context before `get_context` runs, and `base.html` reads it for the page language,
   `frappe.boot` and `frappe.sys_defaults`.

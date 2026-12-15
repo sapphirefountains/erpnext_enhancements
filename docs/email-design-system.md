@@ -85,7 +85,7 @@ Today the customer-facing maintenance mail is Service and the contract, fountain
 and e-sign mail is Build; sales and billing mail is neutral until a document can say
 which pillar it is under.
 
-**The campaign footer.** A marketing email (v1.923.0, [`docs/email-campaigns.md`](email-campaigns.md))
+**The campaign footer.** A marketing email (v1.927.0, [`docs/email-campaigns.md`](email-campaigns.md))
 passes `campaign={"notice": ..., "unsubscribe_url": ...}` to `wrap()`. The footer then prints the
 advertisement notice (left out for a recipient who opted in), keeps the postal address, and puts an
 Unsubscribe link where every other email says "Automated notification". Those three are what
@@ -412,7 +412,7 @@ same thing twice:
 The first two travel as `sign_off` on the add-on's `render_template`, which sets
 `frappe.flags.ee_sign_off` for that one render and clears it after, even when the render raises.
 
-**Editing a template without HTML** (v1.926.0). The `/desk/email-editor` page edits any of these, and
+**Editing a template without HTML** (v1.929.0). The `/desk/email-editor` page edits any of these, and
 any campaign, as the email it is: words, placeholders as chips, a campaign's pictures. Its preview of a
 personal template is `addon_templates.render_record`, the same render the Gmail add-on inserts with.
 See [`email-editor.md`](email-editor.md).
@@ -574,7 +574,7 @@ alert also needs **Send Change Alerts**, which is off until someone ticks it.
 | Payment link | `stripe_payments/core/api.py` | Desk action | **customer** |
 | Supplier return request (PDF attached; the items table is built from the return's lines) | `inventory_enhancements/supplier_returns.py` | Desk action: Send Return Request on a Supplier Return, after the person has seen the recipient and the message | **supplier** |
 | Card declined / autopay paused | `stripe_payments/core/dunning.py` | `daily` dunning cycle | **customer** |
-| Email campaign (one email per person, the campaign footer, `List-Unsubscribe` headers; v1.923.0) | `marketing/email_campaigns/sending.py` | cron `*/10 * * * *`, once a Marketing Manager approves the Newsletter and someone starts it | **customers and leads** |
+| Email campaign (one email per person, the campaign footer, `List-Unsubscribe` headers; v1.927.0) | `marketing/email_campaigns/sending.py` | cron `*/10 * * * *`, once a Marketing Manager approves the Newsletter and someone starts it | **customers and leads** |
 
 ### `Notification` records (`fixtures/notification.json`, 19)
 

@@ -1,4 +1,4 @@
-/* Email editor (v1.926.0). Every selector under .eed- : a Desk Page's stylesheet is global once loaded. */
+/* Email editor (v1.929.0). Every selector under .eed- : a Desk Page's stylesheet is global once loaded. */
 .eed-app { max-width: 1100px; margin: 0 auto; padding: 8px 0 40px; }
 .eed-loading, .eed-empty { color: var(--text-muted); padding: 24px 4px; }
 .eed-intro { color: var(--text-muted); max-width: 720px; }

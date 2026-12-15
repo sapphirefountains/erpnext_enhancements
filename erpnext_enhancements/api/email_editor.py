@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The email editor (v1.926.0): the Desk page ``email-editor`` edits a template in place.
+"""The email editor (v1.929.0): the Desk page ``email-editor`` edits a template in place.
 
 The person who maintains the email templates is not expected to read HTML. The page shows an Email
 Template (a personal 1-on-1 or library template) or a campaign (a Newsletter) as the email it is, and

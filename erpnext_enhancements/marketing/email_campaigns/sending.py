@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""How a campaign goes out: one email per person, paced, stoppable (v1.923.0).
+"""How a campaign goes out: one email per person, paced, stoppable (v1.927.0).
 
 Sending a Newsletter here never queues the whole list. ``start`` checks the approval and marks
 the campaign Sending. ``queue_due_batches`` then runs every ten minutes (hooks.py, the
@@ -23,7 +23,7 @@ wrapped in the shell with the campaign footer (the advertisement line, the posta
 unsubscribe link), and carries ``List-Unsubscribe`` and ``List-Unsubscribe-Post`` headers for
 one-click unsubscribe.
 
-From v1.924.0 the links in the content to the company's website carry the campaign's UTM tags
+From v1.928.0 the links in the content to the company's website carry the campaign's UTM tags
 (``tracking.tag_campaign_links``), each email carries its own signed open pixel
 (``tracking.open_url``, naming its Campaign Recipient row, which is why the row is written before
 the email is rendered), and ``start`` fills every Campaign Audience the campaign sends to again
@@ -116,6 +116,20 @@ def _content(doc):
 	return doc.message or ""
 
 
+def _render(text, context):
+	"""``text`` rendered as a template, never read as the name of a file.
+
+	``frappe.render_template`` takes one line ending in .html, .txt and the like for a file name
+	whatever ``is_path`` says (``rules.looks_like_a_file_name``), and a campaign subject such as
+	"Our new menu.txt" would then fail every sending run. Save refuses such text
+	(``rules.file_name_problems``); one stored by a path that skipped it gets a line break first, which
+	the subject loses again and the HTML does not show."""
+	text = text or ""
+	if rules.looks_like_a_file_name(text):
+		text += "\n"
+	return frappe.render_template(text, context, is_path=False)
+
+
 def render_for(doc, email, person, consent_value, values, row=None):
 	"""``(subject, html)`` of the campaign as ``email`` receives it.
 
@@ -124,10 +138,10 @@ def render_for(doc, email, person, consent_value, values, row=None):
 	Raises when the wrapped email does not carry its unsubscribe link, because an email without
 	one must not go out at all: ``email_style.wrap`` returns the bare body rather than raise."""
 	context = rules.person_context(person, email)
-	subject = frappe.render_template(doc.subject or "", dict(context), is_path=False)
+	subject = _render(doc.subject, dict(context))
 	subject = " ".join(str(subject).split())
 	escaped = {key: frappe.utils.escape_html(value) for key, value in context.items()}
-	body = frappe.render_template(_content(doc), {**escaped, "doc": doc.as_dict()}, is_path=False)
+	body = _render(_content(doc), {**escaped, "doc": doc.as_dict()})
 	# Not the newsletter app's add_source: it tags only links to this ERPNext site, which GA4 never
 	# sees, with a source of its own. The website's links are the ones worth counting.
 	body = tracking.tag_campaign_links(body, doc)

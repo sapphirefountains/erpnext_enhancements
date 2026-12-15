@@ -148,9 +148,9 @@ doctype_js = {
 	# v1.861.0 -- estimating B8: View / Create > Sales Invoice on a certified Pay Application. Its own
 	# file beside the form script (the doctype-folder pay_application.js), which it does not touch.
 	"Pay Application": ["public/js/estimating/pay_application_invoice.js"],
-	# v1.923.0 -- email campaigns: the Newsletter form's campaign headline and its Approve, Stop and
+	# v1.927.0 -- email campaigns: the Newsletter form's campaign headline and its Approve, Stop and
 	# "Send a test to me" buttons (marketing/email_campaigns/newsletter.py has the rules).
-	# v1.926.0 -- the email editor: "Edit in the email editor" on the Newsletter and Email Template forms
+	# v1.929.0 -- the email editor: "Edit in the email editor" on the Newsletter and Email Template forms
 	# opens the email-editor Desk page (marketing/page/email_editor; api/email_editor.py has the rules).
 	"Newsletter": ["public/js/email_campaigns/newsletter_campaign.js", "public/js/email_editor_link.js"],
 	"Email Template": ["public/js/email_editor_link.js"],
@@ -382,7 +382,7 @@ doctype_js = {
 		# completions with expiry computed against today. The endpoint answering it
 		# had no caller until v1.334.0.
 		"public/js/training/training_customer_view.js",
-		# Email campaigns (v1.924.0): the Campaigns panel, one line per campaign email the Account's
+		# Email campaigns (v1.928.0): the Campaigns panel, one line per campaign email the Account's
 		# Contacts were sent, from the Campaign Recipient log. The same file is listed on Contact
 		# and Lead and registers its handlers once (recipients.history answers it).
 		"public/js/email_campaigns/campaign_history.js",
@@ -475,7 +475,7 @@ doctype_js = {
 		# primary_contact.js is not listed here since v1.799.1: Lead's primary_contact set
 		# (0 of 227 leads filled) is hidden by the UI field audit, so there is no field
 		# for it to fill.
-		# Email campaigns (v1.924.0): the Campaigns panel (see Customer).
+		# Email campaigns (v1.928.0): the Campaigns panel (see Customer).
 		"public/js/email_campaigns/campaign_history.js",
 	],
 	"Contact": [
@@ -494,7 +494,7 @@ doctype_js = {
 		# portals S1: also "Invite to supplier portal" on a Contact linked to a Supplier (System,
 		# Purchase and Accounts Managers), and "Invite to portal" on one linked to both.
 		"public/js/portals/contact_portal_invite.js",
-		# Email campaigns (v1.924.0): the Campaigns panel (see Customer).
+		# Email campaigns (v1.928.0): the Campaigns panel (see Customer).
 		"public/js/email_campaigns/campaign_history.js",
 	],
 	"Address": [
@@ -641,13 +641,13 @@ extend_doctype_class = {
 	# contacts_ux.AddressLinkGuard. (Since v1.869.0 a portal user cannot create an Address at all:
 	# portals.parties.has_permission.)
 	"Address": ["erpnext_enhancements.contacts_ux.AddressLinkGuard"],
-	# Email campaigns (v1.923.0): the newsletter app's Newsletter sends paced, per person, with
+	# Email campaigns (v1.927.0): the newsletter app's Newsletter sends paced, per person, with
 	# one-click unsubscribe, and only after a Marketing Manager approves it. An extension, not an
 	# override, so this app never imports the newsletter app; a site without it never loads this.
 	"Newsletter": ["erpnext_enhancements.marketing.email_campaigns.newsletter.CampaignNewsletter"],
 }
 
-# Email campaigns (v1.923.0): adds List-Unsubscribe and List-Unsubscribe-Post (RFC 8058) to a campaign
+# Email campaigns (v1.927.0): adds List-Unsubscribe and List-Unsubscribe-Post (RFC 8058) to a campaign
 # email. frappe's email_headers cannot: it puts "X-" in front of every name. Acts only on an email
 # the campaign sender flagged for exactly one recipient; every other email passes untouched.
 make_email_body_message = ["erpnext_enhancements.marketing.email_campaigns.sending.add_list_unsubscribe"]
@@ -1675,7 +1675,7 @@ doc_events = {
 			# Form kit P2-A: rental end before rental start warns once, never blocks.
 			# See utils/date_pairs.py.
 			"erpnext_enhancements.utils.date_pairs.warn_out_of_order",
-			# Email campaigns (v1.923.0): keep "Marketing emails" and the stock Unsubscribed box in
+			# Email campaigns (v1.927.0): keep "Marketing emails" and the stock Unsubscribed box in
 			# step, and stamp a change with its date and source. No-op before the field exists.
 			"erpnext_enhancements.marketing.email_campaigns.consent.on_validate",
 		],
@@ -1945,7 +1945,7 @@ doc_events = {
 			# party, so a new customer link on a Contact with a portal account gives that account nothing;
 			# staff are told so on the save that adds it.
 			"erpnext_enhancements.portals.parties.warn_granted_link_change",
-			# Email campaigns (v1.923.0): keep "Marketing emails" and the stock Unsubscribed box in
+			# Email campaigns (v1.927.0): keep "Marketing emails" and the stock Unsubscribed box in
 			# step, and stamp a change with its date and source. No-op before the field exists.
 			"erpnext_enhancements.marketing.email_campaigns.consent.on_validate",
 		],
@@ -2387,7 +2387,7 @@ scheduler_events = {
 			# File rows are the work list, so a deploy's FLUSHDB loses nothing. With nothing held (the
 			# usual state) it is one query and no job. See google_drive/project_files.py.
 			"erpnext_enhancements.google_drive.project_files.move_pending_project_files",
-			# v1.923.0 -- email campaigns: queue the next share of every Sending campaign (a sixth of
+			# v1.927.0 -- email campaigns: queue the next share of every Sending campaign (a sixth of
 			# Marketing Email Settings' hourly rate, inside its sending window), stop one the mail
 			# server refuses too much of, close one that has finished. Who is still to get it is
 			# worked out from the database each run, consent checked again, so a deploy's FLUSHDB loses

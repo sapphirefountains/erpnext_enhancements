@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Email campaigns (v1.923.0): consent, one-click unsubscribe, paced sending and approval.
+"""Email campaigns (v1.927.0): consent, one-click unsubscribe, paced sending and approval.
 
 Bench-free pytest, with its own frappe stub, so CI runs it in a ``python -m pytest`` step of its own
 (``python -m unittest`` would collect none of it).
@@ -17,7 +17,7 @@ What it holds the code to:
   one email per person with no frappe unsubscribe footer and no test counted as part of a campaign;
 * the Newsletter actions reading the saved document, never the form's copy;
 * the wiring: hooks, fixtures, the settings page, the www page and the form script;
-* from v1.924.0, audiences, the list check, opens and clicks: the recipe's bound conditions, the
+* from v1.928.0, audiences, the list check, opens and clicks: the recipe's bound conditions, the
   screening order, the DNS MX query parsed from raw bytes, the website's links tagged and nothing
   else, the signed open pixel, the Campaigns panel, and an audience's group filled to exactly its
   list when the campaign starts.
@@ -205,6 +205,15 @@ def test_approval_follows_the_social_post_rule(rules):
 	assert rules.approval_problems(doc, "approver@example.com", ["Marketing Manager"], True, False)
 	assert rules.approval_problems(doc, "author@example.com", ["Marketing Manager"], True, True)
 	assert rules.approval_problems(doc, "editor@example.com", ["Marketing Manager"], True, True)
+	# The owner rule lets a save store the owner re-spelled; the approver check reads it the same way.
+	for owner in (" Author@Example.com", "AUTHOR@EXAMPLE.COM "):
+		problems = rules.approval_problems(
+			dict(doc, owner=owner), "author@example.com", ["Marketing Manager"], True, True
+		)
+		assert any("you wrote it" in p for p in problems), owner
+	edited = dict(doc, modified_by=" Editor@Example.com")
+	problems = rules.approval_problems(edited, "editor@example.com", ["Marketing Manager"], True, True)
+	assert any("you made the latest change" in p for p in problems)
 	sent = _campaign(email_sent=1, modified_by="editor@example.com")
 	assert rules.approval_problems(sent, "approver@example.com", ["Marketing Manager"], True, True)
 	approved = _campaign(custom_campaign_status="Approved", modified_by="editor@example.com")
@@ -571,6 +580,13 @@ class FakeDB:
 				for r in self.tables["Campaign Recipient"]
 				if r.get("status") == values["failed"] and _matches(q, "email", r["email"], wanted)
 			]
+		if q.startswith("select name from `tabEmail Group Member` where unsubscribed = 0 and"):
+			wanted = {_ci(values["email"])}
+			return [
+				r["name"]
+				for r in self.tables["Email Group Member"]
+				if r["unsubscribed"] == 0 and _matches(q, "email", r["email"], wanted)
+			]
 		if q.startswith("select email from `tabEmail Group Member` where unsubscribed = 1 and"):
 			wanted = {_ci(e) for e in values["emails"]}
 			return [
@@ -793,7 +809,14 @@ def install_frappe_stub():
 
 	def render_template(template, context=None, is_path=None, safe_render=True, **k):
 		assert is_path is False, "user-written content must never be taken for a template path"
-		return jenv.from_string(template or "").render(**(context or {}))
+		# frappe 16.63.2 reads a file whenever guess_is_path says so, whatever is_path is.
+		text = template or ""
+		assert not (
+			"\n" not in text
+			and "." in text
+			and text.rsplit(".")[-1] in ("html", "css", "scss", "py", "md", "json", "js", "xml", "txt")
+		), f"frappe would read this as a file name: {text!r}"
+		return jenv.from_string(text).render(**(context or {}))
 
 	def throw(message, exc=ValidationError, title=None):
 		raise exc(message)
@@ -910,6 +933,7 @@ FRESH = (
 	PKG,
 	"erpnext_enhancements.email_style",
 	"erpnext_enhancements.marketing.doctype.marketing_email_settings",
+	"erpnext_enhancements.marketing.doctype.campaign_audience",
 )
 
 
@@ -1052,6 +1076,16 @@ def test_one_unsubscribed_record_refuses_the_address(env):
 	assert env.consent.consent_by_address(["lee@example.com"]) == {"lee@example.com": "Not asked"}
 
 
+def test_an_unsubscribe_marks_a_member_row_stored_with_spaces(env):
+	_people(env.db)
+	env.db.tables["Email Group Member"].append(
+		{"name": "EGM-4", "email": " Pat@Example.com ", "unsubscribed": 0}
+	)
+	changed = env.consent.unsubscribe("pat@example.com", "One-click unsubscribe", campaign="NEWS-1")
+	assert changed["members"] == 3
+	assert [m["unsubscribed"] for m in env.db.tables["Email Group Member"]] == [1, 1, 0, 1]
+
+
 def test_an_unsubscribe_sets_every_record_and_never_the_global_list(env):
 	_people(env.db)
 	changed = env.consent.unsubscribe(
@@ -1067,6 +1101,7 @@ def test_an_unsubscribe_sets_every_record_and_never_the_global_list(env):
 		assert row["custom_marketing_email_on"] == NOW
 	assert [m["unsubscribed"] for m in env.db.tables["Email Group Member"]] == [1, 1, 0]
 	assert env.db.tables["Email Unsubscribe"] == []
+	assert env.db.tables["Email Group Member"][0]["email"] == "pat@example.com"
 	assert not any(i.get("doctype") == "Email Unsubscribe" for i in env.frappe.inserted)
 	notes = [i for i in env.frappe.inserted if i["doctype"] == "Comment"]
 	assert len(notes) == 4 and "NEWS-1" in notes[0]["content"]
@@ -1844,7 +1879,7 @@ def test_approval_reads_the_saved_campaign_not_the_forms_copy(env, monkeypatch):
 	env.frappe.roles = ["Marketing Manager"]
 	# The request carries different content than what was saved.
 	posted = _newsletter(env, **dict(saved, subject="Something nobody reviewed"))
-	posted.approve_campaign(modified="2026-12-15 09:00:00")
+	posted.approve_campaign(modified="2026-12-15 09:00:00", fingerprint=_shown(env))
 	stored = env.frappe.docs["NEWS-1"]
 	assert stored.custom_campaign_status == "Approved"
 	assert stored.custom_approved_by == "approver@example.com"
@@ -1859,15 +1894,37 @@ def test_approval_refuses_a_stale_view_and_the_author(env, monkeypatch):
 	)
 	env.frappe.roles = ["Marketing Manager"]
 	env.frappe.session.user = "approver@example.com"
+	shown = _shown(env)
 	with pytest.raises(ValidationError, match="changed after you opened it"):
-		_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 08:59:59")
+		_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 08:59:59", fingerprint=shown)
 	env.frappe.session.user = "author@example.com"
 	with pytest.raises(ValidationError, match="you wrote it"):
-		_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 09:00:00")
+		_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 09:00:00", fingerprint=shown)
 	_browser(env, monkeypatch, value=False)
 	env.frappe.session.user = "approver@example.com"
 	with pytest.raises(ValidationError, match="signed-in browser"):
-		_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 09:00:00")
+		_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 09:00:00", fingerprint=shown)
+
+
+def _shown(env, name="NEWS-1"):
+	"""The fingerprint the form was given when it drew the campaign."""
+	return env.newsletter.campaign_status(name)["fingerprint"]
+
+
+def test_approval_refuses_what_the_form_did_not_show(env, monkeypatch):
+	_browser(env, monkeypatch)
+	env.frappe.docs["NEWS-1"] = FakeDoc(
+		**_campaign(modified="2026-12-15 09:00:00", modified_by="editor@example.com")
+	)
+	env.frappe.roles = ["Marketing Manager"]
+	env.frappe.session.user = "approver@example.com"
+	# A form open from before this rule sends no fingerprint, and another one is not this one.
+	for fingerprint in (None, "", "0" * 64):
+		with pytest.raises(ValidationError, match="changed after you opened it"):
+			_newsletter(env, name="NEWS-1").approve_campaign(
+				modified="2026-12-15 09:00:00", fingerprint=fingerprint
+			)
+	assert env.frappe.docs["NEWS-1"].get("custom_campaign_status") in (None, "", "Draft")
 
 
 def test_send_now_and_the_test_read_the_saved_campaign(env, monkeypatch):
@@ -1906,6 +1963,57 @@ def test_the_hourly_run_never_starts_a_campaign_and_clears_its_schedule(env, mon
 		doc.queue_all()
 		assert (doc.schedule_sending, doc.schedule_send) == (0, None), status
 		assert "campaigns are not scheduled" in doc.comments[-1]
+
+
+@pytest.mark.parametrize(
+	"text,looks",
+	[
+		("menu.txt", True),
+		("Our spring menu.html", True),
+		("See you at the show. Bring a friend.md", True),
+		("Version 2.json", True),
+		("Spring news", False),
+		("Spring news.", False),
+		("Prices in 2026.5 are in", False),
+		("menu.txt\nmore", False),
+		("menu.pdf", False),
+		("", False),
+		(None, False),
+	],
+)
+def test_text_that_frappe_would_take_for_a_file_name(rules, text, looks):
+	# frappe 16.63.2 guess_is_path: one line, a dot, and a template ending after the last dot.
+	assert rules.looks_like_a_file_name(text) is looks
+
+
+def test_a_save_refuses_a_subject_or_content_that_looks_like_a_file_name(env):
+	for field, value in (("subject", "Our spring menu.txt"), ("message", "templates/emails/x.html")):
+		doc = _newsletter(env, **_campaign(**{field: value}))
+		doc.get_doc_before_save = lambda: FakeDoc(**_campaign())
+		with pytest.raises(ValidationError, match="looks like a file name"):
+			doc.validate()
+	doc = _newsletter(env, **_campaign(subject="Our spring menu.txt is here"))
+	doc.get_doc_before_save = lambda: FakeDoc(**_campaign())
+	doc.validate()
+	# Only the field the content type sends as written: Markdown becomes HTML first.
+	assert env.rules.file_name_problems({"content_type": "HTML", "message_html": "x.html"})
+	assert not env.rules.file_name_problems({"content_type": "HTML", "message": "x.html"})
+	assert not env.rules.file_name_problems({"content_type": "Markdown", "message_md": "menu.md"})
+
+
+def test_a_stored_file_name_subject_is_sent_as_written(env):
+	# One saved before the rule, or by a path that skipped validate: rendered as text, never as a file.
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env)
+	doc.subject = "News for {{ first_name }} in menu.txt"
+	doc.message = "<p>Hi {{ first_name }}, the menu is in menu.html"
+	person = env.consent.people(["pat@example.com"])["pat@example.com"]
+	subject, body = env.sending.render_for(
+		doc, "pat@example.com", person, "Not asked", env.sending.settings()
+	)
+	assert subject == "News for Pat in menu.txt"
+	assert "Hi Pat, the menu is in menu.html" in body
 
 
 def test_a_save_cannot_schedule_a_campaign(env):
@@ -2030,7 +2138,7 @@ def test_the_hooks_wire_every_piece():
 	assert f"{PKG}.sending.queue_due_batches" in hooks["scheduler_events"]["cron"]["*/10 * * * *"]
 	for doctype in ("Contact", "Lead"):
 		assert f"{PKG}.consent.on_validate" in hooks["doc_events"][doctype]["validate"]
-	# The campaign form's own script, and (v1.926.0) the email editor's "Edit in the email editor" button.
+	# The campaign form's own script, and (v1.929.0) the email editor's "Edit in the email editor" button.
 	scripts = hooks["doctype_js"]["Newsletter"]
 	assert scripts == ["public/js/email_campaigns/newsletter_campaign.js", "public/js/email_editor_link.js"]
 	for script in scripts:
@@ -2114,7 +2222,7 @@ def test_nothing_writes_a_global_unsubscribe_or_a_single_value():
 		source = path.read_text(encoding="utf-8")
 		code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#"))
 		code = re.sub(r'"""[\s\S]*?"""', "", code)
-		# Reading it is allowed: an audience leaves those addresses out (audiences.py, v1.924.0).
+		# Reading it is allowed: an audience leaves those addresses out (audiences.py, v1.928.0).
 		code = re.sub(r'"select [^"]*from `tabEmail Unsubscribe` [^"]*"', "", code)
 		assert "set_single_value" not in code, path.name
 		if path.name != "consent.py":
@@ -2150,7 +2258,7 @@ def test_the_form_script_is_wrapped_and_calls_by_name():
 	assert "frm.call(" not in script
 
 
-# --- audiences, the list check and tracking (v1.924.0) -------------------------------------------
+# --- audiences, the list check and tracking (v1.928.0) -------------------------------------------
 
 
 @pytest.fixture()
@@ -2402,7 +2510,7 @@ def test_mail_lookups_use_the_cache_and_never_block_past_the_deadline(mx, monkey
 	assert got == {"cached.example": False, "new.example": None}
 
 
-# --- opens, clicks, the Campaigns panel and audiences, wired (v1.924.0) ---------------------------
+# --- opens, clicks, the Campaigns panel and audiences, wired (v1.928.0) ---------------------------
 
 
 def test_the_open_pixel_counts_a_signed_open_and_always_answers_with_the_image(env):
@@ -2826,6 +2934,60 @@ def test_a_campaign_without_an_audience_keeps_its_fingerprint(rules):
 	assert rules.approval_hash(widened) != rules.approval_hash(
 		{**doc, rules.AUDIENCE_RECIPES: {"A": {"include_leads": 0}}}
 	)
+
+
+def test_an_audience_widened_while_the_approver_reads_is_not_approved(env, monkeypatch):
+	_browser(env, monkeypatch)
+	audience, doc = _audience_campaign(env, monkeypatch, status="Draft")
+	doc.custom_approved_by = doc.custom_approval_hash = None
+	doc.modified, doc.modified_by = "2026-12-15 09:00:00", "editor@example.com"
+	env.frappe.roles = ["Marketing Manager"]
+	env.frappe.session.user = "approver@example.com"
+	status = env.newsletter.campaign_status("NEWS-1")
+	assert status["audiences"] == ["Maintenance customers"]
+	# The author widens the audience while the approver reads; the Newsletter itself is untouched.
+	audience.relationship = "Any Account"
+	with pytest.raises(ValidationError, match="changed after you opened it"):
+		_newsletter(env, name="NEWS-1").approve_campaign(
+			modified="2026-12-15 09:00:00", fingerprint=status["fingerprint"]
+		)
+	assert doc.custom_campaign_status == "Draft" and doc.db_sets == []
+	# Reloaded, the form shows the audience as it now stands, and that can be approved.
+	_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 09:00:00", fingerprint=_shown(env))
+	assert doc.custom_campaign_status == "Approved"
+	assert not env.rules.approval_stale(env.audiences.reviewed(doc))
+
+
+def _audience_controller(**values):
+	module = importlib.import_module(
+		"erpnext_enhancements.marketing.doctype.campaign_audience.campaign_audience"
+	)
+	return module.CampaignAudience(
+		doctype="Campaign Audience", name="Newsletter", audience_name="Newsletter", **_NARROW, **values
+	)
+
+
+def test_a_save_never_points_an_audience_at_a_group(env):
+	# A sign-up list called "Newsletter" exists before an audience of that name does; a fill deletes
+	# every member its recipe does not find, so naming it on insert would empty that list.
+	with pytest.raises(ValidationError, match="cannot set, change or clear"):
+		_audience_controller(email_group="Newsletter", __islocal=1).validate()
+	_audience_controller(__islocal=1).validate()
+	# Saved, its group is the one its first fill made: a save keeps it as it is.
+	for before, after in ((None, "Newsletter"), ("Newsletter", None), ("Newsletter", "Other")):
+		doc = _audience_controller(email_group=after)
+		doc.get_doc_before_save = lambda before=before: FakeDoc(email_group=before)
+		with pytest.raises(ValidationError, match="cannot set, change or clear"):
+			doc.validate()
+	doc = _audience_controller(email_group="Newsletter")
+	doc.get_doc_before_save = lambda: FakeDoc(email_group="Newsletter")
+	doc.validate()
+	# With no before-copy, the stored row decides, never the request.
+	env.db.tables["Campaign Audience"].append({"name": "Newsletter", "email_group": None})
+	doc = _audience_controller(email_group="Newsletter")
+	doc.get_doc_before_save = lambda: None
+	with pytest.raises(ValidationError, match="cannot set, change or clear"):
+		doc.validate()
 
 
 def test_the_recipe_fields_are_the_audiences_choices(env):
