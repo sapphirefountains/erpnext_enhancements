@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.927.2] - 2026-12-15
+
+A prod deploy that reads its token without python3. The first approved prod build under the approval
+gate (46fca47, v1.927.0) stopped about a minute in, before it touched the VM:
+`cloudbuild_deploy.sh: 58: python3: not found`, then "could not get a read token for this trigger's
+repository … reading the read token out of the connection's answer failed". Nothing on prod changed.
+It was the first build with the pin switched on (`_TARGET=prod`, v1.877.0, reading main with the
+read token since v1.880.0), and every pinned build stops the same way, so retrying it or approving
+another waiting build could not help.
+
+The cause: the build step runs in `google/cloud-sdk:latest`, and that image has no `python3` on its
+PATH. gcloud runs on a Python of its own, which is why every `gcloud` call before line 58 worked. The
+tests never saw it because they run the script on a CI runner, where `python3` is always there.
+
+### Fixed
+
+- **`infra/deploy/cloudbuild_deploy.sh` reads the read token with `sed`** from the connection's JSON
+  answer (one line or several), so the build container runs no Python at all. The shape check that
+  follows is unchanged: an answer `sed` cannot read is still a refusal with nothing changed, now
+  worded "held no token of the expected shape". The token still travels on standard input only.
+- **`infra/cloudbuild-upstream-auto.yaml` runs `upstream_auto.py` on the Python gcloud names**
+  (`gcloud info --format='value(basic.python_location)'`) when the image has no `python3`. The
+  scheduled Frappe/ERPNext update runs in the same image and would have stopped on its first run
+  with "python3: command not found". With neither, or with gcloud failing, it refuses in words
+  before it starts. It also sets `SSL_CERT_FILE` to the image's certificate bundle (the one curl uses)
+  unless something set it already, because gcloud's Python carries its own OpenSSL, which may not look
+  in Debian's store, and `upstream_auto.py` makes its HTTPS calls with urllib. A read-only
+  probe build in the same image found gcloud's Python at
+  `/usr/lib/google-cloud-sdk/platform/bundledpythonunix/bin/python3` (3.14.11), and every module
+  `upstream_auto.py` imports loads with it; it uses the standard library only.
+
+### Tests
+
+- `ProdPinTests` runs the pin with `python3` and `python` that fail as they do in the image, and
+  with an answer over several lines; a new check fails the build if the deploy script runs Python
+  in the build container again. The "answer is not JSON" case now expects the shape refusal.
+- `test_upstream_auto` runs the step's last lines under bash with a PATH holding only a stand-in
+  gcloud, and they reach the Python gcloud names.
+
 ## [1.927.1] - 2026-12-15
 
 CI on GitHub Free: cut what costs and protects nothing, and measure what is left. The repository goes

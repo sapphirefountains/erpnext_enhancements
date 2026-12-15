@@ -42,6 +42,13 @@ steps:
       - 'TEST_ZONE=$_TEST_VM_ZONE'
       - 'DRY_RUN=$_DRY_RUN'
       - 'SSH_KEY_FILE=/root/.ssh/id_rsa'
+    # This image has no python3 on its PATH: gcloud runs on a Python of its own, and the deploy
+    # build's first approved prod run stopped on "python3: not found" (v1.927.2). So the script runs
+    # on python3 where there is one and otherwise on the Python gcloud names, which is there whenever
+    # gcloud is; upstream_auto.py uses the standard library only. A failing gcloud leaves PY blank,
+    # which the next line refuses in words. gcloud's Python carries its own OpenSSL, which may not look
+    # in Debian's certificate store, while upstream_auto.py's HTTPS calls (urllib) use the default
+    # store: so SSL_CERT_FILE names the bundle curl uses here, when the image has it and nothing set it.
     args:
       - '-c'
       - |
@@ -50,7 +57,12 @@ steps:
         echo "$$DEPLOY_SSH_KEY" > /root/.ssh/id_rsa
         chmod 600 /root/.ssh/id_rsa
         ssh-keygen -y -f /root/.ssh/id_rsa > /root/.ssh/id_rsa.pub 2>/dev/null
-        exec python3 infra/upstream_auto.py run
+        PY=$(command -v python3 || gcloud info --format='value(basic.python_location)') || PY=""
+        [ -x "$$PY" ] || { echo "❌  no Python 3 in this build image, so the update cannot run. Nothing was changed."; exit 1; }
+        if [ -z "$${SSL_CERT_FILE:-}" ] && [ -r /etc/ssl/certs/ca-certificates.crt ]; then
+          export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+        fi
+        exec "$$PY" infra/upstream_auto.py run
 
 # 10800s: two updates of up to 3300s each (infra/cloudbuild-upstream.yaml's budget), two health
 # checks of up to 1100s, the records, the checks and the pre-flight report's shallow fetches, with
