@@ -139,6 +139,45 @@ if command -v mysqld &>/dev/null; then
   systemctl start mariadb 2>/dev/null || true
 fi
 
+# ── Each account sees only its own processes ─────────────
+# Hardening: by default every account on the VM can read every other account's processes, command
+# lines included. proc_hidepid.sh, from the app checkout like the files below, mounts /proc with
+# hidepid=invisible once the services that must still see every process carry its exempt group,
+# and keeps systemd's process lists to root. It runs at every boot and is deliberately not in
+# /etc/fstab, so the instance metadata attribute proc-hidepid=off and a reset always undo the
+# mount, with no sign-in needed. Since that attribute is the way back, only a clear answer hides
+# anything: a 404 (no attribute) or a value other than off, within 3 tries. An unclear answer
+# leaves every process visible for this boot, as before v1.921.0, and says so.
+# Runbook: infra/docs/process-privacy.md. (No brace-style shell variables or percent-brace
+# sequences here: this file is a Terraform templatefile, hence curl -i and awk, as for bench-hold.)
+PROC_HIDEPID=/home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/proc_hidepid.sh
+PROC_HIDEPID_SWITCH=""
+PROC_HIDEPID_TRY=0
+while [ "$PROC_HIDEPID_TRY" -lt 3 ]; do
+  PROC_HIDEPID_TRY=$((PROC_HIDEPID_TRY + 1))
+  PROC_HIDEPID_RESP=$(curl -s -i -m 5 -H "Metadata-Flavor: Google" \
+    "http://metadata.google.internal/computeMetadata/v1/instance/attributes/proc-hidepid" 2>/dev/null || true)
+  PROC_HIDEPID_CODE=$(printf '%s\n' "$PROC_HIDEPID_RESP" | head -n 1 | awk '{print $2}')
+  if [ "$PROC_HIDEPID_CODE" = "200" ]; then
+    PROC_HIDEPID_SWITCH=$(printf '%s' "$PROC_HIDEPID_RESP" | tail -n 1 | tr -d '\r')
+    break
+  elif [ "$PROC_HIDEPID_CODE" = "404" ]; then
+    PROC_HIDEPID_SWITCH=unset
+    break
+  fi
+  [ "$PROC_HIDEPID_TRY" -lt 3 ] && sleep 2
+done
+if [ -z "$PROC_HIDEPID_SWITCH" ]; then
+  echo "[$(date)] WARNING: could not read proc-hidepid from the metadata server after 3 tries; every process stays visible to every account this boot"
+elif [ "$PROC_HIDEPID_SWITCH" = "off" ]; then
+  echo "[$(date)] proc-hidepid=off in the instance metadata: every process stays visible to every account"
+elif [ -f "$PROC_HIDEPID" ]; then
+  bash "$PROC_HIDEPID" ||
+    echo "[$(date)] WARNING: processes are not hidden from other accounts; see infra/docs/process-privacy.md"
+else
+  echo "[$(date)] WARNING: $PROC_HIDEPID is missing; processes are not hidden from other accounts"
+fi
+
 # ── pyarrow's allocator ──────────────────────────────────
 # On 2026-12-01 pyarrow 25 segfaulted the development server fifteen times, and each crash took the
 # whole bench and both Redis instances down. ARROW_DEFAULT_MEMORY_POOL=system stopped it. The operations manager set it

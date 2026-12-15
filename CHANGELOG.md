@@ -7,6 +7,111 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.921.0] - 2026-12-15
+
+Hardening: on the VMs, each account now sees only its own processes. Out of the box, Debian lets
+every account read every other account's processes, command lines included. Two things stop that:
+- `/proc` mounted with `hidepid=invisible`;
+- a D-Bus policy that keeps systemd's own process lists to root.
+
+MINOR: a new root script, a startup-script step and a new key in `bench_update.sh state`. Nothing
+changes on a VM until the operations manager runs the script there (TEST first, then production)
+or a Terraform apply carries the new startup script. No schema change, no patch.
+
+### Security
+
+- **`infra/configs/proc_hidepid.sh`** (new, run as root) mounts `/proc` with
+  `hidepid=invisible,gid=<procview>`. A process's `/proc` entry is then visible only to its own
+  account, to root holding `CAP_SYS_PTRACE`, and to the group `procview`.
+  - **Why the group.** systemd treats a system-wide `hidepid` as unsupported, because a root
+    service without `CAP_SYS_PTRACE` is shut out with everyone else.
+    - systemd-logind is one: its `CapabilityBoundingSet` at systemd 252 (Debian 12) lacks it, and it
+      must see the process an SSH sign-in comes from.
+    - polkit, where it is installed, must see the process that asks it.
+  - **What the script does first.** It gives both services the group through a drop-in
+    (`SupplementaryGroups=procview`).
+    - polkitd switches to its own account itself and resets its groups from `/etc/group` as it does
+      (polkit 122, `become_user`), so the drop-in alone would not reach it. Its account joins the
+      group as well.
+    - The script restarts whatever it changed. It remounts `/proc` only once every running one of
+      them carries the group.
+    - A refusal leaves `/proc` as it was. So does a main process that systemd cannot report: an
+      unanswered question is not taken for a stopped service.
+- **systemd's own process lists go to root alone.**
+  - hidepid alone would not hide a command line. PID 1 lists any unit's processes, each with its
+    command line, to any account that calls `GetUnitProcesses` or a unit's `GetProcesses` over
+    D-Bus. systemd 252's own bus policy allows both to every account, and PID 1 reads the command
+    lines as root (`append_process`, `src/core/dbus-unit.c`).
+  - The script writes `/etc/dbus-1/system.d/procview-systemd1.conf`, which denies both methods in
+    the default context, and reloads dbus.
+    - dbus 1.14 reads `/etc/dbus-1/system.d` after systemd's policy in `/usr/share`, so the denial
+      wins for every account.
+    - systemd's own `user="root"` policy is applied after every default one, so root is still
+      answered.
+  - After the remount, the script asks for a process list as `nobody` and as root. It fails unless
+    `nobody` is refused and root is answered: a bus that answers nobody at all proves nothing.
+  - As a plain account, `systemctl status` and `loginctl` now show no process list. `sudo` does.
+- **What else was checked: nothing else needs an exception.**
+  - The Google guest agent and its siblings, the OS Config agent and both Ops Agent subagents run as
+    root with no capability limit.
+  - journald and systemd itself hold `CAP_SYS_PTRACE`.
+  - sshd, cron and `sudo` (the deploy account's `sudo -u frappe` too) run as root, and their PAM
+    session reaches logind, which has the group.
+  - fail2ban is not installed.
+  - Every bench process (honcho, gunicorn, workers, Redis) runs as `frappe` and reads only
+    `frappe`'s own processes, frappe 16.63.2 included. systemd does the restarts.
+  - The table is in the runbook.
+- **Runbook process checks now run under `sudo`, with `-l`, not `-a`.**
+  - Under hidepid a plain account sees only its own processes. So every "nothing is running" check
+    would pass whatever was running:
+    - "no development server: good" (`production-web-tier.md`, `test-environment.md`);
+    - the guard in front of TEST's `webserver_host` change, which exists to refuse while a
+      development server runs;
+    - `docs/error-log-runbook.md`'s stale-lock check, whose "no matching process" leads to deleting
+      the lock. Its `ps aux` is gone too.
+  - `-l` prints a process's ID and name, never its arguments.
+  - Each pattern brackets a letter (`[f]rappe serve`). Under `sudo` the pattern is also on `sudo`'s
+    own command line, so `pgrep -f` would always find it, and a guard would never let anyone
+    through.
+- **`startup_script.sh` runs the script at every boot**, from the app checkout like the realip and
+  Ops Agent files.
+  - It is deliberately **not** in `/etc/fstab`. A boot that went wrong with an fstab entry would go
+    wrong at every boot after, and only a sign-in could take it out.
+  - Instead, the instance metadata attribute `proc-hidepid=off` and a reset always undo the mount,
+    with no sign-in.
+  - That attribute is the way back, so only a clear answer hides anything: a 404 (no attribute) or
+    any other value, within 3 tries, read with `curl -i` as `bench-hold` is. An unclear answer
+    leaves every process visible for that boot and logs a WARNING.
+  - A failure is a WARNING in `/var/log/startup-script.log`, never the end of the boot.
+  - `--off` undoes both halves at once.
+- **`bench_update.sh state`** carries `"proc"` in its bench line. It only reports. Nothing refuses
+  on it. The values:
+  - `hidden`: both halves are in place;
+  - `partly`: `/proc` is hidden but the bus policy is missing;
+  - `visible`;
+  - `unknown`: `findmnt` cannot say.
+- **Runbook:** `infra/docs/process-privacy.md`.
+  - TEST first, from a second SSH session while the first stays open.
+  - Then production, then the Terraform apply of both states so a reboot keeps it.
+  - It holds the commands to hide processes, to check, and to undo: `--off`, or the metadata switch
+    with a reset.
+- **Tests.**
+  - `tests/test_proc_hidepid.py` (new, its own CI step) runs the script against stand-ins for
+    systemctl, busctl, runuser, mount, findmnt, getent, groupadd and gpasswd, a scratch `/proc`, and
+    scratch `/etc/systemd/system` and `/etc/dbus-1/system.d`.
+    - It covers the order: group, membership, drop-in, restart, gate, mount, bus policy.
+    - It covers refusals: logind or polkitd lacking the group, an unreadable main process, a bus
+      that ignores the policy or answers nobody, and a failed write that must leave no temporary
+      file behind.
+    - It covers a second run that changes only the mount, `--check`, `--off` and root.
+    - It parses the policy file.
+    - It runs the startup-script block against a stand-in metadata server (404, a value, `off`, no
+      answer, a 503), and runs shellcheck.
+    - It holds every runbook under `infra/docs` and `docs` to `sudo pgrep`, no printed arguments,
+      and a pattern that cannot match `sudo` itself.
+  - `tests/test_upstream_auto.py` gains `state`'s `proc` key, and holds its policy path to the
+    script's.
+
 ## [1.920.1] - 2026-12-15
 
 Every save of a Travel Trip failed after prod's upgrade to frappe 16.63.2 / erpnext 16.62.0 on
