@@ -1838,3 +1838,7 @@ erpnext_enhancements.patches.backfill_time_clock_notice_defaults
 # when no template of that name exists, so an edited one is never put back. A template whose reference DocType the
 # site lacks is skipped and named. Nothing is sent by seeding them. Cannot raise, safe twice, prints what it did.
 erpnext_enhancements.patches.seed_starter_email_templates
+# v1.925.0 -- personal 1-on-1 Email Templates (email_library.PERSONAL_TEMPLATES, the operations manager 2026-12-15):
+# four "Personal - ..." templates that read as a note from the sender and sign off with their own name, title and
+# phone. Each ONLY when no template of that name exists. Nothing is sent by seeding them. Cannot raise, safe twice.
+erpnext_enhancements.patches.seed_personal_email_templates

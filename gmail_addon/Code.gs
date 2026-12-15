@@ -17,6 +17,9 @@
  *   the person against a record of the thread's Account. Nothing is sent or stored: the person edits
  *   the draft and sends it from Gmail. The compose window shares only the draft's recipients
  *   (draftAccess METADATA), and the add-on writes into a draft only when the person presses a button.
+ * - Personal templates (v1.925.0) sign with the person's own name, title and phone. A reply draft
+ *   made here carries no Gmail signature, so it signs in full; Insert asks, because the draft may
+ *   already hold the person's signature, and remembers the answer in their user properties.
  * - The ERPNext site is https://erp.sapphirefountains.com unless the script property ERP_URL
  *   names another (the TEST site, for a test deployment). Both are in appsscript.json's
  *   urlFetchWhitelist; any other address is refused by Apps Script itself.
@@ -197,9 +200,15 @@ function onDraftReplyAll(e) {
   return draftReply_(e, true);
 }
 
-/** "Insert": the rendered template goes in at the cursor of the open draft, with its subject if asked. */
+/**
+ * "Insert": the rendered template goes in at the cursor of the open draft, with its subject if asked.
+ * The draft may already hold the person's Gmail signature, so a personal template signs with their
+ * title and phone only when the tick says so; the choice is remembered for next time.
+ */
 function onInsertTemplate(e) {
-  var r = call_("render_template", { choice: input_(e, "template_choice") });
+  var signOff = input_(e, "full_sign_off") === "1" ? "full" : "name";
+  rememberSignOff_(signOff);
+  var r = call_("render_template", { choice: input_(e, "template_choice"), sign_off: signOff });
   if (!r.ok) return notify_(r.message || "Something went wrong.");
   var builder = CardService.newUpdateDraftActionResponseBuilder().setUpdateDraftBodyAction(
     CardService.newUpdateDraftBodyAction()
@@ -213,7 +222,8 @@ function onInsertTemplate(e) {
 }
 
 function draftReply_(e, all) {
-  var r = call_("render_template", { choice: input_(e, "template_choice") });
+  // A draft made here carries no Gmail signature, so a personal template signs in full.
+  var r = call_("render_template", { choice: input_(e, "template_choice"), sign_off: "full" });
   // A compose action must answer with a draft; an error is shown to the person by Gmail.
   if (!r.ok) throw new Error(r.message || "ERPNext could not render that template.");
   GmailApp.setCurrentMessageAccessToken(e.gmail.accessToken);
@@ -234,6 +244,26 @@ function replyTarget_(open) {
     if (me && String(messages[i].getFrom() || "").toLowerCase().indexOf(me) < 0) return messages[i];
   }
   return open;
+}
+
+/**
+ * How the person last chose to sign a personal template on Insert, kept in their own user
+ * properties. "full" until they untick it; a storage failure never blocks an insert.
+ */
+function rememberedSignOff_() {
+  try {
+    return PropertiesService.getUserProperties().getProperty("sign_off") === "name" ? "name" : "full";
+  } catch (err) {
+    return "full";
+  }
+}
+
+function rememberSignOff_(value) {
+  try {
+    PropertiesService.getUserProperties().setProperty("sign_off", value);
+  } catch (err) {
+    // Remembering is a convenience; the insert goes ahead either way.
+  }
 }
 
 /** The draft's To and Cc, which Gmail shares with draftAccess METADATA. */
@@ -441,6 +471,12 @@ function templateCard_(r, mode, recipientsJson) {
           .setType(CardService.SelectionInputType.CHECK_BOX)
           .setFieldName("use_subject")
           .addItem("Use the template's subject", "1", true)
+      );
+      section.addWidget(
+        CardService.newSelectionInput()
+          .setType(CardService.SelectionInputType.CHECK_BOX)
+          .setFieldName("full_sign_off")
+          .addItem("Sign with my title and phone (untick if your Gmail signature has them)", "1", rememberedSignOff_() === "full")
       );
       section.addWidget(button_("Insert", "onInsertTemplate", {}, true));
     } else {

@@ -18,47 +18,9 @@ presses Send. Cannot raise (a failure is logged and the rest still go in), safe 
 what it did.
 """
 
-import frappe
-
-from erpnext_enhancements.email_library import STARTER_TEMPLATES
+from erpnext_enhancements.email_library import STARTER_TEMPLATES, seed_templates
 
 
 def execute():
-	if not frappe.db.exists("DocType", "Email Template"):
-		print("seed_starter_email_templates: no Email Template doctype, nothing done")
-		return
-	created, kept, skipped, failed = [], [], [], []
-	for template in STARTER_TEMPLATES:
-		name = template["name"]
-		try:
-			if frappe.db.exists("Email Template", name):
-				kept.append(name)
-				continue
-			reference = template.get("reference_doctype")
-			if reference and not frappe.db.exists("DocType", reference):
-				skipped.append(name)
-				continue
-			frappe.get_doc(
-				{
-					"doctype": "Email Template",
-					"subject": template["subject"],
-					"reference_doctype": reference,
-					"use_html": 0,
-					"response": template["response"],
-				}
-			).insert(ignore_permissions=True, set_name=name)
-			created.append(name)
-		except Exception:
-			failed.append(name)
-			frappe.log_error(
-				title="Seed starter Email Templates",
-				message=(
-					f"Could not create the Email Template {name!r}. The other starter templates are "
-					"unaffected; this one can be added by hand from email_library.STARTER_TEMPLATES.\n\n"
-					+ frappe.get_traceback()
-				),
-			)
-	print(
-		f"seed_starter_email_templates: created {len(created)}, already there {len(kept)}, "
-		f"skipped (no such doctype) {skipped or 0}, failed {failed or 0}"
-	)
+	# v1.925.0: the loop moved to email_library.seed_templates, which the personal seed shares.
+	seed_templates(STARTER_TEMPLATES, "seed_starter_email_templates")

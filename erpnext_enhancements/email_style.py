@@ -585,6 +585,15 @@ def ee_person(person, part="first"):
 	return person_name(person, part)
 
 
+def ee_sign_off():
+	"""``<p>{{ ee_sign_off() }}</p>``: how the person writing signs a personal template (v1.925.0).
+	Their full name, title and phone on separate lines, or their first name alone when the draft
+	already carries their signature. Escaped HTML; never raises; never a company name."""
+	from erpnext_enhancements.email_library import sign_off
+
+	return sign_off()
+
+
 def ee_sender_phone():
 	"""The phone a customer can reach the person writing on, or ``""``."""
 	from erpnext_enhancements.email_library import sender_phone

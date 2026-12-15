@@ -143,7 +143,7 @@ def _dispatch(action, user, cfg, p):
 			user, cfg, messages=p.get("messages"), recipients=p.get("recipients"), account=p.get("account")
 		)
 	if action == "render_template":
-		return addon_templates.render_template(user, choice=p.get("choice"))
+		return addon_templates.render_template(user, choice=p.get("choice"), sign_off=p.get("sign_off"))
 	raise capture.CaptureRefused("bad_request", _("Unknown action."))
 
 

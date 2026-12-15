@@ -3104,6 +3104,10 @@ jinja = {
 		"erpnext_enhancements.email_style.ee_sender_phone",
 		"erpnext_enhancements.email_style.ee_person",
 		"erpnext_enhancements.email_style.ee_date",
+		# v1.925.0: the personal 1-on-1 templates' sign-off, <p>{{ ee_sign_off() }}</p>: the sender's full
+		# name, title and phone, or their first name when the draft already carries their signature (the
+		# Gmail add-on's tick, else whether they have an ERPNext email signature). Escaped; never raises.
+		"erpnext_enhancements.email_style.ee_sign_off",
 		# The letterhead logo URL. Computed in Python because it must be
 		# absolute (an email client has no site origin) and cache-busted with
 		# the deploy token, which is www/ page context, not a Jinja global.

@@ -35,6 +35,7 @@ from html import unescape
 import frappe
 from frappe import _
 
+from erpnext_enhancements import email_library
 from erpnext_enhancements.crm_enhancements import email_capture as capture
 from erpnext_enhancements.crm_enhancements import email_capture_rules as rules
 
@@ -186,14 +187,18 @@ def templates(user, cfg, messages=None, recipients=None, account=None):
 	}
 
 
-def render_template(user, choice=None, template=None, doctype=None, name=None):
+def render_template(user, choice=None, template=None, doctype=None, name=None, sign_off=None):
 	"""The add-on's ``render_template``: ``{"ok", "subject", "html", "text"}`` for one template and
 	one record, rendered as the person. ``choice`` is a ``templates`` value, or pass the three parts.
 
 	Every check runs before the record is loaded: the template must exist, be readable and be offered
 	in Gmail; a record must be of the template's DocType (or a Contact or Account for one with none)
 	and readable by the person. The record's fields reach the template only after frappe's field-level
-	read permissions have removed the ones the person cannot read. Nothing is stored."""
+	read permissions have removed the ones the person cannot read. Nothing is stored.
+
+	``sign_off`` is how a personal template signs (``email_library.SIGN_OFF_MODES``): ``"full"`` for a
+	reply draft, which Gmail makes without the person's signature, and what the person ticked for an
+	insert into a draft that may already carry it. Anything else leaves the Desk's own rule."""
 	if isinstance(choice, str) and choice:
 		parts = choice.split(SEP, 2)
 		if len(parts) != 3:
@@ -220,7 +225,12 @@ def render_template(user, choice=None, template=None, doctype=None, name=None):
 			"bad_request", _("This template needs a {0} to draw on.").format(_(reference))
 		)
 
-	formatted = doc.get_formatted_email(context)
+	# Set for this one render and cleared after it: frappe.flags lives for the whole request.
+	frappe.flags.ee_sign_off = sign_off if sign_off in email_library.SIGN_OFF_MODES else None
+	try:
+		formatted = doc.get_formatted_email(context)
+	finally:
+		frappe.flags.ee_sign_off = None
 	html = formatted.get("message") or ""
 	return {"ok": True, "subject": formatted.get("subject") or "", "html": html, "text": plain_text(html)}
 

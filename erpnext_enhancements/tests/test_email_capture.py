@@ -241,6 +241,7 @@ def install_frappe_stub():
 	frappe.parse_json = lambda value: json.loads(value) if isinstance(value, str) else value
 	frappe.enqueue = lambda *a, **k: None
 	frappe.session = types.SimpleNamespace(user="Guest")
+	frappe.flags = _Dict()
 	frappe.local = types.SimpleNamespace(form_dict=_Dict(id_token="x", payload="customer email"))
 
 	def set_user(user):
@@ -1950,6 +1951,49 @@ def test_render_template_drops_fields_the_person_cannot_read(env, templates_worl
 	templates_world.t.render_template(STAFF, choice=choice)
 	context = next(c for c in templates_world.template_calls if c[0] == "render")[2]
 	assert context["grand_total"] == "permlevel-total" and context["items"][0]["rate"] == "permlevel-rate"
+
+
+def test_render_template_sets_the_sign_off_for_that_render_only(env, templates_world, monkeypatch):
+	# frappe.flags lasts the whole request, so a sign-off left behind would sign the next render too.
+	seen = []
+
+	def render(self, context):
+		seen.append(env.frappe.flags.get("ee_sign_off"))
+		if context.get("boom"):
+			raise RuntimeError("render failed")
+		return {"subject": "s", "message": "<p>x</p>"}
+
+	monkeypatch.setattr(_Template, "get_formatted_email", render)
+	choice = "Sales - Thanks for reaching out::::"
+	for asked, expected in (("name", "name"), ("full", "full"), ("anything", None), (None, None)):
+		templates_world.t.render_template(STAFF, choice=choice, sign_off=asked)
+		assert seen[-1] == expected and env.frappe.flags.get("ee_sign_off") is None
+	monkeypatch.setattr(templates_world.t, "merge_fields", lambda record: {"boom": 1})
+	with pytest.raises(RuntimeError):
+		templates_world.t.render_template(
+			STAFF, choice="Sales - Your quote::Quotation::SAL-QTN-0001", sign_off="name"
+		)
+	assert env.frappe.flags.get("ee_sign_off") is None, "a failed render left the sign-off set"
+
+
+def test_the_add_on_asks_for_a_full_sign_off_on_a_reply_and_the_ticked_one_on_insert(env, monkeypatch):
+	code = (ADDON / "Code.gs").read_text(encoding="utf-8")
+	bare = re.sub(r"/\*.*?\*/", "", code, flags=re.DOTALL)
+	bare = re.sub(r"^\s*//.*$", "", bare, flags=re.MULTILINE)
+	reply = bare.split("function draftReply_(", 1)[1].split("\nfunction ", 1)[0]
+	insert = bare.split("function onInsertTemplate(", 1)[1].split("\nfunction ", 1)[0]
+	assert 'sign_off: "full"' in reply
+	assert 'input_(e, "full_sign_off") === "1" ? "full" : "name"' in insert and "sign_off: signOff" in insert
+	assert '.setFieldName("full_sign_off")' in bare and 'rememberedSignOff_() === "full"' in bare
+	# The endpoint hands it on.
+	asked = []
+	monkeypatch.setattr(
+		env.api.addon_templates, "render_template", lambda user, **k: asked.append(k) or {"ok": True}
+	)
+	monkeypatch.setattr(env.capture, "load_config", lambda: _settings_cfg(env))
+	monkeypatch.setattr(env.capture, "identify", lambda token, cfg: STAFF)
+	env.api.addon("render_template", "tok", {"choice": "x", "sign_off": "name"})
+	assert asked == [{"choice": "x", "sign_off": "name"}]
 
 
 def test_plain_text_of_a_template_keeps_its_paragraphs_and_list(env):
