@@ -83,6 +83,13 @@ const ONE_OF = {
 			"and then Submit for Review goes under Actions; Submit for Review is ungrouped only on a Draft without " +
 			"Publish; Approve and Publish needs In Review, which both of the others exclude",
 	},
+	Newsletter: {
+		labels: ['__("Approve")', '__("Stop sending")'],
+		why:
+			"v1.929.0 (email_campaigns/newsletter_campaign.js refresh): Approve needs campaign status Draft, Stop " +
+			"sending needs Sending; the third loose button, Edit in the email editor (email_editor_link.js), is the " +
+			"form's one other",
+	},
 };
 
 const DYNAMIC = {

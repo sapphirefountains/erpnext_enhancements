@@ -103,6 +103,10 @@ template's or a campaign's words and pictures without touching HTML, as the oper
   are tidied between placeholders only.
 - **The server's save writes nothing when nothing changed**, as the page already did: a request from
   elsewhere made a new version and a new `modified`.
+- **The Newsletter form keeps to two loose buttons.** With Edit in the email editor added beside the
+  campaign's Approve and Stop sending, the toolbar check (`scripts/test_form_toolbar.mjs`) counted
+  three. Approve shows only in Draft and Stop sending only while Sending, so the check now counts that
+  pair as one, as it does for other forms whose buttons belong to different states.
 
 ### Notes
 - **Who can save is the record's permission.** The page is open to every Desk user. On prod, an Email
