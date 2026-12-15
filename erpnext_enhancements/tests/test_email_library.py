@@ -19,7 +19,7 @@ Pinned here:
 * the signature: its lines, the web address, the endpoints' HTTP methods, the own-record-only save,
   and the User form script's wiring;
 * the seed patch: insert-only, skips a missing DocType, logs a failure and carries on;
-* the personal 1-on-1 templates (v1.925.0): letter-like (greeting first, short paragraphs, the
+* the personal 1-on-1 templates (v1.926.0): letter-like (greeting first, short paragraphs, the
   sender's own sign-off last, nothing a mailing has), the sign-off's modes and escaping, and their
   seed.
 

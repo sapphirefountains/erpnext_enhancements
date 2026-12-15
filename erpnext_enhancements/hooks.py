@@ -3109,7 +3109,7 @@ jinja = {
 		"erpnext_enhancements.email_style.ee_sender_phone",
 		"erpnext_enhancements.email_style.ee_person",
 		"erpnext_enhancements.email_style.ee_date",
-		# v1.925.0: the personal 1-on-1 templates' sign-off, <p>Thanks,<br>{{ ee_sign_off() }}</p>: the sender's full
+		# v1.926.0: the personal 1-on-1 templates' sign-off, <p>Thanks,<br>{{ ee_sign_off() }}</p>: the sender's full
 		# name, title and phone, or their first name when the draft already carries their signature (the
 		# Gmail add-on's tick, else whether they have an ERPNext email signature). Escaped; never raises.
 		"erpnext_enhancements.email_style.ee_sign_off",

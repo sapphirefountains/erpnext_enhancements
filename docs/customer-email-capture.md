@@ -352,9 +352,9 @@ release reaches prod:
 request refused at once); untick one person's **Email Capture User** row (it stays off until a System
 Manager ticks it again: section 6); uninstall the app in the Admin console.
 
-### Updating the add-on for the personal templates (v1.925.0)
+### Updating the add-on for the personal templates (v1.926.0)
 
-v1.925.0 changes `Code.gs` only: **Insert a template** gains a **Sign with my title and phone** tick
+v1.926.0 changes `Code.gs` only: **Insert a template** gains a **Sign with my title and phone** tick
 for the personal templates, and **Draft reply** asks ERPNext to sign them in full. No new scope (the
 choice is kept with the Properties service the add-on already uses for `ERP_URL`), so no consent-screen
 or Admin console step. After the release reaches prod:
@@ -381,7 +381,7 @@ for example after the project in step 6 was changed.
   the thread is your own); **Insert a template** in a new email to a customer offers that Account's
   records, puts the text at the cursor and, ticked, sets the subject. The compose window's form input
   reaching **Insert** is the one Google behaviour the code assumes without a document to cite.
-- **Personal templates (v1.925.0) are not clicked through.** Check on TEST: **Draft reply** with
+- **Personal templates (v1.926.0) are not clicked through.** Check on TEST: **Draft reply** with
   "Personal - After our visit or call" ends with your full name, title and phone and no second
   signature. Then **Insert** it into a new email whose Gmail signature is on: with the tick off,
   it signs with your first name above the signature, and the tick stays off the next time. That a

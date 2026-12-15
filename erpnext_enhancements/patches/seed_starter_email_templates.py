@@ -22,5 +22,5 @@ from erpnext_enhancements.email_library import STARTER_TEMPLATES, seed_templates
 
 
 def execute():
-	# v1.925.0: the loop moved to email_library.seed_templates, which the personal seed shares.
+	# v1.926.0: the loop moved to email_library.seed_templates, which the personal seed shares.
 	seed_templates(STARTER_TEMPLATES, "seed_starter_email_templates")

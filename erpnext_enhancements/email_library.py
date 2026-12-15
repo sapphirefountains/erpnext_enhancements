@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 """The personal email library: merge helpers, starter templates and the staff signature (v1.923.0),
-and the personal 1-on-1 templates with their sign-off (v1.925.0).
+and the personal 1-on-1 templates with their sign-off (v1.926.0).
 
 Options P1 and S1 of ``docs/email-templates-plan.md``, picked by the operations manager on
 2026-12-15. Three pieces, all for the email a person writes themselves to a customer, not for
@@ -19,7 +19,7 @@ anything the app sends on its own:
   ``signature`` macro in ``templates/emails/_components.html``, which a person copies into Gmail
   and can also save as their ERPNext ``email_signature`` (the User form's **Email signature**
   button, ``public/js/user_email_signature.js``).
-* **The personal 1-on-1 templates** (:data:`PERSONAL_TEMPLATES`, v1.925.0), seeded by
+* **The personal 1-on-1 templates** (:data:`PERSONAL_TEMPLATES`, v1.926.0), seeded by
   ``patches/seed_personal_email_templates.py``: letters from one person, which sign off with that
   person's own name, title and phone through ``ee_sign_off`` (:func:`sign_off`).
 

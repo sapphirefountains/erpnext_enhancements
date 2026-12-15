@@ -17,7 +17,7 @@
  *   the person against a record of the thread's Account. Nothing is sent or stored: the person edits
  *   the draft and sends it from Gmail. The compose window shares only the draft's recipients
  *   (draftAccess METADATA), and the add-on writes into a draft only when the person presses a button.
- * - Personal templates (v1.925.0) sign with the person's own name, title and phone. A reply draft
+ * - Personal templates (v1.926.0) sign with the person's own name, title and phone. A reply draft
  *   made here carries no Gmail signature, so it signs in full; Insert asks, because the draft may
  *   already hold the person's signature, and remembers the answer in their user properties.
  * - The ERPNext site is https://erp.sapphirefountains.com unless the script property ERP_URL
