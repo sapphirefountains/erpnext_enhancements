@@ -313,8 +313,14 @@ runners" and "Actions limits" on docs.github.com, read 2026-12-15):
 - `ubuntu-slim` jobs end at 15 minutes. Public repositories run standard runners free. A workflow
   file over 500 KB starts no runs.
 - Draft pull requests, branch protection, required reviewers, rulesets and code owners need Team on
-  a private repository. On Free they stop working at the flip. Pull requests here open as drafts
-  until reviewed; how that convention continues is the manager session's call.
+  a private repository. On Free they stop working at the flip.
+- **Pull requests still open as drafts until reviewed, and the marker changes at the flip.**
+  - Until the flip, a draft is a real GitHub draft: `gh pr create --draft`.
+  - After the flip, Free has no draft pull requests on a private repository. A draft is marked by
+    a `[DRAFT] ` prefix on its title instead: `gh pr create --title "[DRAFT] ..."`.
+  - The merger removes the prefix with `gh pr edit N --title "..."` before merging.
+  - **A pull request whose title starts with `[DRAFT]` is never merged.** GitHub does not enforce
+    this: the prefix is only text, so the merger checks it.
 
 ### What CI uses (measured 2026-12-15)
 

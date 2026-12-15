@@ -60,6 +60,10 @@ workflows, one script, one test suite, docs.
   - What this release changes, and what it does not, with reasons.
 - The same page's pre-flip checklist and the owner's step 1 now point there instead of to the
   Team plan.
+- The same page records the draft convention after the flip. Free has no draft pull requests on a
+  private repository, so a draft's title starts with `[DRAFT] `. The merger removes the prefix
+  with `gh pr edit` before merging, and a `[DRAFT]` pull request is never merged. Until the flip,
+  real drafts stay.
 
 ### Still over the allowance: a decision for the owner
 
