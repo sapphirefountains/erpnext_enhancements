@@ -288,7 +288,7 @@ def content_unapproved(doc):
 	return not doc.get("custom_approval_hash") or doc.get("custom_approval_hash") != approval_hash(doc)
 
 
-def approval_problems(doc, user, roles, browser, unchanged, audience_editors=()):
+def approval_problems(doc, user, roles, browser, unchanged, audience_editors=(), member_editors=()):
 	"""Why ``user`` cannot approve the campaign ``doc``; empty means they can.
 
 	The Social Post rule (``marketing/publish/workflow.py``), applied to email: a Marketing Manager,
@@ -299,6 +299,11 @@ def approval_problems(doc, user, roles, browser, unchanged, audience_editors=())
 	the approval covers it, so the person who wrote it, or saved it last, is an author of the campaign
 	too: a Newsletter Manager may edit an audience, and an approver who widened one would otherwise be
 	the only person to have seen the wider list.
+
+	``member_editors`` holds ``{"email_group", "people"}`` for each Email Group the campaign sends to
+	(``audiences.member_editors``): everyone who added or last changed one of its members. Each run sends
+	to the members as they stand, and a group outlives a deleted audience, so filling a group, or adding
+	people to it, decides who receives the campaign as much as writing a recipe does.
 	"""
 	problems = []
 	if APPROVER_ROLE not in roles:
@@ -324,6 +329,12 @@ def approval_problems(doc, user, roles, browser, unchanged, audience_editors=())
 		elif _person(user) == _person(editor.get("modified_by")):
 			problems.append(
 				f"you made the latest change to its audience {audience}, so someone else must approve it"
+			)
+	for group in member_editors or ():
+		if _person(user) in {_person(person) for person in group.get("people") or ()}:
+			problems.append(
+				f"you added or changed people in its Email Group {group.get('email_group')}, so someone else "
+				"must approve it"
 			)
 	if not unchanged:
 		problems.append("it changed after you opened it; reload it and review it again")

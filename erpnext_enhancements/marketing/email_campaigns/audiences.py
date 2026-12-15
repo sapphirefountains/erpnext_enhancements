@@ -340,6 +340,48 @@ def editors_of(newsletter):
 	return editors
 
 
+
+def member_editors(newsletter):
+	"""Who added, and who last changed, the members of each Email Group the campaign sends to, for the
+	approval rule (``rules.approval_problems``): ``[{"email_group", "people"}]``.
+
+	The recipes are only part of who receives a campaign: each run sends to the groups' members as they
+	stand (``sending.outstanding``). A fill stamps the person who pressed it on every member it adds
+	(``sync_group``), and a group outlives a deleted audience, so whoever filled a group by hand, or
+	added people to it, has decided who receives the campaign whether or not their audience still
+	exists."""
+	groups = sorted(
+		{row.get("email_group") for row in (newsletter.get("email_group") or []) if row.get("email_group")}
+	)
+	if not groups:
+		return []
+	rows = frappe.db.sql(
+		"select distinct email_group, owner, modified_by from `tabEmail Group Member` where email_group in %(groups)s",
+		{"groups": groups},
+		as_dict=True,
+	)
+	people = {}
+	for row in rows:
+		found = people.setdefault(row.get("email_group"), set())
+		found.update(person for person in (row.get("owner"), row.get("modified_by")) if person)
+	return [{"email_group": group, "people": sorted(people[group])} for group in sorted(people)]
+
+
+def unsent_campaigns(group):
+	"""The campaigns not yet sent, or still sending, that send to the Email Group ``group``."""
+	if not group:
+		return []
+	return frappe.db.sql(
+		"select distinct n.name from `tabNewsletter` n join `tabNewsletter Email Group` g "
+		"on g.parent = n.name and g.parenttype = 'Newsletter' "
+		"where g.email_group = %(group)s and ifnull(n.email_sent, 0) = 0 "
+		"and coalesce(n.custom_campaign_status, '') in ('', %(draft)s, %(approved)s, %(sending)s) "
+		"order by n.name",
+		{"group": group, "draft": rules.DRAFT, "approved": rules.APPROVED, "sending": rules.SENDING},
+		pluck=True,
+	)
+
+
 def reviewed(newsletter):
 	"""The campaign as its approval covers it, for ``rules.approval_hash``: its own fields plus the
 	recipe of each audience that fills one of its Email Groups.

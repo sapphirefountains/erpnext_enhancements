@@ -152,6 +152,7 @@ class CampaignNewsletter:
 			approval.browser_request(),
 			unchanged,
 			audience_editors=audiences.editors_of(doc),
+			member_editors=audiences.member_editors(doc),
 		)
 		_refuse(problems, _("Not approved"))
 		doc.db_set(

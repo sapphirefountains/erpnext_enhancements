@@ -264,6 +264,14 @@ new Python package. Not run on a bench, and no email of any kind was sent while 
     Email Group after the approval, by hand, by a sign-up form or by a fill of the same recipe, still
     receive the campaign, because each run sends to the group's members as they stand then. The
     behaviour is unchanged.
+- **Third re-review fixes before merge.**
+  - **Whoever added or changed people in a campaign's Email Group cannot approve it**
+    (`audiences.member_editors`). Deleting an audience took its recipe and its editors out of the
+    approval while its group, and everyone a fill had put in it, stayed: a Newsletter Manager could
+    widen an audience, fill it, delete it and approve. A fill stamps the person who pressed it on every
+    member it adds, so the group itself now names them.
+  - **An audience is not deleted while an unsent campaign sends to its group** (`on_trash`,
+    `audiences.unsent_campaigns`): Draft, Approved and Sending campaigns, and any not marked sent.
 
 ## [1.927.0] - 2026-12-15
 

@@ -604,6 +604,23 @@ class FakeDB:
 				if (r.get("global_unsubscribe") or r.get("reference_doctype") in values["references"])
 				and _matches(q, "email", r["email"], wanted)
 			]
+		if q.startswith("select distinct email_group, owner, modified_by from `tabEmail Group Member`"):
+			seen = {
+				(r["email_group"], r.get("owner"), r.get("modified_by"))
+				for r in self.tables["Email Group Member"]
+				if r.get("email_group") in values["groups"]
+			}
+			return [_Dict(email_group=g, owner=o, modified_by=m) for g, o, m in sorted(seen, key=str)]
+		if q.startswith("select distinct n.name from `tabNewsletter` n join `tabNewsletter Email Group` g"):
+			unsent = ("", values["draft"], values["approved"], values["sending"])
+			return sorted(
+				name
+				for name, doc in self.docs.items()
+				if doc.doctype == "Newsletter"
+				and not doc.get("email_sent")
+				and (doc.get("custom_campaign_status") or "") in unsent
+				and any(row.get("email_group") == values["group"] for row in doc.get("email_group") or [])
+			)
 		if "from `tabDynamic Link` dl" in q:
 			names = set(values["names"])
 			customers = {c["name"]: c for c in self.tables["Customer"]}
@@ -2973,6 +2990,18 @@ def test_the_author_or_last_editor_of_an_audience_cannot_approve_its_campaign(ru
 	assert ok == []
 
 
+def test_whoever_put_people_in_a_campaigns_group_cannot_approve_it(rules):
+	doc = _campaign(modified_by="editor@example.com")
+	members = [{"email_group": "Commercial", "people": ["filler@example.com", "Guest"]}]
+	for user in ("filler@example.com", " FILLER@example.com"):
+		problems = rules.approval_problems(doc, user, ["Marketing Manager"], True, True, (), members)
+		assert any("you added or changed people in its Email Group Commercial" in p for p in problems), user
+	assert (
+		rules.approval_problems(doc, "approver@example.com", ["Marketing Manager"], True, True, (), members)
+		== []
+	)
+
+
 def test_an_approver_who_widened_the_audience_cannot_approve(env, monkeypatch):
 	# The author writes a campaign for an audience; an approver, who may edit audiences as a Newsletter
 	# Manager, widens it, reloads, and approves: the fingerprint matches their own recipe, so the wider
@@ -3003,6 +3032,54 @@ def test_an_approver_who_widened_the_audience_cannot_approve(env, monkeypatch):
 	assert doc.custom_campaign_status == "Approved"
 
 
+def test_an_approver_who_filled_a_group_then_deleted_its_audience_cannot_approve(env, monkeypatch):
+	# An approver who is also a Newsletter Manager widens an audience, fills its group and deletes the
+	# audience: the recipe drops out of the fingerprint and the audience's editors with it, but the group
+	# and the people the fill put in it stay, and each run sends to them.
+	_browser(env, monkeypatch)
+	audience, doc = _audience_campaign(env, monkeypatch, status="Draft")
+	doc.custom_approved_by = doc.custom_approval_hash = None
+	doc.modified, doc.modified_by = "2026-12-15 09:00:00", "author@example.com"
+	audience.owner = audience.modified_by = "author@example.com"
+	env.frappe.roles = ["Marketing Manager", "Newsletter Manager"]
+	env.frappe.session.user = "approver@example.com"
+	audience.relationship = "Any Account"
+	env.audiences.fill(audience.name)
+	group = [r for r in env.db.tables["Email Group Member"] if r.get("email_group") == audience.email_group]
+	assert "approver@example.com" in {r.get("owner") for r in group}
+	# Deleting it is refused while the campaign is unsent ...
+	with pytest.raises(ValidationError, match="still sends to"):
+		_audience_controller(name=audience.name, email_group=audience.email_group).on_trash()
+	# ... and if it is gone anyway, the group's members still name who filled it.
+	env.db.tables["Campaign Audience"].clear()
+	del env.frappe.docs[audience.name]
+	assert env.audiences.editors_of(doc) == []
+	with pytest.raises(ValidationError, match="you added or changed people in its Email Group"):
+		_newsletter(env, name="NEWS-1").approve_campaign(
+			modified="2026-12-15 09:00:00", fingerprint=_shown(env)
+		)
+	assert doc.custom_campaign_status == "Draft" and doc.db_sets == []
+	env.frappe.session.user = "second@example.com"
+	_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 09:00:00", fingerprint=_shown(env))
+	assert doc.custom_campaign_status == "Approved"
+
+
+def test_an_audience_is_deleted_only_when_no_unsent_campaign_uses_its_group(env, monkeypatch):
+	_audience_campaign(env, monkeypatch, status="Draft")
+	controller = _audience_controller(name="Maintenance customers", email_group="Maintenance customers")
+	for status in ("Draft", "Approved", "Sending", None):
+		env.frappe.docs["NEWS-1"].custom_campaign_status = status
+		with pytest.raises(ValidationError, match="NEWS-1 still sends to"):
+			controller.on_trash()
+	for status in ("Sent", "Stopped"):
+		env.frappe.docs["NEWS-1"].custom_campaign_status = status
+		controller.on_trash()
+	env.frappe.docs["NEWS-1"].custom_campaign_status = "Draft"
+	env.frappe.docs["NEWS-1"].email_sent = 1
+	controller.on_trash()
+	_audience_controller(email_group=None).on_trash()
+
+
 def test_check_and_fill_leave_the_audiences_last_editor_alone(env, monkeypatch):
 	# Pressing Check to see an audience's size is not a change to it; were it one, an approver who
 	# looked would be refused as its last editor.
@@ -3027,7 +3104,13 @@ def _audience_controller(**values):
 		"erpnext_enhancements.marketing.doctype.campaign_audience.campaign_audience"
 	)
 	return module.CampaignAudience(
-		doctype="Campaign Audience", name="Newsletter", audience_name="Newsletter", **_NARROW, **values
+		**{
+			"doctype": "Campaign Audience",
+			"name": "Newsletter",
+			"audience_name": "Newsletter",
+			**_NARROW,
+			**values,
+		}
 	)
 
 
