@@ -78,7 +78,8 @@ breaks on the day of the flip.
   It fetches with the VM's deploy key, so it needs the item above first.
 - [ ] **Cloud Build's connection:** the Google Cloud Build GitHub App's repository access includes
   `erpnext_enhancements`, and is limited to the repositories Cloud Build builds (step 3).
-- [ ] **CI and Release:** the Team plan and the Actions budget are in place (step 1).
+- [ ] **CI and Release:** v1.927.1 is on main, and the owner has picked how CI meets Free's $12
+  ([Actions minutes and billing](#actions-minutes-and-billing), step 1).
 - [ ] **Secret scanning:** buy Secret Protection, or accept that it switches off.
 - [ ] **No new reader since this list was made.** On main, run:
 
@@ -292,55 +293,149 @@ which the deploy fetches.
 ## Actions minutes and billing
 
 A public repository's Actions minutes are free. A private one's are billed past the plan's included
-amount, and **GitHub stops the runs at the included amount when no payment method or budget is
-set**, which would block CI on every PR until the month turns.
+amount. **On 2026-12-15 the owner decided the organization stays on GitHub Free** and will not pay
+for Team. Everything below is measured against that.
 
-Figures (GitHub's list prices, December 2026):
+### What GitHub Free gives a private repository
 
-- Free organization plan (today's): $12 of included compute a month (2,000 two-core minutes).
-- Team plan: $4 per user a month, $18 of included compute (3,000 two-core minutes). Three members:
-  $12 a month.
-- Two-core Linux runner `ubuntu-latest`: $0.006 a minute. One-vCPU `ubuntu-slim`: $0.002 a
-  minute, capped at 15 minutes a job.
-- Draft pull requests, required reviewers, rulesets and code owners need Team on a private
-  repository. Pull requests here open as drafts until reviewed, so **Free would break that
-  workflow.**
+From GitHub's billing pages ("GitHub Actions billing", "Actions runner pricing", "GitHub-hosted
+runners" and "Actions limits" on docs.github.com, read 2026-12-15):
 
-What CI uses, measured from the last two weeks of runs (to December 4):
+- **$12 of included compute a month** for an organization on Free ($18 on Team). It is a dollar
+  amount, not a count of minutes. Each minute deducts its runner's price:
+  - `ubuntu-latest` (Linux 2-core, `actions_linux`): $0.006 a minute, so $12 is 2,000 minutes.
+  - `ubuntu-slim` (Linux 1-core, `actions_linux_slim`): $0.002 a minute.
+- **Each job is rounded up to whole minutes.** A 10-second job costs a full minute. The per-job
+  ceiling reproduced the billed totals within 2% on 2026-12-08 and 12-09.
+- **With no payment method on file, usage is blocked once the $12 is used.** It resets at the start
+  of the next billing cycle. CI then stops for every PR until the month turns. Deploys do not stop:
+  they run in Cloud Build, not Actions.
+- `ubuntu-slim` jobs end at 15 minutes. Public repositories run standard runners free. A workflow
+  file over 500 KB starts no runs.
+- Draft pull requests, branch protection, required reviewers, rulesets and code owners need Team on
+  a private repository. On Free they stop working at the flip.
+- **Pull requests still open as drafts until reviewed, and the marker changes at the flip.**
+  - Until the flip, a draft is a real GitHub draft: `gh pr create --draft`.
+  - After the flip, Free has no draft pull requests on a private repository. A draft is marked by
+    a `[DRAFT] ` prefix on its title instead: `gh pr create --title "[DRAFT] ..."`.
+  - The merger removes the prefix with `gh pr edit N --title "..."` before merging.
+  - **A pull request whose title starts with `[DRAFT]` is never merged.** GitHub does not enforce
+    this: the prefix is only text, so the merger checks it.
 
-| | Busy week's rate | Two-week average |
-| --- | --- | --- |
-| Before v1.880.0, all on `ubuntu-latest` | about 10,650 minutes a month, **$64** | about 7,100, **$43** |
-| After v1.880.0 (small jobs on `ubuntu-slim`) | about **$47.50** (7,900 two-core equivalent) | about **$31** (5,200) |
-| On Team, after the $18 included | about $30 over | about $13 over |
+### What CI uses (measured 2026-12-15)
 
-So Team costs about **$25 to $42 a month** all in, for this repository's CI. Set an Actions budget
-of $75 to $100 a month with alerts, so a busy month cannot stop CI.
+Billed usage for this repository, from the organization's billing API:
 
-What v1.880.0 changed, and what it did not:
+| Period | `ubuntu-latest` | `ubuntu-slim` | Gross |
+| --- | --- | --- | --- |
+| November 2026 | 8,174 min | none | $49.04 |
+| December 1-15 | 5,103 min | 1,877 min | $34.37 |
 
-- **Moved to `ubuntu-slim`:** lint, eslint, undefined-names, version-sync, and the secret scan's PR
-  range. Each takes a minute or two.
-- **Kept on `ubuntu-latest`:** the unit tests (6.5 to 7.5 minutes of steps plus GitHub's closing
-  lag, timeout 20; the 15-minute cap would cancel them) and the secret scan's full walk on main and
-  nightly (17 minutes after a rule change).
-- **Kept:** the concurrency rules. Superseded PR runs are canceled; a run on main never is.
+Every run since November 15, job by job (`gh api .../actions/runs/<id>/jobs`). Costs are for one
+week, December 8-14, after v1.880.0 moved the small jobs to slim:
+
+| Run | Runs that week | Cost per run | Biggest job |
+| --- | --- | --- | --- |
+| PR push | 160 (43 canceled as superseded) | $0.067 | unit tests, 8.8 billed min on `ubuntu-latest` = $0.053 |
+| Merge to main | 49 | $0.077 | unit tests again, 10.3 min = $0.062 |
+| Release | 49 | $0.006 | |
+| Nightly secret walk | 6 | $0.006 | |
+
+- **That week was $14.90, a pace of about $64 a month.** Weeks 47 to 50 averaged 118 PR runs and
+  30 merges a week, about $45 a month.
+- **Each PR branch got 3 runs on average.** Each push to a PR, including every renumber after main
+  moves, runs every job.
+- **`ubuntu-slim` is 3 to 4 times slower than public `ubuntu-latest`.** Lint took 12s there and 44s
+  on slim; the secret scan's PR range took 38s and 121s. Slim saves money only on a job that stays
+  under a minute or two. The unit tests on slim would cost about the same and hit the 15-minute
+  cap.
+- **The unit-test job is real work, not setup.** Of 573 seconds, setup takes 11. The 27 heaviest
+  of its 611 steps take 319 seconds, and the 549 steps under two seconds take 138.
+- **Main re-ran a test that had already passed.** In 88 of 91 merges (December 1-14), the PR's last
+  run had been created after main's previous commit landed. That run had tested the very tree
+  that merged.
+
+### What v1.927.1 changes
+
+- **A merge to main skips the unit tests, F821 and eslint when its PR's run already passed on the
+  same tree.**
+  - The PR's unit-test job prints the tree it checked out (a "Tested tree" notice).
+  - On the push to main, the `merge-tested` job runs `scripts/ci_merge_tested.py`. The script
+    reads that notice back and compares trees, byte for byte, never by timing.
+  - Only the newest PR run that tested the merged tree counts, and any doubt runs the tests:
+    - a different tree, or a newer run of the same tree that failed;
+    - a failed or skipped job;
+    - a direct push;
+    - an API error, or an answer of an unexpected shape.
+  - `ci-suites.yml` asks the same question of its own run, with its own `merge-tested` job.
+  - Version-sync and the full-history secret scan still run on every push to main.
+  - `tests/test_ci_merge_tested.py` holds the script and the wiring.
+- **The advisory `ruff check` moved into the F821 job.** It is a step run with `--exit-zero`, so it
+  can never fail that job, and its output goes to the log only. Before, it was its own job, one more billed minute a run.
+- **Release runs on `ubuntu-slim`.** It checks out shallow and asks the remote for the tag
+  (`git ls-remote`) instead of fetching all history.
+- **Small jobs have a `timeout-minutes`** of 5 or 10, so a hung job costs minutes, not the
+  15-minute cap.
+- **Kept:** the concurrency rules, every check on every PR push, the secret scan as it was, and the
+  unit tests and full secret walk on `ubuntu-latest`.
 - **Not done, with the reason:**
-  - A docs-only path filter: every PR changes `CHANGELOG.md`, which 14 tests read, so it
-    would skip almost nothing.
-  - Merging the small jobs into one: about $5 a month, against the separate red/green signal each
-    gives (the reasons are in `ci.yml`).
-  - Skipping the main-push unit tests when the tree equals the PR's tested merge ref: possible
-    later, worth about a third of the unit-test minutes.
+  - A `paths-ignore` for docs-only changes. Every PR bumps `__init__.py` and `package.json`, so no
+    PR is docs-only. A workflow skipped by a path filter would also leave the required checks
+    pending while branch protection still applies.
+  - Moving the unit tests to slim saves nothing; see above.
+  - A delay before canceling superseded runs: one of two minutes would have saved $0.13 to $0.40
+    in two weeks.
+
+### The result, and why it still does not fit
+
+**Since v1.926.1 the unit tests are two jobs.** `ci.yml`'s "Standalone unit tests" and
+`ci-suites.yml`'s "part 2" were split to stay under GitHub's 500 KB limit. Each half is rounded up
+on its own and repeats the setup. On the split's first four runs the two halves billed 10 to 13
+minutes together, against about 9 for the single job: roughly 2 minutes, $0.012, more a run. That
+is an estimate from four runs; the figures below include it.
+
+A month at each pace, in dollars of compute:
+
+| | December 8-14 pace (686 PR runs, 210 merges) | Weeks 47-50 average (505, 129) |
+| --- | --- | --- |
+| Measured, one unit-test job | $64 | $45 |
+| On main today, two unit-test jobs | about $75 | about $52 |
+| After v1.927.1 | **about $57**: the $12 runs out about day 6 | **about $41**: about day 9 |
+| Plus unit tests on a PR only once it is labeled ready (about 1.2 runs a PR) | about $29 | about $19 |
+| Plus unit tests off the PR path, nightly on main instead | about $14 | about $10 |
+
+- **The PR runs are the cost.** After v1.927.1, a PR push costs about $0.077, and $0.065 of that
+  is the unit tests. A merge costs about $0.017.
+- **Per merged PR, about $0.27 to $0.32.** $12 covers about 37 to 44 merged PRs a month, or 28 to
+  33 with a quarter in reserve. December ran 30 to 49 a week.
+- **Even one unit-test run per merged PR, with nothing else, costs about $14 at December's pace.**
+  No trim of the workflows keeps the bench-free suites on every PR within $12 at that volume.
+
+The choice is the owner's:
+
+1. **Keep the suites on every PR push and let CI stop when the $12 is used.** About day 6 at
+   December's pace, later in a quiet month. Merges and deploys go on without CI until the month
+   turns.
+2. **Take the unit suites off the per-push PR path.** Run them nightly on main and on any merge
+   its PR did not test. PRs keep version-sync, F821, eslint and the secret scan. About $10 to $14
+   a month: it fits only at the average pace, without much room.
+3. **Add a payment method on Free with a budget**, for example $50 with alerts. GitHub then bills
+   use past $12, about $29 to $45 a month at these paces. That is about $6 a month less than
+   Team, which charges $12 for three seats and gives only $6 more included compute.
+4. **Make the suites cheaper.** A follow-up could, for example, have the repository-wide AST scans
+   share one parse, or run independent heavy suites in parallel on the two cores. It would reduce
+   every option above; nothing is estimated yet.
 
 ## The owner's steps, in order
 
 Steps 1 to 6 happen while the repository is public, and each proves something before the flip
 depends on it. Step 7 is the flip itself. It waits until steps 5 and 6 are done.
 
-1. **Billing.** Move the organization to Team (three seats) and set an Actions budget of $75 to
-   $100 a month with alerts at 75% and 90%. Before the flip; it changes nothing while the repository
-   is public.
+1. **Billing.** The organization stays on GitHub Free (the owner's decision, 2026-12-15).
+   Pick one of the four ways CI meets Free's $12 in
+   [Actions minutes and billing](#actions-minutes-and-billing). Without a payment method, Actions
+   stops for the rest of the month once the $12 is used. Before the flip; nothing changes while
+   the repository is public.
 2. **Deploy keys, proved while public.** On prod and on TEST, follow
    [Install a deploy key on a VM](#install-a-deploy-key-on-a-vm). Then let one deploy run on each
    (any merge to main deploys TEST; prod deploys on each merge until the shared apply, and once

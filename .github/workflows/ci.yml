@@ -59,72 +59,45 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Read-only for the token every job gets. No job here writes to the repository, comments, tags or
-# calls the GitHub API: checkout reads, and the clean-blob cache action uses the Actions runtime
-# token rather than this one. `release.yml` declares what it needs for itself.
+# Read-only for the token every job gets. No job here writes to the repository, comments or tags:
+# checkout reads, the clean-blob cache action uses the Actions runtime token, and merge-tested
+# only reads the API, with read scopes of its own. `release.yml` declares what it needs for itself.
 permissions:
   contents: read
 
-# Runners, and what they cost once the repository is private (v1.880.0). A public repository's
-# Actions minutes are free; a private one's are billed past the plan's included amount
-# (infra/docs/private-repo.md has the figures and the owner's billing choice). The small jobs run on
-# `ubuntu-slim`, the one-vCPU runner billed at a third of the two-core one, which caps a job at
-# 15 minutes: lint, eslint, undefined-names and version-sync each finish in a minute or less, and
-# the secret scan's PR range in two to three (125 to 189 seconds on v1.880.0's own runs: about a
-# minute of scanning, the rest the full-history checkout and Python's setup). Two jobs stay on
-# `ubuntu-latest` because the cap would cancel them:
-# the unit tests (6.5-7.5 minutes of steps and GitHub's closing lag, timeout 20) and the secret
-# scan's full walk on main and nightly (17 minutes after a rule change, timeout 60). The concurrency
-# rules above are unchanged: cancel superseded PR runs, never a run on main.
+# What it costs once private (v1.880.0, v1.927.1; infra/docs/private-repo.md has the figures). The
+# org stays on GitHub Free: $12 of compute a month, ubuntu-latest $0.006 a minute and ubuntu-slim
+# $0.002, each job rounded up to a minute, runs blocked at $12. Slim runs these jobs 3-4x slower
+# (lint 12s -> 44s), so it pays only for jobs that stay under a minute or two. The unit tests (here
+# and in ci-suites.yml) and the full secret walk (17 min after a rule change; slim caps a job at 15)
+# stay on ubuntu-latest.
+# A merge to main skips unit tests, F821 and eslint when its PR's run passed on the same tree
+# (merge-tested; 88 of 91 merges, Dec 1-14). Concurrency above is unchanged.
 jobs:
   # ---------------------------------------------------------------------------
-  # Lint — advisory, but much closer to a gate than it was.
-  #
-  # v1.253.2 ran `ruff check --fix` across the app (306 findings: whitespace,
-  # import sorting, f-strings, stale noqa) and moved RUF001/2/3 to the ignore
-  # list, since every occurrence was deliberate typography — en dashes, `×` in
-  # dimensions, a real minus sign — that "fixing" would have rewritten into ASCII.
-  # That took the backlog from 429 to 73.
-  #
-  # THE 73 AND THE FORMAT PASS WERE BOTH WRONG. Re-measured on main at v1.305.0
-  # with the pinned ruff 0.8.1: `ruff check` reported 189, not 73 — the backlog
-  # grew back as the app did. v1.306.0 retired 41 of those in config alone
-  # (UP038 on ruff's own "this results in slower code" advice, RUF012 scoped to
-  # test stubs), leaving 148.
-  #
-  # And the format pass is NOT a prerequisite for anything. THIS FILE CONTAINS NO
-  # `ruff format` STEP: the only two ruff invocations are the `ruff check` below
-  # and the `--select F821` gate further down, so dropping `continue-on-error`
-  # needs `ruff check` clean and nothing else. Formatting the whole repo moves the
-  # check backlog by five findings, for a 467-file diff that would also convert
-  # 147 space-indented files to tabs — overturning the mixed-indentation
-  # convention CLAUDE.md tells every contributor to preserve. Do not run it as
-  # part of this.
-  #
-  # What is left is genuinely editorial, and TASK-2026-01241 tracks it: mostly
-  # autofixable idiom (UP030/UP031, RUF005/007/015, I001), plus two decisions —
-  # the `# noqa: BLE001` comments that RUF100 calls unused (BLE is not in `select`,
-  # so the suppression is dead, but the comments mark deliberate blind `except`
-  # handlers that CLAUDE.md calls load-bearing), and B905's `strict=` on 9 call
-  # sites. Most of the BLE001 sites were in chat/governance/ and went with that
-  # module in v1.426.0; the class of finding did not.
-  #
-  # F821 is already a hard gate in its own job below; that is the rule that
-  # actually catches runtime failures, and it does not wait for this.
+  # On a push to main: did its PR's run already pass on this exact tree? The PR's unit-test job
+  # records the tree it checked out (a "Tested tree" notice) and scripts/ci_merge_tested.py
+  # compares; unit tests, F821 and eslint run when the answer is not "true", which includes any
+  # error. Version-sync and the secret scan never read it. ci-suites.yml asks the same of its own
+  # job. tests/test_ci_merge_tested.py holds each --job list to the jobs that read the answer.
   # ---------------------------------------------------------------------------
-  lint:
-    name: Lint (ruff, advisory)
-    if: github.event_name != 'schedule' # the nightly run is for secret-scan alone
+  merge-tested:
+    name: Merge already tested on its PR?
+    if: github.event_name == 'push'
     runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions: { contents: read, actions: read, checks: read, pull-requests: read }
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - run: pip install ruff==0.8.1
-      - name: ruff check
-        continue-on-error: true
-        run: ruff check erpnext_enhancements/ --output-format=github
+        with: { sparse-checkout: scripts/ci_merge_tested.py, sparse-checkout-cone-mode: false }
+      - id: check
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: >-
+          python3 scripts/ci_merge_tested.py --repo "${{ github.repository }}" --sha "${{ github.sha }}"
+          --workflow ci.yml --job "Standalone unit tests" --job "No undefined names (F821)"
+          --job "Lint JS (eslint, errors are a gate)"
 
   # ---------------------------------------------------------------------------
   # JavaScript. New, and a HARD gate on errors — because until now NOTHING linted
@@ -149,8 +122,10 @@ jobs:
   # job gates nothing. Errors are at zero today, so any error is a new one.
   eslint:
     name: Lint JS (eslint, errors are a gate)
-    if: github.event_name != 'schedule' # the nightly run is for secret-scan alone
+    needs: merge-tested
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.merge-tested.outputs.tested != 'true' }}
     runs-on: ubuntu-slim
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v4
@@ -182,14 +157,20 @@ jobs:
   # thing standing between a stale marketing number and somebody reading it as
   # real had never once run. Fixed in v1.250.1; this stops it recurring.
   #
-  # Separate job rather than a step in "Lint (ruff, advisory)" so that job's name
-  # stays honest and a red build here is unambiguous about what broke. Deliberately
-  # ONE rule: the wider 433-finding style backlog stays advisory above.
+  # Deliberately ONE gating rule. The full `ruff check` runs after it as an advisory step
+  # (v1.927.1; it was the job "Lint (ruff, advisory)", one more billed minute a run). It runs
+  # with `--exit-zero`, not `continue-on-error`, which would leave a "Process completed with
+  # exit code 1." annotation on a green job. It never turns this job red, so a red X still
+  # means F821. Its backlog (148 at v1.306.0,
+  # TASK-2026-01241) is editorial; RUF001/2/3 are ignored on purpose (real typography). This
+  # file has NO `ruff format` step, and a repo-wide format is not a prerequisite for anything.
   # ---------------------------------------------------------------------------
   undefined-names:
     name: No undefined names (F821)
-    if: github.event_name != 'schedule' # the nightly run is for secret-scan alone
+    needs: merge-tested
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.merge-tested.outputs.tested != 'true' }}
     runs-on: ubuntu-slim
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -198,6 +179,9 @@ jobs:
       - run: pip install ruff==0.8.1
       - name: ruff check --select F821
         run: ruff check erpnext_enhancements/ --select F821 --output-format=github
+      - name: ruff check (advisory, never fails this job; log only)
+        if: ${{ !cancelled() }}
+        run: ruff check erpnext_enhancements/ --exit-zero --output-format=concise
 
   # ---------------------------------------------------------------------------
   # Standalone unit tests — no Frappe/bench required, so they run fast on every
@@ -227,7 +211,8 @@ jobs:
   # ---------------------------------------------------------------------------
   unit-tests:
     name: Standalone unit tests
-    if: github.event_name != 'schedule' # the nightly run is for secret-scan alone
+    needs: merge-tested
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.merge-tested.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     # 20, not 10, and not because the tests got slow. On 2026-11-02 GitHub took 2.5 to 8
     # minutes to close this job after its last step had finished, on every branch, and the
@@ -238,6 +223,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+      # The record a merge to main reads back (merge-tested, scripts/ci_merge_tested.py).
+      - if: github.event_name == 'pull_request'
+        run: echo "::notice title=Tested tree::$(git rev-parse 'HEAD^{tree}')"
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -2738,6 +2726,9 @@ jobs:
         run: |
           python -m pip install "PyYAML~=6.0.2"
           python -m unittest erpnext_enhancements.tests.test_upstream_auto -v
+      # Main's skip of a merge its PR already tested (v1.927.1): the script, and both files' wiring.
+      - name: Merge already tested (scripts/ci_merge_tested.py)
+        run: python -m unittest erpnext_enhancements.tests.test_ci_merge_tested -v
       # The deploy account's narrow sudo (v1.871.0, TASK-2026-03352). Google's guest agent gives
       # the account the Cloud Build triggers sign in as a broad sudo grant on the VMs.
       # infra/configs/deploy_sudo/sudoers, read after the agent's file, cancels that (sudo uses the
@@ -3242,6 +3233,7 @@ jobs:
     name: Version sync (__init__.py == package.json)
     if: github.event_name != 'schedule' # the nightly run is for secret-scan alone
     runs-on: ubuntu-slim
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - name: Compare versions
