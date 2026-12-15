@@ -2131,7 +2131,7 @@ class TestDocsAndCi(unittest.TestCase):
 		self.assertIn("supplier.html", _read("www/README.md"))
 
 	def test_this_suite_has_its_own_ci_step(self):
-		ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+		ci = (REPO / ".github" / "workflows" / "ci-suites.yml").read_text(encoding="utf-8")
 		self.assertIn("python -m unittest erpnext_enhancements.tests.test_supplier_portal -v", ci)
 
 	def test_the_public_repo_names_no_real_supplier(self):

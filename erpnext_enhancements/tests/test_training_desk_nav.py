@@ -48,7 +48,7 @@ LEARN_JSON = APP / "training" / "page" / "learn" / "learn.json"
 # The stylesheet half of the breakpoint pair. frappe's own media-breakpoint-down
 # value, and the .98 is load-bearing — see TestTheNarrowScreen.
 NARROW = "@media (max-width: 991.98px)"
-CI = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+CI = REPO_ROOT / ".github" / "workflows" / "ci-suites.yml"
 
 
 def read(path):

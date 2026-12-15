@@ -41,7 +41,7 @@ signs in.
 | A VM built from scratch (`bench get-app`) | anonymous clone | Needs the deploy key | **Owner step**, when it happens: [below](#a-vm-built-from-scratch) |
 | TEST rebuilt from prod's snapshots | carries prod's `frappe` home, so prod's deploy key | Works, but with prod's key | **Owner step** after each rebuild: [below](#test-rebuilt-from-prods-snapshots) |
 | `deploy-sudo.md`, "Get the files" | `curl` from `raw.githubusercontent.com` | 404 | **Handled (v1.878.0, bench-run 2):** a second way reads the files from the VM's own checkout, which needs the deploy key |
-| CI (`ci.yml`) and Release (`release.yml`) | the job's `GITHUB_TOKEN` | Works | Unaffected. **Minutes become billed: owner step** ([below](#actions-minutes-and-billing)) |
+| CI (`ci.yml`, `ci-suites.yml`) and Release (`release.yml`) | the job's `GITHUB_TOKEN` | Works | Unaffected. **Minutes become billed: owner step** ([below](#actions-minutes-and-billing)) |
 | Approvers checking main's tip ([`../WORKFLOW.md`](../WORKFLOW.md)) | `git ls-remote` over HTTPS | Works for members signed in to GitHub | Unaffected for members |
 | People's own clones, `gh`, agents | their own GitHub sign-in | Works for members | Unaffected for members; gone for anyone else |
 | The running app | reads nothing from GitHub (`design_review/bundle.schema.json`'s `$id` is a name, never fetched) | Unchanged | Unaffected |
@@ -78,7 +78,7 @@ breaks on the day of the flip.
   It fetches with the VM's deploy key, so it needs the item above first.
 - [ ] **Cloud Build's connection:** the Google Cloud Build GitHub App's repository access includes
   `erpnext_enhancements`, and is limited to the repositories Cloud Build builds (step 3).
-- [ ] **CI and Release:** v1.926.2 is on main, and the owner has picked how CI meets Free's $12
+- [ ] **CI and Release:** v1.926.3 is on main, and the owner has picked how CI meets Free's $12
   ([Actions minutes and billing](#actions-minutes-and-billing), step 1).
 - [ ] **Secret scanning:** buy Secret Protection, or accept that it switches off.
 - [ ] **No new reader since this list was made.** On main, run:
@@ -349,7 +349,7 @@ week, December 8-14, after v1.880.0 moved the small jobs to slim:
   run had been created after main's previous commit landed. That run had tested the very tree
   that merged.
 
-### What v1.926.2 changes
+### What v1.926.3 changes
 
 - **A merge to main skips the unit tests, F821 and eslint when its PR's run already passed on the
   same tree.**
@@ -358,6 +358,7 @@ week, December 8-14, after v1.880.0 moved the small jobs to slim:
     reads that notice back and compares trees, byte for byte, never by timing.
   - Any doubt runs the tests: a different tree, a failed or skipped job, a direct push, or an API
     error.
+  - `ci-suites.yml` asks the same question of its own run, with its own `merge-tested` job.
   - Version-sync and the full-history secret scan still run on every push to main.
   - `tests/test_ci_merge_tested.py` holds the script and the wiring.
 - **The advisory `ruff check` moved into the F821 job.** It is a step that can never fail that job,
@@ -378,32 +379,39 @@ week, December 8-14, after v1.880.0 moved the small jobs to slim:
 
 ### The result, and why it still does not fit
 
+**Since v1.926.1 the unit tests are two jobs.** `ci.yml`'s "Standalone unit tests" and
+`ci-suites.yml`'s "part 2" were split to stay under GitHub's 500 KB limit. Each half is rounded up
+on its own and repeats the setup. On the split's first four runs the two halves billed 10 to 13
+minutes together, against about 9 for the single job: roughly 2 minutes, $0.012, more a run. That
+is an estimate from four runs; the figures below include it.
+
 A month at each pace, in dollars of compute:
 
 | | December 8-14 pace (686 PR runs, 210 merges) | Weeks 47-50 average (505, 129) |
 | --- | --- | --- |
-| Before v1.926.2 | $64 | $45 |
-| After v1.926.2 | **$48**, so $12 runs out about day 8 | **$35**, about day 10 |
-| Plus unit tests on a PR only once it is labeled ready (about 1.2 runs a PR) | $25 | $17 |
-| Plus unit tests off the PR path, nightly on main instead | $13 | $10 |
+| Measured, one unit-test job | $64 | $45 |
+| On main today, two unit-test jobs | about $75 | about $52 |
+| After v1.926.3 | **about $57**: the $12 runs out about day 6 | **about $41**: about day 9 |
+| Plus unit tests on a PR only once it is labeled ready (about 1.2 runs a PR) | about $29 | about $19 |
+| Plus unit tests off the PR path, nightly on main instead | about $14 | about $10 |
 
-- **The PR runs are the cost.** After v1.926.2, a PR push costs $0.065, of which $0.053 is the
-  unit tests. A merge costs $0.014.
-- **Per merged PR, about $0.23 to $0.27.** $12 covers about 45 to 50 merged PRs a month, or 35 to
-  40 with a quarter in reserve. December ran 30 to 49 a week.
-- **Even one unit-test run per merged PR, with nothing else, costs about $11 at December's pace.**
-  No trim of the workflow keeps the bench-free suites on every PR inside $12 at that volume.
+- **The PR runs are the cost.** After v1.926.3, a PR push costs about $0.077, and $0.065 of that
+  is the unit tests. A merge costs about $0.017.
+- **Per merged PR, about $0.27 to $0.32.** $12 covers about 37 to 44 merged PRs a month, or 28 to
+  33 with a quarter in reserve. December ran 30 to 49 a week.
+- **Even one unit-test run per merged PR, with nothing else, costs about $14 at December's pace.**
+  No trim of the workflows keeps the bench-free suites on every PR within $12 at that volume.
 
 The choice is the owner's:
 
-1. **Keep the suites on every PR push and let CI stop when the $12 is used.** About day 8 at
+1. **Keep the suites on every PR push and let CI stop when the $12 is used.** About day 6 at
    December's pace, later in a quiet month. Merges and deploys go on without CI until the month
    turns.
 2. **Take the unit suites off the per-push PR path.** Run them nightly on main and on any merge
-   its PR did not test. PRs keep version-sync, F821, eslint and the secret scan. About $10 to $13
-   a month: it fits only at the average pace.
-3. **Add a payment method on Free with a budget**, for example $40 with alerts. GitHub then bills
-   use past $12, about $23 to $36 a month at these paces. That is about $6 a month less than
+   its PR did not test. PRs keep version-sync, F821, eslint and the secret scan. About $10 to $14
+   a month: it fits only at the average pace, without much room.
+3. **Add a payment method on Free with a budget**, for example $50 with alerts. GitHub then bills
+   use past $12, about $29 to $45 a month at these paces. That is about $6 a month less than
    Team, which charges $12 for three seats and gives only $6 more included compute.
 4. **Make the suites cheaper.** A follow-up could, for example, have the repository-wide AST scans
    share one parse, or run independent heavy suites in parallel on the two cores. It would reduce

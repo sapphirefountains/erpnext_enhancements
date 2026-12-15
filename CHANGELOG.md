@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.926.2] - 2026-12-15
+## [1.926.3] - 2026-12-15
 
 CI on GitHub Free: cut what costs and protects nothing, and measure what is left. The repository goes
 private on or after December 22 (TASK-2026-03480), and the owner decided on 2026-12-15 that the
@@ -15,7 +15,8 @@ organization stays on GitHub Free. Its $12 of compute a month is a dollar amount
 costs $0.006 a minute and `ubuntu-slim` $0.002, each job is rounded up to a whole minute, and with
 no payment method the runs are blocked when the $12 is used. Measured from every run since
 November 15 and the billing API: this repository's CI ran at $64 a month at December 8-14's pace
-and $45 at the four-week average. PATCH: workflows, one script, one test suite, docs.
+and $45 at the four-week average, before v1.926.1 split the unit tests into two jobs. PATCH:
+workflows, one script, one test suite, docs.
 
 ### Changed
 
@@ -23,18 +24,22 @@ and $45 at the four-week average. PATCH: workflows, one script, one test suite, 
   tested.**
   - A PR's run tests the PR merged into main as main stood then. When main has not moved since,
     the merge is the same tree, file for file. That was true of 88 of 91 merges from December 1
-    to 14, and each re-run cost about $0.07: unit tests 10.3 billed minutes plus three slim jobs.
-  - The PR's unit-test job now prints the tree it checked out as a "Tested tree" notice.
-  - A new `merge-tested` job (slim, about 20 seconds, read-only scopes) runs
-    `scripts/ci_merge_tested.py` on each push to main. The script finds the merged PR and its
-    successful `pull_request` runs, and answers `tested=true` only when one of them passed every
-    named job and recorded exactly the pushed tree.
-  - The three jobs run unless the answer is `true`. So a different tree, a failed or skipped job,
-    a direct push, a run from before this change or any API error runs them, and the script exits
-    0 either way.
+    to 14, and each re-run cost about $0.07 to $0.08: unit tests 10 to 12 billed minutes plus
+    three slim jobs.
+  - Each PR unit-test job (`ci.yml`'s and `ci-suites.yml`'s part 2) now prints the tree it
+    checked out as a "Tested tree" notice.
+  - A new `merge-tested` job in each file (slim, about 20 seconds, read-only scopes) runs
+    `scripts/ci_merge_tested.py` on each push to main. The script finds the merged PR and that
+    workflow's successful `pull_request` runs, and answers `tested=true` only when one of them
+    passed every named job and recorded exactly the pushed tree.
+  - The jobs run unless the answer is `true`. So a different tree, a failed or skipped job, a
+    direct push, a run from before this change or any API error runs them, and the script exits 0
+    either way.
   - Version-sync (which compares against the commit the push replaced) and the full-history secret
     scan still run on every push to main.
   - The concurrency rules are unchanged: superseded PR runs are canceled, a run on main never is.
+  - `tests/test_ci_merge_tested.py` covers the script's refusals and holds each workflow's
+    `--job` list to the jobs that read the answer.
 - **The advisory `ruff check` is a step of the F821 job, no longer its own job.**
   - It saves one billed minute a run, and the step can never fail the job, so a red X there still
     means F821.
@@ -50,32 +55,115 @@ and $45 at the four-week average. PATCH: workflows, one script, one test suite, 
 - `infra/docs/private-repo.md`, "Actions minutes and billing", is rewritten:
   - Free's terms, with their sources.
   - The measurements: per job, per run, per week; the billing API's November and December totals;
-    slim running 3 to 4 times slower than `ubuntu-latest`; and where the unit-test job's 9.5 minutes
-    go.
+    slim running 3 to 4 times slower than `ubuntu-latest`; where the unit-test job's 9.5 minutes
+    go; and what the v1.926.1 split adds.
   - What this release changes, and what it does not, with reasons.
 - The same page's pre-flip checklist and the owner's step 1 now point there instead of to the
   Team plan.
 
 ### Still over the allowance: a decision for the owner
 
-- **This cuts about a quarter**, to about $48 a month at December's pace and $35 at the average.
-  The $12 runs out around day 8 to 10.
-- **The rest is the unit suites on every PR push**: $0.053 of the $0.065 a PR push now costs.
-  Even one unit-test run per merged PR would cost about $11 a month at December's pace.
+- **This cuts the bill by about a quarter.** At December's pace, $75 a month on today's main (with
+  the split) becomes about $57; at the average pace, $52 becomes about $41. The $12 still runs out
+  around day 6 to 9.
+- **The rest is the unit suites on every PR push**: about $0.065 of the $0.077 a PR push now costs.
+  Even one unit-test run per merged PR would cost about $14 a month at December's pace.
 - **The runbook lays out four ways forward**, with figures:
   1. Keep the suites on every PR push and let CI stop mid-month.
-  2. Move the suites off the per-push PR path to nightly runs on main, about $10 to $13 a month.
-  3. Add a payment method and a budget on Free, about $23 to $36 a month, which is cheaper than Team.
+  2. Move the suites off the per-push PR path to nightly runs on main, about $10 to $14 a month.
+  3. Add a payment method and a budget on Free, about $29 to $45 a month, which is cheaper than
+     Team.
   4. Make the suites cheaper.
 
-### Follow-up when #1637 lands
+## [1.926.2] - 2026-12-15
 
-- #1637 adds `ci-suites.yml`, which needs the same skip on its own job:
-  - the "Tested tree" step after its checkout;
-  - a `merge-tested` job calling the script with `--workflow ci-suites.yml --job "Standalone unit
-    tests (part 2)"`;
-  - the same `needs`/`if` on that job.
-- Until then its unit tests run on every merge, as they do today.
+The automatic Frappe/ERPNext update's scheduler job no longer shows up as changed in every shared
+Terraform plan. PATCH: infrastructure configuration only; no app code, and nothing about the live
+job changes.
+
+### Fixed
+
+- **`infra/upstream_schedule.tf`: `app-upstream-auto` no longer sets `attempt_deadline` or
+  `retry_config`.** The first shared apply (2026-12-15) created the job, and the plan straight
+  after it still wanted to update it in place, adding `attempt_deadline = "60s"` and
+  `retry_config { retry_count = 0 }`. Cloud Scheduler returns neither for a job with a Pub/Sub
+  target: the attempt deadline applies only to HTTP and App Engine targets, and a retry count of 0
+  is the default, so the API leaves the field out. Terraform reads the job back without them and
+  plans the same change on every run, which buries a real change in the next plan and invites
+  someone to apply it "to clean up". The job still never retries; that is now Cloud Scheduler's
+  default rather than a written value, and the header comment says so. Checked with a plan against
+  the shared state from this branch: no changes.
+
+## [1.926.1] - 2026-12-15
+
+CI: the bench-free suites now run from two workflow files, so pull requests start CI again. PATCH:
+CI configuration, tests and docs only. Nothing in the app changes, and nothing deploys differently.
+
+### Fixed
+
+- **A pull request that added a CI step started no CI at all.** GitHub will not start a run from a
+  workflow file over 500 KB (<https://docs.github.com/en/actions/reference/limits>; in practice the
+  line is about 512,000 bytes). `.github/workflows/ci.yml` was 511,926 bytes at v1.926.0. About
+  488,000 of them were the `unit-tests` job's 614 steps, and about 387,000 of those were the
+  comments that say what each step guards. A PR that added one step pushed the file over.
+  - GitHub did not show that as a failed check. It showed a run named ".github/workflows/ci.yml"
+    that "likely failed because of a workflow file issue", with no jobs and no pull_request run.
+    Nothing ran, so nothing could fail.
+  - #1633 (512,448 bytes) and #1634 (513,617) were stuck that way, and six open PRs add steps.
+
+### Changed
+
+- **`.github/workflows/ci-suites.yml`, "CI suites", is new.** Its one job, `unit-tests-2`
+  ("Standalone unit tests (part 2)"), runs the last 292 of `unit-tests`' steps, from "Water
+  engineering (pure engine + controller helpers)" to the end. They moved verbatim: same order,
+  names and commands, each with its comment. `ci.yml` keeps the first 322 steps under the same job
+  id and check name, so a branch protection rule that names "Standalone unit tests" still finds it.
+  - **The setup the moved steps relied on came with them.** The same runner (`ubuntu-latest`, whose
+    own node runs the node harnesses), Python 3.12 with the pip cache, and the same first installs
+    (httpx, pytest, jinja2, markdown2).
+  - **Then the packages that `ci.yml`'s earlier steps install for their own suites**: fakeredis,
+    lupa and redis, requests and pypdf, phonenumbers, PyYAML, at the same pins. The moved steps
+    always ran after those, so a suite could import one without installing it, or skip quietly
+    where it is missing.
+  - Checked before the cut: none of the moved steps reads a file, an environment variable or a
+    `$GITHUB_ENV`/`$GITHUB_PATH`/`$GITHUB_OUTPUT` value that an earlier step wrote, none has an `id`
+    or an `if`, and none uses the nginx or shellcheck that earlier steps install.
+  - **Same triggers, permissions and concurrency as `ci.yml`, less the nightly `schedule`.** That
+    run exists for the secret scan's full-history walk alone, so here it would be a run with
+    nothing in it. The concurrency group begins with the workflow's name, so the two workflows
+    never cancel each other's runs. A newer commit on a PR still cancels the older run in each.
+  - **Time and cost.** The two halves run side by side, so a PR's unit tests should take about
+    half as long as the one job did (8 minutes 37 seconds on `main` today). The cost is the second
+    job's setup, about 25 seconds, plus GitHub's rounding of each job up to a whole minute: about
+    a minute of `ubuntu-latest` a run.
+- **New bench-free suite steps go at the end of `unit-tests-2` in `ci-suites.yml`.** CLAUDE.md, the
+  `run-tests` and `add-endpoint` skills, README.md, `docs/development.md`, `tests/README.md` and the
+  plan documents that pointed new suites at `ci.yml` now say so. The READMEs that name a moved
+  suite's step say `ci-suites.yml`.
+- **34 suites check that CI runs them, and their steps moved, so those checks read `ci-suites.yml`
+  now.** Each change is the path the check reads, plus the message or docstring that names the
+  file. To find them, every test file that names `ci.yml` (119 files, 6,055 tests) was run before
+  and after the split, one process per file. Locally the same tests passed both times.
+- **`tests/test_suites_are_in_ci.py` reads both files.** It walks back from a mention to its step's
+  runner within one file at a time, and a new check fails if either file names fewer than 20
+  suites. A file it stopped reading would otherwise make every suite in it look unwired.
+
+### Added
+
+- **A workflow size check in `version-sync`.** The job fails, naming the file, when any file in
+  `.github/workflows/` is over 450,000 bytes. Today `ci.yml` is 285,838 bytes, `ci-suites.yml`
+  233,079 and `release.yml` 4,333.
+  - It lives in `ci.yml`, whose size barely moves now, so it still runs when `ci-suites.yml` is the
+    file that has grown.
+  - 450,000 leaves room for the PR that crosses the line and for the split that follows it.
+
+### Notes
+
+- **Open PRs that add steps to `unit-tests` will conflict with this one** at the end of that job,
+  where the moved steps used to be. Put the step at the end of `ci-suites.yml` instead, and point
+  the suite's own "CI runs this suite" check, if it has one, at `ci-suites.yml`.
+- A branch protection rule that should also require the second half needs "Standalone unit tests
+  (part 2)" added to it. That is a repository setting, not code.
 
 ## [1.926.0] - 2026-12-15
 

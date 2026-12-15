@@ -1,10 +1,10 @@
-"""Bench-free tests for ``scripts/ci_merge_tested.py``, and for how ``ci.yml`` wires it in.
+"""Bench-free tests for ``scripts/ci_merge_tested.py``, and for how ``ci.yml`` and ``ci-suites.yml`` wire it in.
 
 The script lets a push to main skip the unit tests, F821 and eslint when its pull request's run
 already passed on the very same tree. Its dangerous failure is a false ``tested=true``: a merged
 tree nobody tested. So most of these cases are ways the answer must be ``false`` — main moved, the
 run failed, a job was skipped, the record sits on the wrong job, a direct push, an API error — and
-the wiring check holds ``ci.yml`` to the script's list: every job that reads the answer must be a
+the wiring check holds each workflow file to its own call of the script: every job that reads the answer must be a
 job whose PR result the script checks, and the two checks that must run on every push to main
 (version forward, full-history secret scan) must not read it at all.
 
@@ -177,46 +177,62 @@ class Main(unittest.TestCase):
 
 
 class Wiring(unittest.TestCase):
-	"""ci.yml must skip on main only what the script checked on the PR."""
+	"""Each workflow must skip on main only what the script checked on that workflow's PR run."""
+
+	# file -> (jobs that must read the answer, at least; jobs that must never read it)
+	FILES = {
+		"ci.yml": (3, ("version-sync", "secret-scan", "merge-tested")),
+		"ci-suites.yml": (1, ("merge-tested",)),
+	}
 
 	@classmethod
 	def setUpClass(cls):
 		import yaml  # installed by an earlier step of the unit-test job
 
-		cls.jobs = yaml.safe_load(CI.read_text(encoding="utf-8"))["jobs"]
-		run = " ".join(s.get("run", "") for s in cls.jobs["merge-tested"]["steps"])
-		cls.script = run
-		cls.named = re.findall(r'--job "([^"]+)"', run)
+		cls.wf = {}
+		for name in cls.FILES:
+			jobs = yaml.safe_load((CI.parent / name).read_text(encoding="utf-8"))["jobs"]
+			run = " ".join(s.get("run", "") for s in jobs["merge-tested"]["steps"])
+			cls.wf[name] = (jobs, run, re.findall(r'--job "([^"]+)"', run))
 
-	def readers(self):
-		return [
-			k for k, j in self.jobs.items() if "needs.merge-tested.outputs.tested" in str(j.get("if", ""))
-		]
+	@staticmethod
+	def readers(jobs):
+		return [k for k, j in jobs.items() if "needs.merge-tested.outputs.tested" in str(j.get("if", ""))]
 
-	def test_the_merge_tested_job_runs_the_script_for_this_workflow(self):
-		self.assertIn("scripts/ci_merge_tested.py", self.script)
-		self.assertIn("--workflow ci.yml", self.script)
-		self.assertEqual(self.jobs["merge-tested"].get("if"), "github.event_name == 'push'")
+	def test_the_merge_tested_job_runs_the_script_for_its_own_workflow(self):
+		for name, (jobs, run, _) in self.wf.items():
+			with self.subTest(name):
+				self.assertIn("scripts/ci_merge_tested.py", run)
+				self.assertIn(f"--workflow {name} ", run + " ")
+				self.assertEqual(jobs["merge-tested"].get("if"), "github.event_name == 'push'")
 
 	def test_every_job_that_skips_on_main_is_checked_on_the_pr(self):
-		readers = self.readers()
-		self.assertGreaterEqual(len(readers), 3, readers)
-		for key in readers:
-			self.assertIn(self.jobs[key]["name"], self.named, key)
-			self.assertIn("merge-tested", self.jobs[key].get("needs", []), key)
-		for name in self.named:
-			self.assertIn(name, [j.get("name") for j in self.jobs.values()], "a --job that names no job")
+		for name, (jobs, _, named) in self.wf.items():
+			with self.subTest(name):
+				readers = self.readers(jobs)
+				self.assertGreaterEqual(len(readers), self.FILES[name][0], readers)
+				for key in readers:
+					self.assertIn(jobs[key]["name"], named, key)
+					self.assertIn("merge-tested", jobs[key].get("needs", []), key)
+				for job_name in named:
+					self.assertIn(
+						job_name, [j.get("name") for j in jobs.values()], "a --job that names no job"
+					)
 
 	def test_version_forward_and_the_full_history_scan_run_on_every_push(self):
-		for key in ("version-sync", "secret-scan", "merge-tested"):
-			self.assertNotIn(key, self.readers())
+		for name, (jobs, _, _) in self.wf.items():
+			for key in self.FILES[name][1]:
+				self.assertIn(key, jobs, (name, key))
+				self.assertNotIn(key, self.readers(jobs), (name, key))
 
 	def test_the_first_named_job_records_the_tree_it_tested(self):
-		first = next(j for j in self.jobs.values() if j.get("name") == self.named[0])
-		steps = [s for s in first["steps"] if f"title={cmt.MARKER}::" in s.get("run", "")]
-		self.assertEqual(len(steps), 1)
-		self.assertIn("HEAD^{tree}", steps[0]["run"])
-		self.assertEqual(steps[0].get("if"), "github.event_name == 'pull_request'")
+		for name, (jobs, _, named) in self.wf.items():
+			with self.subTest(name):
+				first = next(j for j in jobs.values() if j.get("name") == named[0])
+				steps = [s for s in first["steps"] if f"title={cmt.MARKER}::" in s.get("run", "")]
+				self.assertEqual(len(steps), 1)
+				self.assertIn("HEAD^{tree}", steps[0]["run"])
+				self.assertEqual(steps[0].get("if"), "github.event_name == 'pull_request'")
 
 
 if __name__ == "__main__":
