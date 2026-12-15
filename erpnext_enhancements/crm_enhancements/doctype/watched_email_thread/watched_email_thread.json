@@ -53,7 +53,7 @@
    "read_only": 1
   },
   {
-   "description": "When the person's hourly check last looked at this thread, while Gmail was closed (v1.928.0). Empty while the hourly check is off.",
+   "description": "When the person's hourly check last looked at this thread, while Gmail was closed (v1.929.0). Empty while the hourly check is off.",
    "fieldname": "last_hourly_check",
    "fieldtype": "Datetime",
    "label": "Last Hourly Check",

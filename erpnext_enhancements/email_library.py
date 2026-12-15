@@ -1,8 +1,8 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The personal email library: merge helpers, starter templates and the staff signature (v1.921.0),
-and the personal 1-on-1 templates with their sign-off (v1.925.0).
+"""The personal email library: merge helpers, starter templates and the staff signature (v1.923.0),
+and the personal 1-on-1 templates with their sign-off (v1.926.0).
 
 Options P1 and S1 of ``docs/email-templates-plan.md``, picked by the operations manager on
 2026-12-15. Three pieces, all for the email a person writes themselves to a customer, not for
@@ -19,7 +19,7 @@ anything the app sends on its own:
   ``signature`` macro in ``templates/emails/_components.html``, which a person copies into Gmail
   and can also save as their ERPNext ``email_signature`` (the User form's **Email signature**
   button, ``public/js/user_email_signature.js``).
-* **The personal 1-on-1 templates** (:data:`PERSONAL_TEMPLATES`, v1.925.0), seeded by
+* **The personal 1-on-1 templates** (:data:`PERSONAL_TEMPLATES`, v1.926.0), seeded by
   ``patches/seed_personal_email_templates.py``: letters from one person, which sign off with that
   person's own name, title and phone through ``ee_sign_off`` (:func:`sign_off`).
 
@@ -346,9 +346,9 @@ def sign_off_mode(user=None):
 
 
 def sign_off(mode=None, user=None):
-	"""The sender's sign-off for a personal template, as the inside of its last paragraph:
-	``<p>{{ ee_sign_off() }}</p>``. ``"full"`` is their full name, title and phone, one per line
-	(``<br>``, so they stay one block under the closing word); ``"name"`` their first name. Every
+	"""The sender's sign-off for a personal template, the end of its last paragraph:
+	``<p>Thanks,<br>{{ ee_sign_off() }}</p>``. ``"full"`` is their full name, title and phone, one per
+	line (``<br>``, so they stay one block under the closing word); ``"name"`` their first name. Every
 	value is escaped, because a person types their own name and title. ``""`` for Administrator,
 	Guest, or a failure: never raises, and never a company or no-reply name in place of a person."""
 	try:
@@ -363,6 +363,17 @@ def sign_off(mode=None, user=None):
 		return "<br>".join(html.escape(line) for line in lines if line)
 	except Exception:
 		return ""
+
+
+def signs_off(template):
+	"""Whether an Email Template signs with the person's own sign-off, i.e. calls ``ee_sign_off()``
+	anywhere in its subject or either body. The four personal templates do, and so does any template
+	the staff write later on the same pattern; the starter and team templates do not. Never raises."""
+	try:
+		text = "".join(str(template.get(field) or "") for field in ("subject", "response", "response_html"))
+	except Exception:
+		return False
+	return "ee_sign_off(" in text
 
 
 def _require_desk_user():
@@ -655,10 +666,15 @@ STARTER_TEMPLATES = (
 
 
 def _personal(*paragraphs, close="Thanks,"):
-	"""A personal template: the greeting, the paragraphs, the closing word on its own line, and the
-	sender's own sign-off. Written as one person writes to another: no heading, no button, no
-	image, no company sign-off, and every gap the sender fills is in square brackets."""
-	return _GREETING + "".join(paragraphs) + f"<p>{close}</p><p>{{{{ ee_sign_off() }}}}</p>"
+	"""A personal template: the greeting, the paragraphs, then the closing word and the sender's own
+	sign-off as one paragraph, a line apart, the way a letter signs. Written as one person writes to
+	another: no heading, no button, no image, no company sign-off, and every gap the sender fills is
+	in square brackets.
+
+	One paragraph rather than two, because ``ee_sign_off()`` is ``""`` for Administrator and for a
+	user with no name, and a paragraph of its own would then reach the customer as an empty one. As
+	written, the most that is left is a ``<br>`` at the end of the closing line, which draws nothing."""
+	return _GREETING + "".join(paragraphs) + f"<p>{close}<br>{{{{ ee_sign_off() }}}}</p>"
 
 
 #: The personal 1-on-1 templates (the operations manager, 2026-12-15): emails that should read as a
@@ -685,9 +701,10 @@ PERSONAL_TEMPLATES = (
 		"reference_doctype": "Quotation",
 		"subject": "Any questions about your quote?",
 		"response": _personal(
-			"<p>I wanted to check in on the quote I sent you{% if transaction_date %} on "
-			"{{ ee_date(transaction_date) }}{% endif %} ({{ name }}). Has anything come up as you have "
-			"looked it over?</p>",
+			# "Your quote", never "the quote I sent you": Gmail's picker offers draft Quotations too
+			# (``addon_templates.ACCOUNT_FILTERS``, ``docstatus < 2``), and a draft may not have gone out yet.
+			"<p>I wanted to check in about your quote ({{ name }}){% if transaction_date %}, dated "
+			"{{ ee_date(transaction_date) }}{% endif %}. Do you have any questions about it?</p>",
 			"<p>I am happy to talk it through by phone, change the scope, or work around your timing, "
 			"whatever is easiest for you.{% if valid_till %} The quote holds until "
 			"{{ ee_date(valid_till) }}.{% endif %}</p>",
@@ -698,11 +715,13 @@ PERSONAL_TEMPLATES = (
 		"reference_doctype": "Project",
 		"subject": "Thank you",
 		"response": _personal(
-			"<p>Now that {% if project_name %}{{ project_name|e }}{% else %}your fountain{% endif %} is "
-			"finished, I wanted to say thank you. It was a pleasure working with you, and I hope you enjoy "
-			"it for years to come.</p>",
-			"<p>If anything comes up as you get used to it, or you have a question about running it, call "
-			"or email me directly. I am glad to help.</p>",
+			# Nothing here says the job is finished: the picker offers this on a Project of any status,
+			# so a thank-you sent mid-job must read as true too.
+			"<p>I wanted to say thank you for choosing us for {% if project_name %}{{ project_name|e }}"
+			"{% else %}your fountain{% endif %}. It has been a pleasure working with you, and I hope you "
+			"enjoy it for years to come.</p>",
+			"<p>If you ever have a question about it, now or later, call or email me directly. I am glad "
+			"to help.</p>",
 			"<p>[A personal note about the job.]</p>",
 			close="All the best,",
 		),

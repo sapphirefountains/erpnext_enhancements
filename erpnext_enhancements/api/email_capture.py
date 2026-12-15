@@ -51,14 +51,14 @@ ACTIONS = (
 	"mine",
 	"set_opt_in",
 	"search_accounts",
-	# v1.926.0: the record picker. Read-only, like lookup: one Account's records of one type.
+	# v1.927.0: the record picker. Read-only, like lookup: one Account's records of one type.
 	"records",
-	# v1.927.0: keep a thread logged. "log" with ``watched`` logs a kept-logged thread's new emails.
+	# v1.928.0: keep a thread logged. "log" with ``watched`` logs a kept-logged thread's new emails.
 	"watch",
 	"unwatch",
-	# v1.928.0: the add-on's hourly trigger asks which kept-logged threads to check.
+	# v1.929.0: the add-on's hourly trigger asks which kept-logged threads to check.
 	"watched",
-	# v1.922.0: Email Templates in Gmail (crm_enhancements/addon_templates.py). Read-only: they
+	# v1.924.0: Email Templates in Gmail (crm_enhancements/addon_templates.py). Read-only: they
 	# render a template as the person and store nothing, so they need no capture opt-in.
 	"templates",
 	"render_template",
@@ -130,7 +130,7 @@ def _dispatch(action, user, cfg, p):
 	if action == "lookup":
 		out = capture.describe(user, cfg, p.get("thread_id"), p.get("messages"), p.get("account"))
 		if p.get("hourly") in (1, True, "1"):
-			# The hourly trigger's lookup of one kept-logged thread (v1.928.0) stamps it as checked.
+			# The hourly trigger's lookup of one kept-logged thread (v1.929.0) stamps it as checked.
 			capture.mark_hourly_check(user, cfg, p.get("thread_id"))
 		return out
 	if action == "log":

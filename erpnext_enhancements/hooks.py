@@ -557,7 +557,7 @@ doctype_js = {
 	# link buttons, its reading indicator, and the line saying a source is reference material, not
 	# approved knowledge. The doctype folder holds no .js (the double-load note above).
 	"Knowledge Source": "public/js/knowledge_base/knowledge_source.js",
-	# v1.921.0 -- the staff email signature (email_library.py, option S1 of
+	# v1.923.0 -- the staff email signature (email_library.py, option S1 of
 	# docs/email-templates-plan.md): an Email signature button on the person's own User form that
 	# draws the house signature from their User and Employee records, lets them fill a missing phone
 	# or title, and copies it for Gmail or saves it as their ERPNext email_signature. Wrapped in an
@@ -2015,7 +2015,7 @@ doc_events = {
 			# moved; a chosen profile is applied even over a layer the person arranged, a Role
 			# Profile change is not. Never raises (setup/dock_profiles.py).
 			"erpnext_enhancements.setup.dock_profiles.on_user_update",
-			# Email capture (v1.927.0): disabling a User ends their kept-logged Gmail threads, as
+			# Email capture (v1.928.0): disabling a User ends their kept-logged Gmail threads, as
 			# turning capture off does, so re-enabling the account does not quietly resume them.
 			# Never raises (crm_enhancements/email_capture.py on_user_update).
 			"erpnext_enhancements.crm_enhancements.email_capture.on_user_update",
@@ -2160,12 +2160,17 @@ doc_events = {
 	# would bypass it. A save of Kremio Settings that sets enable_mcp, mcp_allow_commit,
 	# mcp_allow_admin_tools or mcp_allow_method_tools to 1 is refused with the reason and the
 	# site-config key that lifts it (`allow_kremio_mcp`). During an install, migrate or patch the
-	# switches are stored 0 instead of refused, because Kremio's own after_install and
-	# after_migrate save the settings with enable_mcp defaulting to 1, and a refusal there would
-	# abort install-app and the deploy. Inert without Kremio Connect: frappe looks doc_events up by
-	# the saving DocType, and this one does not exist here yet. The before_request half below
-	# covers set_single_value, which skips validate. See kremio_actions/mcp_guard.py.
+	# switches are stored 0 instead of refused, because a refusal there would abort install-app and
+	# the deploy. Registered on before_validate as well as validate (v1.920.3): the first save of
+	# the settings on install is frappe's, not Kremio's. install_app runs init_singles (through
+	# post_install) before the app's after_install, and it saves every never-saved Single from its
+	# JSON defaults, enable_mcp 1 among them, with ignore_validate. That skips validate but not
+	# before_validate. On TEST on 2026-12-15, with only validate hooked, the install stored
+	# enable_mcp 1. Inert without Kremio Connect: frappe looks doc_events up by the saving DocType.
+	# The before_request half below covers set_single_value, which skips both.
+	# See kremio_actions/mcp_guard.py.
 	"Kremio Settings": {
+		"before_validate": "erpnext_enhancements.kremio_actions.mcp_guard.refuse_mcp_settings",
 		"validate": "erpnext_enhancements.kremio_actions.mcp_guard.refuse_mcp_settings",
 	},
 }
@@ -3097,7 +3102,7 @@ jinja = {
 		# claimed a draft every time over a row that was always empty when it rendered
 		# (sapphire_maintenance/visit_billing.py says why). {% set billing = ee_visit_billing(doc) %}.
 		"erpnext_enhancements.email_style.ee_visit_billing",
-		# v1.921.0: the personal email library's merge helpers (email_library.py, option P1 of
+		# v1.923.0: the personal email library's merge helpers (email_library.py, option P1 of
 		# docs/email-templates-plan.md), for the starter Email Templates the composer's picker offers.
 		# A template renders with the record's fields as top-level names, so they take doctype and
 		# name: ee_greeting_name(doctype, name) is the contact's first name after a read check, else
@@ -3108,7 +3113,7 @@ jinja = {
 		"erpnext_enhancements.email_style.ee_sender_phone",
 		"erpnext_enhancements.email_style.ee_person",
 		"erpnext_enhancements.email_style.ee_date",
-		# v1.925.0: the personal 1-on-1 templates' sign-off, <p>{{ ee_sign_off() }}</p>: the sender's full
+		# v1.926.0: the personal 1-on-1 templates' sign-off, <p>Thanks,<br>{{ ee_sign_off() }}</p>: the sender's full
 		# name, title and phone, or their first name when the draft already carries their signature (the
 		# Gmail add-on's tick, else whether they have an ERPNext email signature). Escaped; never raises.
 		"erpnext_enhancements.email_style.ee_sign_off",

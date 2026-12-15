@@ -47,7 +47,7 @@ Things this module is careful about:
 * **No Email Account on a captured Communication.** Frappe makes a Contact for every unknown
   address when the Communication's Email Account has ``create_contact`` ticked, and the site's only
   account has it ticked. With no account, it never can.
-* **Keeping a thread logged (v1.927.0) adds no second way in.** A watched thread's new emails go
+* **Keeping a thread logged (v1.928.0) adds no second way in.** A watched thread's new emails go
   through :func:`log_thread`, with its skip rules and its read checks, to where the person's newest
   capture on the thread went (:func:`_watch_destination`). The add-on sends no Account or record
   for it. Anything that would make a re-log wrong ends the watch first: an undo or a deleted email
@@ -58,7 +58,7 @@ Things this module is careful about:
   removed email is simply new. So every removal (an undo, a deleted Captured Email, a deleted
   Communication) records the Message-ID as a **Withdrawn Email** (:func:`withdraw`), a watched log
   skips it, and only an explicit **Log** brings it back, which clears the record.
-* **The hourly check (v1.928.0) is the add-on's, not the server's.** An Apps Script trigger runs as
+* **The hourly check (v1.929.0) is the add-on's, not the server's.** An Apps Script trigger runs as
   the person, reads their kept-logged threads with their own Gmail grant, and calls the same
   endpoint with their own ID token. The server asks Google for nothing and holds no mailbox access.
   It is off until Email Capture Settings' **Check Kept-Logged Threads Every Hour** is ticked:
@@ -133,7 +133,7 @@ def load_config():
 		or list(rules.DEFAULT_GENERIC_DOMAINS),
 		max_file_bytes=max(1, max_file_mb) * MB,
 		max_message_bytes=max(1, max_message_mb) * MB,
-		# v1.928.0. A Check added to a Single reads 0 on a site where it was never saved, which is
+		# v1.929.0. A Check added to a Single reads 0 on a site where it was never saved, which is
 		# the default wanted here, so it needs no backfill.
 		watch_hourly=bool(cint(s.get("watch_hourly"))),
 	)
@@ -907,7 +907,7 @@ def describe(user, cfg, thread_id, messages, account=None):
 def _proposed(a):
 	"""The proposal for the panel, with its title and status. A subject tag or an earlier capture can
 	name a closed record, which is not among the open candidates, so the panel would otherwise have
-	nothing to show for it (before v1.926.0 it fell back to "The Account only" without a word)."""
+	nothing to show for it (before v1.927.0 it fell back to "The Account only" without a word)."""
 	if not a.proposal["target"]:
 		return None
 	doctype, name = a.proposal["target"]
@@ -1363,7 +1363,7 @@ def mine(user, limit=25, cfg=None):
 		"watching": [
 			{
 				"name": w.name,
-				# The home card's Stop also takes the thread off the add-on's hourly list (v1.928.0).
+				# The home card's Stop also takes the thread off the add-on's hourly list (v1.929.0).
 				"thread_id": w.gmail_thread_id or "",
 				"subject": w.subject or "",
 				"last_logged": str(w.last_logged or ""),
@@ -1390,7 +1390,7 @@ def search_accounts(user, query):
 	return {"ok": True, "items": [{"name": r.name, "title": r.customer_name or r.name} for r in rows]}
 
 
-# --- keeping a thread logged (v1.927.0) --------------------------------------------------------
+# --- keeping a thread logged (v1.928.0) --------------------------------------------------------
 
 
 def _watch_row(user, thread_id):
@@ -1509,7 +1509,7 @@ def unwatch(user, thread_id=None, name=None):
 	else:
 		raise CaptureRefused("bad_request", _("Which thread to stop was not sent."))
 	stopped = stop_watching(filters)
-	# The add-on deletes its hourly trigger when nothing is left to check (v1.928.0).
+	# The add-on deletes its hourly trigger when nothing is left to check (v1.929.0).
 	return {"ok": True, "stopped": stopped, "remaining_watches": _watch_count(user)}
 
 
@@ -1545,7 +1545,7 @@ def log_watched(user, cfg, thread_id, messages, hourly=False):
 	record moved to another Account), the watch ends and the answer says why. That answer is an
 	``ok``: a refusal would roll the request back, and the watch with it.
 
-	``hourly`` marks a log from the add-on's hourly trigger (v1.928.0), refused while Email Capture
+	``hourly`` marks a log from the add-on's hourly trigger (v1.929.0), refused while Email Capture
 	Settings' **Check Kept-Logged Threads Every Hour** is off. The watch stays: the switch decides."""
 	if hourly and not cfg.get("watch_hourly"):
 		raise CaptureRefused("hourly_off", _("The hourly check is turned off in ERPNext."))
@@ -1588,7 +1588,7 @@ def log_watched(user, cfg, thread_id, messages, hourly=False):
 
 
 def watched_threads(user, cfg, thread_ids=None):
-	"""The add-on's hourly trigger asks which threads to check (v1.928.0).
+	"""The add-on's hourly trigger asks which threads to check (v1.929.0).
 
 	``thread_ids`` is the add-on's own list of the threads its person allowed the hourly check to
 	read: only their own **Keep logging** click puts a thread on it, and Stop or Undo takes it off.
@@ -1628,7 +1628,7 @@ def watched_threads(user, cfg, thread_ids=None):
 
 def mark_hourly_check(user, cfg, thread_id):
 	"""Stamp ``last_hourly_check`` on the person's watch of the thread, when the hourly trigger looks
-	it up (v1.928.0). It is also the TEST check's proof: only a call carrying a valid ID token gets
+	it up (v1.929.0). It is also the TEST check's proof: only a call carrying a valid ID token gets
 	this far, so a stamp means ``ScriptApp.getIdentityToken`` worked inside a time-driven trigger."""
 	if not cfg.get("watch_hourly"):
 		return

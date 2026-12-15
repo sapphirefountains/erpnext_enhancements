@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Bench-free pytest suite for the personal email library (``email_library.py``, v1.921.0).
+"""Bench-free pytest suite for the personal email library (``email_library.py``, v1.923.0).
 
 Pinned here:
 
@@ -19,7 +19,7 @@ Pinned here:
 * the signature: its lines, the web address, the endpoints' HTTP methods, the own-record-only save,
   and the User form script's wiring;
 * the seed patch: insert-only, skips a missing DocType, logs a failure and carries on;
-* the personal 1-on-1 templates (v1.925.0): letter-like (greeting first, short paragraphs, the
+* the personal 1-on-1 templates (v1.926.0): letter-like (greeting first, short paragraphs, the
   sender's own sign-off last, nothing a mailing has), the sign-off's modes and escaping, and their
   seed.
 
@@ -214,9 +214,12 @@ def test_no_run_of_whitespace_the_text_editor_turns_into_nbsp(template):
 
 @pytest.mark.parametrize("template", LIBRARY, ids=LIBRARY_IDS)
 def test_plain_markup_only(template):
-	"""Gmail's composer and the Desk's both keep paragraphs, lists and bold, and drop layout."""
+	"""Gmail's composer and the Desk's both keep paragraphs, lists, bold and line breaks, and drop
+	layout. A ``<br>`` appears once, in a personal template, between the closing word and the
+	sign-off (``email_library._personal``)."""
 	tags = set(re.findall(r"</?([a-zA-Z0-9]+)", template["response"]))
-	assert tags <= {"p", "ul", "li", "strong"}, f"{template['name']}: {sorted(tags)}"
+	assert tags <= {"p", "ul", "li", "strong", "br"}, f"{template['name']}: {sorted(tags)}"
+	assert template["response"].count("<br>") == (1 if template in PERSONAL else 0), template["name"]
 	for banned in ("style=", "class=", "max-width", "<table", "<img", "<div"):
 		assert banned not in template["response"], f"{template['name']} carries {banned}"
 	assert not re.search(r"[<>]", template["subject"]), "a subject is text, not HTML"
@@ -373,8 +376,8 @@ def test_a_personal_template_reads_as_a_letter(template):
 	paragraphs; nothing a mailing has (no bold heading, no link, no company sign-off)."""
 	body = template["response"]
 	assert body.startswith("<p>Hi {{ ee_greeting_name(doctype, name) }},</p>"), template["name"]
-	assert body.endswith("<p>{{ ee_sign_off() }}</p>"), template["name"]
-	closing = _paragraphs(body)[-2][1]
+	assert body.endswith("<br>{{ ee_sign_off() }}</p>"), template["name"]
+	closing = _paragraphs(body)[-1][1].split("<br>")[0]
 	assert closing in ("Thanks,", "Talk soon,", "All the best,"), closing
 	for banned in ("<strong>", "<a ", "http", "Team", "Sapphire Fountains", "ee_sender(", "unsubscribe"):
 		assert banned not in body + template["subject"], f"{template['name']} carries {banned}"
@@ -405,7 +408,7 @@ def test_every_personal_template_renders_against_a_full_record(lib, template):
 	sample = dict(SAMPLE, project_name="Plaza <fountain> & pool")
 	subject = env.from_string(template["subject"]).render(sample)
 	body = env.from_string(template["response"]).render(sample)
-	assert body.startswith("<p>Hi Sam,</p>") and body.endswith(f"<p>{SIGNED}</p>"), template["name"]
+	assert body.startswith("<p>Hi Sam,</p>") and body.endswith(f"<br>{SIGNED}</p>"), template["name"]
 	for leftover in ("{{", "{%", "None", "Undefined"):
 		assert leftover not in subject + body, f"{template['name']}: {leftover}"
 	assert "<fountain>" not in body, "free text reached the body unescaped"
@@ -421,6 +424,29 @@ def test_every_personal_template_renders_against_an_empty_record(lib, template):
 	body = env.from_string(template["response"]).render(context)
 	assert subject and "None" not in subject + body and "{{" not in body
 	assert " ," not in body and " ." not in body and "()" not in body.replace("ee_", ""), template["name"]
+	# Administrator, or a user with no name: the closing word stands alone, with no empty paragraph
+	# under it (a trailing <br> inside the paragraph draws nothing).
+	assert "<p></p>" not in body and re.search(r"<p>[A-Z][a-z ]+,<br></p>$", body), template["name"]
+
+
+def test_the_quote_and_thank_you_claim_nothing_the_record_may_not_bear_out():
+	# Gmail offers draft Quotations (docstatus < 2) and Projects of any status, so neither template may
+	# say the quote went out or the job is done.
+	by_name = {t["name"]: (t["subject"] + " " + t["response"]).lower() for t in PERSONAL}
+	quote = by_name["Personal - Checking in on your quote"]
+	assert "i sent" not in quote and "we sent" not in quote
+	thanks = by_name["Personal - Thank you"]
+	for claim in ("finished", "complete", "is done", "wrapped up"):
+		assert claim not in thanks, claim
+
+
+def test_signs_off_tells_a_personal_template_from_the_rest(lib):
+	module = lib()
+	assert all(module.signs_off(t) for t in PERSONAL)
+	assert not any(module.signs_off(t) for t in STARTERS)
+	assert module.signs_off({"use_html": 1, "response_html": "<p>{{ ee_sign_off() }}</p>"})
+	assert not module.signs_off({"response": "<p>ee_sign_off is a name, not a call</p>"})
+	assert module.signs_off(None) is False and module.signs_off(object()) is False
 
 
 def test_sign_off_in_full_is_the_senders_own_lines_escaped(lib):

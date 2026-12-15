@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The Gmail add-on's hourly check of kept-logged threads (v1.928.0), executed rather than grepped.
+ * The Gmail add-on's hourly check of kept-logged threads (v1.929.0), executed rather than grepped.
  *
  * Loads the real `gmail_addon/Code.gs` through `gmail_addon_harness.mjs`, with a fake trigger API
  * (ScriptApp), a fake Gmail advanced service, the person's UserProperties and a fake ERPNext. Pinned:

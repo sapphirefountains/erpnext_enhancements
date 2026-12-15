@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The Gmail add-on's "Keep logging" (v1.927.0), executed rather than grepped.
+ * The Gmail add-on's "Keep logging" (v1.928.0), executed rather than grepped.
  *
  * Loads the real `gmail_addon/Code.gs` through `gmail_addon_harness.mjs` and answers its ERPNext
  * calls with a fake. Pinned:
@@ -309,7 +309,7 @@ assert.deepEqual(
 		{ home: "1", watch: WATCH.name, thread: "18c2f0a1b2c3d4e5" },
 		{ home: "1", watch: "WET-ffffffffffffffffffff", thread: "18c2f0a1b2c3d4e6" },
 	],
-	"every kept-logged thread has its own Stop, which also takes it off the hourly list (v1.928.0)",
+	"every kept-logged thread has its own Stop, which also takes it off the hourly list (v1.929.0)",
 );
 answers.mine.watching = [];
 card = addon.onHomepage({});

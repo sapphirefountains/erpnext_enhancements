@@ -3,7 +3,7 @@
 
 """Watched Email Thread: a Gmail thread whose new emails the add-on keeps logging for one person.
 
-The person starts it from the Gmail add-on ("Keep logging new emails on this thread", v1.927.0), and
+The person starts it from the Gmail add-on ("Keep logging new emails on this thread", v1.928.0), and
 ``crm_enhancements.email_capture.watch`` makes the row; nobody can create one by hand. Each time the
 person opens the thread in Gmail, the add-on logs its new emails through the same path and the same
 skip rules as Log, to where that person's newest capture on the thread went. So a Move moves where

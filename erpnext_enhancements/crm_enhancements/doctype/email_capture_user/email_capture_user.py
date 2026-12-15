@@ -12,7 +12,7 @@ back on only for a person who turned it off themself (``email_capture.can_turn_o
 row again, or setting Turned Off By to the person, lets them decide again.
 
 Turning a row off, by either of them, or deleting it, also ends every thread the person kept logged
-(``Watched Email Thread``, v1.927.0). Turning capture back on does not bring those back.
+(``Watched Email Thread``, v1.928.0). Turning capture back on does not bring those back.
 """
 
 import frappe

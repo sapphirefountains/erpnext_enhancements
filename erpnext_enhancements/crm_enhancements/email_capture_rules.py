@@ -350,7 +350,7 @@ def pick_target(candidates, matched_contacts=(), thread_target=None, explicit=No
 	return {"target": None, "how": "none", "choices": choices}
 
 
-# --- the record picker (v1.926.0) ----------------------------------------------------------------
+# --- the record picker (v1.927.0) ----------------------------------------------------------------
 
 #: What the add-on's record picker can list. ``all`` is every kind at once.
 RECORD_KINDS = ("all", "opportunity", "project", "service", "event")
@@ -412,16 +412,16 @@ def picker_listing(records, kind, query="", include_closed=False, limit=25):
 	}
 
 
-# --- keeping a thread logged (v1.927.0) -------------------------------------------------------
+# --- keeping a thread logged (v1.928.0) -------------------------------------------------------
 
 #: Threads one person may keep logged at once. The home card lists them all, each with its Stop.
 MAX_WATCHES = 50
 
-#: Kept-logged threads one hourly run checks (v1.928.0): the least recently checked first, so 50
+#: Kept-logged threads one hourly run checks (v1.929.0): the least recently checked first, so 50
 #: threads take three runs. A run also stops at its time budget in the add-on.
 WATCH_RUN_CAP = 20
 
-#: A Gmail thread ID the hourly check may be asked to read (v1.928.0): sixteen lowercase hex digits,
+#: A Gmail thread ID the hourly check may be asked to read (v1.929.0): sixteen lowercase hex digits,
 #: which every Gmail thread ID since 2004 is. The add-on applies the same pattern.
 HOURLY_THREAD_ID = re.compile(r"^[0-9a-f]{16}$")
 
