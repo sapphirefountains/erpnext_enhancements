@@ -2015,6 +2015,10 @@ doc_events = {
 			# moved; a chosen profile is applied even over a layer the person arranged, a Role
 			# Profile change is not. Never raises (setup/dock_profiles.py).
 			"erpnext_enhancements.setup.dock_profiles.on_user_update",
+			# Email capture (v1.928.0): disabling a User ends their kept-logged Gmail threads, as
+			# turning capture off does, so re-enabling the account does not quietly resume them.
+			# Never raises (crm_enhancements/email_capture.py on_user_update).
+			"erpnext_enhancements.crm_enhancements.email_capture.on_user_update",
 		],
 		# Flow guard (v1.836.0): a Flow User or Studio User role this save adds is taken off while
 		# ERPNext Enhancements Settings > Allow Frappe Flow and Studio User is off (the default).

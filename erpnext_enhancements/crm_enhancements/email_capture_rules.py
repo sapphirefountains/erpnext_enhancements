@@ -41,6 +41,7 @@ Things this module is careful about:
 Indentation is tabs, the ``.editorconfig`` default for a new file.
 """
 
+import hashlib
 import html
 import re
 from email.utils import getaddresses
@@ -409,6 +410,20 @@ def picker_listing(records, kind, query="", include_closed=False, limit=25):
 		"open_count": len(open_ones),
 		"closed_count": len(closed),
 	}
+
+
+# --- keeping a thread logged (v1.928.0) -------------------------------------------------------
+
+#: Threads one person may keep logged at once. The home card lists them all, each with its Stop.
+MAX_WATCHES = 50
+
+
+def watch_name(user, thread_id):
+	"""A Watched Email Thread's name: ``WET-`` and 20 hex characters of a SHA-256 of the person and the
+	Gmail thread. So one person holds one row per thread, however often they ask. Gmail thread IDs
+	belong to one mailbox, so two colleagues on the same conversation hold a row each anyway."""
+	key = str(user or "").strip().lower() + "|" + str(thread_id or "").strip()
+	return "WET-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:20]
 
 
 # --- message content ---------------------------------------------------------------------------

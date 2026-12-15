@@ -8,7 +8,7 @@ pastes these two files into an Apps Script project, once, and again whenever the
 | File | What it is |
 |---|---|
 | `appsscript.json` | The manifest: the seven OAuth scopes, the two ERPNext sites Apps Script may call, and the Gmail triggers (the open-thread panel and the compose window's **Insert a template**). |
-| `Code.gs` | The panel: reads the open thread, asks ERPNext where it would land, logs it, uploads attachments, undo and move. **Reply with a template** and **Insert a template**: ERPNext renders a template against a record of the thread's Account, and the add-on writes it into a draft. A personal template (v1.926.0) signs in full on a reply draft; **Insert** asks, with a remembered tick, because the draft may already hold the person's Gmail signature. **Find another record of this Account** (v1.927.0) lists the Account's Opportunities, Projects, Service jobs or Events, closed ones on a tick, through ERPNext's `records` action. |
+| `Code.gs` | The panel: reads the open thread, asks ERPNext where it would land, logs it, uploads attachments, undo and move. **Reply with a template** and **Insert a template**: ERPNext renders a template against a record of the thread's Account, and the add-on writes it into a draft. A personal template (v1.926.0) signs in full on a reply draft; **Insert** asks, with a remembered tick, because the draft may already hold the person's Gmail signature. **Find another record of this Account** (v1.927.0) lists the Account's Opportunities, Projects, Service jobs or Events, closed ones on a tick, through ERPNext's `records` action. **Keep logging** (v1.928.0): a tick by **Log**, or a button on a thread already logged, asks ERPNext to remember the thread; opening it or **Refresh** then logs its new emails first, to where ERPNext says, and **Stop** is on the thread card and the home card. Opening sends headers first; bodies go only for the emails ERPNext marks new, and none when ERPNext says the thread is now skipped (the watch ends instead). |
 
 - **Setup, step by step:** [`docs/customer-email-capture.md`](../docs/customer-email-capture.md),
   section 7.
@@ -37,8 +37,9 @@ Rules for changing these files:
 
 `erpnext_enhancements/tests/test_email_capture.py` checks the manifest's scopes, the whitelist, the
 compose trigger, the absence of anything that looks like a secret, and that the code never sends.
-`scripts/test_gmail_addon_record_picker.mjs` runs `Code.gs` itself, against a recording CardService,
-to check the record picker's cards.
+`scripts/test_gmail_addon_record_picker.mjs` and `scripts/test_gmail_addon_keep_logging.mjs` run
+`Code.gs` itself, through `scripts/gmail_addon_harness.mjs` (a recording CardService, a fake Gmail
+thread and a fake ERPNext), to check the record picker's and Keep logging's cards.
 
 **Changing the scopes of an installed add-on** is a Google-side step as well as a paste: see
 `docs/customer-email-capture.md`, section 7, "Already installed before v1.924.0".

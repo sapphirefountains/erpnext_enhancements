@@ -19,172 +19,26 @@
  * - Log sends the picked record; the account always travels as a button parameter;
  * - a refusal from `records` is said under the dropdown, never as a blank card.
  *
+ * The fake CardService, Gmail and UrlFetchApp are in `gmail_addon_harness.mjs` (v1.928.0).
+ *
  * Run: node scripts/test_gmail_addon_record_picker.mjs
  */
 
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const CODE = fs.readFileSync(path.join(HERE, "..", "gmail_addon", "Code.gs"), "utf8");
+import { arg, buttons, cardOf, event, field, items, loadAddon, plain, sections, selected, texts, widgets } from "./gmail_addon_harness.mjs";
 
-// --- a CardService that records ------------------------------------------------------------
-
-function widget(kind) {
-	const node = { kind, calls: [] };
-	const proxy = new Proxy(node, {
-		get(target, prop) {
-			if (prop in target) return target[prop];
-			if (prop === "build") return () => node;
-			return (...args) => {
-				node.calls.push([prop, ...args]);
-				return proxy;
-			};
-		},
-	});
-	return proxy;
-}
-
-const enumProxy = new Proxy({}, { get: (_t, prop) => String(prop) });
-const CardService = new Proxy(
-	{},
-	{
-		get(_t, prop) {
-			if (String(prop).startsWith("new")) return () => widget(String(prop).slice(3));
-			return enumProxy;
-		},
-	},
-);
-
-function arg(node, method) {
-	const call = node.calls.find((c) => c[0] === method);
-	return call ? call[1] : undefined;
-}
-
-/** A value made inside the VM, as a plain object of this realm, for deepStrictEqual. */
-function plain(value) {
-	return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
-}
-
-function sections(card) {
-	return card.calls.filter((c) => c[0] === "addSection").map((c) => c[1]);
-}
-
-function widgets(section) {
-	return section.calls.filter((c) => c[0] === "addWidget").map((c) => c[1]);
-}
-
-function allWidgets(card) {
-	return sections(card).flatMap(widgets);
-}
-
-function field(card, name) {
-	return allWidgets(card).find((w) => arg(w, "setFieldName") === name);
-}
-
-/** A dropdown's items as [label, value, selected]. */
-function items(dropdown) {
-	return dropdown.calls.filter((c) => c[0] === "addItem").map((c) => c.slice(1));
-}
-
-function selected(dropdown) {
-	const picked = items(dropdown).filter((i) => i[2]);
-	assert.equal(picked.length, 1, `exactly one item picked in ${arg(dropdown, "setFieldName")}`);
-	return picked[0][1];
-}
-
-function texts(card) {
-	return allWidgets(card)
-		.filter((w) => w.kind === "TextParagraph")
-		.map((w) => arg(w, "setText"));
-}
-
-function buttons(card) {
-	const out = [];
-	for (const w of allWidgets(card)) {
-		let list = [w];
-		if (w.kind === "ButtonSet") list = w.calls.filter((c) => c[0] === "addButton").map((c) => c[1]);
-		if (w.kind === "DecoratedText") list = w.calls.filter((c) => c[0] === "setButton").map((c) => c[1]);
-		for (const b of list) {
-			if (b.kind !== "TextButton") continue;
-			const action = arg(b, "setOnClickAction");
-			out.push({ text: arg(b, "setText"), fn: action && arg(action, "setFunctionName"), params: action && plain(arg(action, "setParameters")) });
-		}
-	}
-	return out;
-}
-
-// --- Gmail, Apps Script and a fake ERPNext ---------------------------------------------------
-
+// The fake ERPNext: `answers[action]` is the reply, or a function of the payload. `sent` records.
 let answers = {};
 let sent = [];
 
-function message(id) {
-	return {
-		getId: () => id,
-		getHeader: (name) => (name === "Message-ID" ? `<${id}@acme.example>` : ""),
-		getFrom: () => "Pat Buyer <buyer@acme.example>",
-		getTo: () => "sales@sapphirefountains.com",
-		getCc: () => "",
-		getBcc: () => "",
-		getSubject: () => "Pump quote [PRJ-00010]",
-		getDate: () => new Date("2026-12-14T17:30:00Z"),
-		getAttachments: () => [],
-		isDraft: () => false,
-		isInTrash: () => false,
-		getBody: () => "<p>Hello</p>",
-		getPlainBody: () => "Hello",
-	};
-}
-
-const thread = {
-	getId: () => "thread-1",
-	getFirstMessageSubject: () => "Pump quote [PRJ-00010]",
-	getMessages: () => [message("m1"), message("m2")],
-};
-
-const context = vm.createContext({
-	CardService,
-	GmailApp: {
-		setCurrentMessageAccessToken: () => {},
-		getMessageById: () => ({ getThread: () => thread }),
+const addon = loadAddon({
+	onFetch(body) {
+		sent.push(body);
+		const answer = answers[body.action];
+		return typeof answer === "function" ? answer(body.payload) : answer;
 	},
-	ScriptApp: { getIdentityToken: () => "header.payload.signature" },
-	PropertiesService: { getScriptProperties: () => ({ getProperty: () => null }), getUserProperties: () => ({ getProperty: () => null, setProperty: () => {} }) },
-	Session: { getEffectiveUser: () => ({ getEmail: () => "sales@sapphirefountains.com" }) },
-	Utilities: { base64Encode: () => "", base64DecodeWebSafe: () => [], newBlob: () => ({ getDataAsString: () => "{}" }) },
-	UrlFetchApp: {
-		fetch(url, req) {
-			const body = JSON.parse(req.payload);
-			sent.push(body);
-			const answer = answers[body.action];
-			const value = typeof answer === "function" ? answer(body.payload) : answer;
-			return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ message: value }) };
-		},
-	},
-	JSON,
-	Date,
-	Math,
-	String,
-	Object,
 });
-vm.runInContext(CODE, context, { filename: "Code.gs" });
-const addon = context;
-
-function event(inputs = {}, params = {}) {
-	const formInputs = {};
-	for (const [k, v] of Object.entries(inputs)) formInputs[k] = { stringInputs: { value: v === null ? [] : [v] } };
-	return { gmail: { accessToken: "t", messageId: "m2" }, commonEventObject: { formInputs, parameters: params } };
-}
-
-function cardOf(response) {
-	// update_() answers an ActionResponse whose navigation updates the card.
-	const navigation = arg(response, "setNavigation");
-	return arg(navigation, "updateCard");
-}
 
 const READY = {
 	ok: true,

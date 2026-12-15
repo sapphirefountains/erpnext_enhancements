@@ -7,6 +7,117 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.928.0] - 2026-12-15
+
+"Keep logging" in the Gmail add-on: new emails on a thread already logged follow it into ERPNext
+each time the person opens the thread. This is W1 of the watcher options in
+`docs/customer-email-capture.md` section 11, picked by the operations manager on 2026-12-15 ("Both,
+hourly after TEST"); W2, the hourly check, is a separate release that stays switched off until
+TEST proves it. MINOR: two new DocTypes, two add-on actions and a mode of `log`. Stacked on #1633
+(v1.927.0); the number is a placeholder until merge.
+
+### Added
+
+- **Keep logging new emails on this thread**, a tick by **Log**, and a **Keep logging new emails**
+  button on a thread the person already logged with nothing new on it. Each time they open a
+  kept-logged thread with the panel open, or press **Refresh**, the add-on logs its new emails before
+  it draws the card and says so ("Kept logged: 1 new email to PRJ-00580."). The card then says
+  where new emails go, with **Stop keeping it logged**; the home card lists **Threads you keep
+  logged**, each with **Stop**. Only opening the thread and Refresh catch up: Find, an Account pick
+  and every other redraw do not.
+- **Watched Email Thread** (CRM Enhancements): one row per person and Gmail thread, named
+  `WET-` and a hash of the two, made by code only, read and deleted by its owner (Desk User,
+  if owner) and by a System Manager. At most 50 per person. It stores no Account or record.
+- **Withdrawn Email** (CRM Enhancements): the Message-ID of each email taken out of ERPNext, with
+  who took it out and when, and nothing else: no subject, address or text. Made by code only, read
+  and deleted by a System Manager. Undo, a Desk delete of the Captured Email row and a delete of the
+  Communication all write one (`email_capture.withdraw`). A watch never logs a withdrawn email again
+  (`log_thread` with `watched` skips it with reason `withdrawn`), and only a Log that is not a
+  watch's brings it back, clearing the row. Review of #1635 found why it is needed: Gmail thread IDs
+  are per mailbox, so ending the watches of the person who undid an email cannot reach a colleague
+  who keeps the same conversation logged from their own mailbox. To that colleague's watch the undone
+  email is simply new, and it came back under the colleague's name, where the person who undid it
+  could no longer reach it. `describe` reports `withdrawn_count`, and the card says "1 of them was
+  taken out of ERPNext earlier. Log adds it back; keeping the thread logged never does."
+- **`watch`, `unwatch`, and `log` with `watched`**, actions of `api/email_capture.addon`
+  (`email_capture.watch`, `unwatch`, `log_watched`). `watch` needs capture on and one email of the
+  thread logged by the person. `unwatch` finds only the person's own rows. `log_watched` ignores
+  whatever Account or record the add-on sends (the endpoint does not even pass them on). It logs
+  through `log_thread`, with the same guards and read checks, to where the person's **newest
+  Captured Email on the thread** went, so a Move moves where new emails go as well. `lookup` returns
+  the watch and where it goes, and draws a kept-logged thread for the watch's Account when its
+  addresses match none today.
+- `scripts/gmail_addon_harness.mjs` holds the node VM loader both add-on tests now share;
+  `scripts/test_gmail_addon_keep_logging.mjs` runs the real `Code.gs` through it, in its own CI step.
+  The pytest suite gains 36 tests.
+
+### Changed
+
+- **Undo ends keep logging on the thread**, and so does deleting a captured email any other way: its
+  Captured Email row (`after_delete`) or its Communication (`on_communication_trash`). An undone email
+  is new again to the thread, so a watch would otherwise log it straight back on the next open. `undo`
+  reports `stopped_watching`, and the panel says so.
+- **Turning capture off ends every watch of the person**, whoever turns it off and whether the
+  Email Capture User row is unticked or deleted (`on_update`, `on_trash`). Turning it back on does not
+  restart them. The **Turn On Email Capture** switch refuses every add-on call, catch-up included;
+  the rows wait.
+- **A refusal at log time ends the watch**: the thread is now skipped (a blocked address joined it),
+  the person can no longer open the Account or the record, the record now belongs to another
+  Account, or nothing the person logged from the thread is left. The answer is an `ok` with the reason
+  rather than a refusal, because the endpoint rolls a refused request back, and the delete with it.
+  A malformed request or capture switched off for the person leaves the watch alone.
+- **The catch-up sends bodies only for what ERPNext marks new.** Opening a kept-logged thread sends
+  its headers, as any open does; the add-on then reads bodies only for the emails the lookup marks new
+  and not withdrawn. When the lookup says the thread is now skipped (a payroll or 401(k) address
+  joined it later, say), the add-on calls `unwatch` and sends nothing more. Review found the first
+  version read every body of the thread before ERPNext could refuse it, which section 6 of the
+  document says opening never does.
+- **An email that fails to land ends the watch** (`stopped: "failed"`). The thread's other new emails
+  are still logged, and the card says to press **Log** to try the stuck one by hand. Without this, one
+  email whose landing raises would write an Error Log on every open of the thread.
+- **Nothing is sent to a destination the person can no longer use.** `lookup`'s watch carries
+  `reachable`: the person can open the Account and the record, and the record is still the
+  Account's, the same checks `log_thread` makes. While it is false, the catch-up sends no log and no
+  body, and the card says new emails can no longer be logged where the thread was logged, with
+  **Stop**. The first version checked only the Account, so a record the person lost access to, or
+  one moved to another Account, still had the new emails' bodies sent before ERPNext refused them.
+- **The Error Log gets no email text from email capture.** Every Error Log it writes goes through
+  the new `email_capture.log_failure`, which logs the traceback without its frames' variables
+  (`get_traceback(with_context=False)`): a failed add-on request (`_refused`), an email that fails to
+  land (`log_thread`, the likelier path, and unattended in the hourly check), and the disabled-user
+  hook. With no message, frappe's `log_error` logs `get_traceback(with_context=True)`, which in
+  developer mode (frappe 16.63.2) includes every frame's variables, and here those are the emails:
+  `payload`, `messages`, `m`, each with its subject, addresses and body. True since v1.911.0; found
+  in review of #1635. A test fails the build on any other `log_error` call in the capture files.
+- **A kept-logged thread in Spam is never logged on open.** The catch-up logs without a click, so a
+  spoofed reply Gmail flagged would otherwise land on a customer's record because the thread was
+  opened. The add-on reads the thread's own Spam state (`GmailThread.isInSpam()`; a `GmailMessage`
+  has none), sends nothing but the usual headers-only lookup, and the card says "This thread is in
+  Spam, so its new emails are not kept logged. Press Log if they are real." Log stays the person's
+  click. Found in review of #1635.
+- **Disabling a User ends their watches** (a User `on_update` hook, `email_capture.on_user_update`,
+  which never raises). Enabling the User again does not restart them, the same as turning capture
+  back on.
+- **A watch on a closed record says so.** The card names the record's status ("PRJ-00580
+  (Completed)") and adds that the record is closed, so the person can stop keeping the thread logged
+  if it should not follow it there. The watch keeps logging there: a closed Project still gets its
+  warranty email, and that is the person's call, not the add-on's.
+
+### Why it logs on open and not by itself
+
+A Workspace add-on has no trigger for new mail, and its contextual trigger runs only while its panel
+is open on a message (Google's documentation, read 2026-12-15). So this needs no new Google scope and
+no server access to anyone's mailbox; the cost is that a thread nobody opens is not caught up. W2
+adds an hourly check for that, behind its own switch.
+
+### For the operations manager
+
+- **After the deploy, two clicks on the Google side:** paste the new `Code.gs` and deploy a new
+  version (`docs/customer-email-capture.md`, "Updating the add-on for keep logging"). No new scope,
+  so no consent-screen, Marketplace or Admin console step. `bench migrate` creates the two DocTypes
+  (Watched Email Thread, Withdrawn Email) on the deploy. Until the new version, everyone's add-on works as before.
+- **Not yet clicked through in Gmail.** Section 8 of the same document lists the check.
+
 ## [1.927.2] - 2026-12-15
 
 A prod deploy that reads its token without python3. The first approved prod build under the approval
