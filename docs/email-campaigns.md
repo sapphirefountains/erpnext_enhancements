@@ -11,9 +11,8 @@ has pressed *Start sending*. No email of any kind has been sent while building t
 
 Code: [`marketing/email_campaigns/`](../erpnext_enhancements/marketing/email_campaigns/).
 Tests: `tests/test_email_campaigns.py` (bench-free) and the campaign footer test in
-`tests/test_email_design.py`. The suite's CI step goes into `.github/workflows/ci-suites.yml` when
-that file is split out of `ci.yml`, which is at GitHub's 500 KB limit; until then
-`tests/test_suites_are_in_ci.py` lists it as allowed to be absent.
+`tests/test_email_design.py`. The suite's CI step is added to `.github/workflows/ci-suites.yml`
+when this is merged; until then `tests/test_suites_are_in_ci.py` lists it as allowed to be absent.
 
 ## What part 1 adds, and what part 2 will
 

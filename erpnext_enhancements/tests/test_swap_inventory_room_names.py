@@ -920,7 +920,7 @@ class TestWiring(unittest.TestCase):
 		self.assertIn("| `swap_inventory_room_names` | post |", readme)
 
 	def test_ci_runs_this_suite(self):
-		ci = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+		ci = (REPO_ROOT / ".github" / "workflows" / "ci-suites.yml").read_text(encoding="utf-8")
 		self.assertIn("python -m unittest erpnext_enhancements.tests.test_swap_inventory_room_names", ci)
 
 	def test_the_saved_filter_count_and_the_rewrite_agree_on_case(self):

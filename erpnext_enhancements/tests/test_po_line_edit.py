@@ -32,7 +32,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 APP = REPO_ROOT / "erpnext_enhancements"
 HOOKS = APP / "hooks.py"
-CI = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+CI = REPO_ROOT / ".github" / "workflows" / "ci-suites.yml"
 API_FILE = APP / "api" / "po_line_edit.py"
 if str(REPO_ROOT) not in sys.path:
 	sys.path.insert(0, str(REPO_ROOT))
@@ -1139,7 +1139,7 @@ class TestWiring(unittest.TestCase):
 			"python -m unittest erpnext_enhancements.tests.test_po_line_edit",
 			"node scripts/test_po_line_edit.js",
 		):
-			self.assertTrue(command in text, f"ci.yml does not run: {command}")
+			self.assertTrue(command in text, f"ci-suites.yml does not run: {command}")
 
 	def test_the_rules_import_no_frappe(self):
 		tree = ast.parse((APP / "po_line_edit_rules.py").read_text(encoding="utf-8"))
