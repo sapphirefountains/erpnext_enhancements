@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Personal 1-on-1 email templates: emails a person writes to one customer that read as a note from
 them, not as a mailing. Asked for by the operations manager on 2026-12-15, on top of the template
-library (v1.921.0) and the templates in Gmail (v1.922.0), which this is stacked on. MINOR: four
+library (v1.923.0) and the templates in Gmail (v1.924.0), which this is stacked on. MINOR: four
 seeded templates, one Jinja global, one add-on option. Nothing is sent by any of it.
 
 ### Added
@@ -40,7 +40,7 @@ seeded templates, one Jinja global, one add-on option. Nothing is sent by any of
 - `addon_templates.render_template` takes `sign_off` and sets `frappe.flags.ee_sign_off` for that
   one render, clearing it after, even when the render raises: `frappe.flags` lasts the whole request.
 - The starter seed's loop moved to `email_library.seed_templates`, which both seeds call. The patch
-  for the starters has already run wherever v1.921.0 is installed, so this changes nothing there.
+  for the starters has already run wherever v1.923.0 is installed, so this changes nothing there.
 
 ### For the operations manager
 
