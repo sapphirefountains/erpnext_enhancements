@@ -79,7 +79,16 @@ def outstanding(doc):
 	tried = set(recipients.logged(doc.name)) | set(queued_addresses(doc.name))
 	todo = rules.pending(doc.get_recipients(), tried, ())
 	records = consent.records_for(todo)
-	keep = [address for address in todo if rules.may_receive(records.get(address, []))]
+	elsewhere = consent.refusals_elsewhere(todo)
+	keep = [
+		address
+		for address in todo
+		if rules.may_receive(
+			records.get(address, []),
+			group_unsubscribed=elsewhere.get(address) == consent.MEMBER_REFUSAL,
+			globally_unsubscribed=elsewhere.get(address) == consent.LIST_REFUSAL,
+		)
+	]
 	return keep, {address: rules.consent_of(records.get(address, [])) for address in keep}
 
 
@@ -212,7 +221,17 @@ def _note(doc, text):
 
 
 def start(doc):
-	"""Mark an approved campaign Sending. The cron job does the queueing."""
+	"""Mark an approved campaign Sending, and return it as it was read under the lock. The cron job
+	does the queueing.
+
+	The campaign is locked and read again before anything is checked. ``doc`` is the caller's copy,
+	and a save can land between that read and this write: an edit to the approved content, which
+	takes the approval back to Draft. Writing Sending over it would have the job send the edited,
+	unapproved content. Under the lock, a save that comes later waits for it, then finds a Sending
+	campaign and is refused (``rules.edit_problem``); one that came first is what this reads, and
+	``send_problems`` refuses it. ``run_one`` checks the fingerprint again on every run."""
+	lock_status(doc.name)
+	doc = frappe.get_doc(CAMPAIGN, doc.name)
 	problems = rules.send_problems(doc.as_dict(), settings()["enabled"])
 	if problems:
 		frappe.throw("<br>".join(frappe.utils.escape_html(p) for p in problems), title=_("Not sent"))
@@ -229,6 +248,7 @@ def start(doc):
 		}
 	)
 	_note(doc, f"Sending started for {len(todo)} recipients by {frappe.session.user}.")
+	return doc
 
 
 def lock_status(name):
@@ -283,6 +303,10 @@ def run_one(name, values, budget):
 	if lock_status(name) != rules.SENDING:
 		return 0
 	doc = frappe.get_doc(CAMPAIGN, name)
+	if rules.content_unapproved(doc.as_dict()):
+		# Sending says an approval was checked once; this says the content is still what was approved.
+		stop(doc, "its content no longer matches what was approved", locked=True)
+		return 0
 	recipients.sync(name)
 	counts = queue_counts(name)
 	reason = rules.stop_reason(counts, values["max_failure_percent"], values["failure_check_after"])

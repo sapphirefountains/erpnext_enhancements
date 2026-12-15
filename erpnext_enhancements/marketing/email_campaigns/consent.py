@@ -8,7 +8,13 @@ the date, the source and, for the person's own unsubscribe, the IP address besid
 in step with the stock ``unsubscribed`` box, which ERPNext's own Email Campaign reads.
 
 An address counts as one person: when any Contact or Lead holding it says Unsubscribed, no
-campaign goes to it (``rules.may_receive``), and an unsubscribe sets every one of them.
+campaign goes to it (``rules.may_receive``), and an unsubscribe sets every one of them. So does an
+unsubscribed Email Group Member row in any group, and an Email Unsubscribe row frappe holds for it
+(``refusals_elsewhere``): an address with no Contact or Lead keeps its refusal there.
+
+**A person's own unsubscribe stays until they take it back themselves.** Staff and a Data Import
+can neither clear it nor set anyone Subscribed (``rules.consent_edit``), and the date, source and
+IP beside the field are written only when the consent changes, never from a form or a sheet.
 
 **An unsubscribe never writes frappe's global Email Unsubscribe.** That row stops every email
 frappe sends to the address, so it would also stop contracts, sign-off requests, payment links and
@@ -21,6 +27,7 @@ bootstrap) is skipped, never assumed.
 """
 
 import frappe
+from frappe import _
 
 from erpnext_enhancements.marketing.email_campaigns import rules
 
@@ -35,6 +42,13 @@ ADDRESS_FIELDS = {
 	"Lead": ("email_id", "custom_contact_email", "custom_account_email"),
 }
 CHUNK = 500
+
+#: Why ``refusals_elsewhere`` refuses an address: the doctype that holds the refusal. Email
+#: Unsubscribe is only ever read here (``unsubscribe`` never writes it).
+MEMBER_REFUSAL = "Email Group Member"
+LIST_REFUSAL = "Email Unsubscribe"
+#: Email Unsubscribe rows that speak for campaigns: frappe's own newsletter and group unsubscribes.
+CAMPAIGN_REFERENCES = ("Newsletter", "Email Group")
 
 
 def _has_column(doctype, field):
@@ -59,6 +73,16 @@ def _wanted(emails):
 	return {rules.normalize_email(e) for e in emails or ()} - {""}
 
 
+def _matchable(column):
+	"""An address column as the lookups compare it: ``lower(trim(column))``.
+
+	``wanted`` is already trimmed and lower-cased (``rules.normalize_email``). MariaDB's default
+	collation ignores case and *trailing* spaces in a comparison, but not leading ones, so a stored
+	" pat@example.com" would never match and that person's refusal would be missed. The function
+	keeps the lookup off the column's index; these tables are small enough for that."""
+	return f"lower(trim(`{column}`))"
+
+
 def _rows_by_address(doctype, wanted, extra):
 	"""``{address: [row]}`` for rows of ``doctype`` holding one of the ``wanted`` addresses."""
 	columns = _address_columns(doctype)
@@ -67,7 +91,7 @@ def _rows_by_address(doctype, wanted, extra):
 		return found
 	# Column names come from ADDRESS_FIELDS and the callers' constants, never from a request.
 	select = ", ".join(f"`{c}`" for c in ("name", *columns, *extra))
-	where = " or ".join(f"`{c}` in %(emails)s" for c in columns)
+	where = " or ".join(f"{_matchable(c)} in %(emails)s" for c in columns)
 	for chunk in _chunks(wanted):
 		for row in frappe.db.sql(
 			f"select {select} from `tab{doctype}` where {where}", {"emails": chunk}, as_dict=True
@@ -87,7 +111,7 @@ def _contacts_from_table(wanted):
 	for chunk in _chunks(wanted):
 		for row in frappe.db.sql(
 			"select parent, email_id from `tabContact Email` "
-			"where parenttype = 'Contact' and email_id in %(emails)s",
+			f"where parenttype = 'Contact' and {_matchable('email_id')} in %(emails)s",
 			{"emails": chunk},
 			as_dict=True,
 		):
@@ -110,11 +134,12 @@ def _contacts_by_name(names, extra):
 
 
 def _consent_columns(doctype):
-	return ["unsubscribed", *([CONSENT_FIELD] if _has_column(doctype, CONSENT_FIELD) else [])]
+	return ["unsubscribed", *(f for f in (CONSENT_FIELD, SOURCE_FIELD) if _has_column(doctype, f))]
 
 
 def records_for(emails):
-	"""``{address: [{"doctype", "name", "value", "box"}]}``: every Contact and Lead holding each address.
+	"""``{address: [{"doctype", "name", "value", "box", "source"}]}``: every Contact and Lead holding
+	each address.
 
 	An address with no record maps to an empty list."""
 	wanted = _wanted(emails)
@@ -126,6 +151,7 @@ def records_for(emails):
 			"name": row.name,
 			"value": row.get(CONSENT_FIELD) or rules.NOT_ASKED,
 			"box": 1 if row.get("unsubscribed") else 0,
+			"source": row.get(SOURCE_FIELD) or "",
 		}
 
 	for doctype in ADDRESS_FIELDS:
@@ -145,9 +171,46 @@ def records_for(emails):
 	return {address: list(records.values()) for address, records in found.items()}
 
 
+def refusals_elsewhere(emails):
+	"""``{address: MEMBER_REFUSAL | LIST_REFUSAL}`` for the addresses among ``emails`` refused outside
+	any Contact or Lead.
+
+	An unsubscribed Email Group Member row in *any* group, not only the campaign's own (the
+	newsletter app's ``get_recipients`` already leaves those out), and an Email Unsubscribe row that
+	is global or was made for a Newsletter or an Email Group. Without them an address with no
+	Contact or Lead, unsubscribed through one group, would get the next campaign sent to another."""
+	wanted = _wanted(emails)
+	found = {}
+	if not wanted:
+		return found
+	# Each refusal is named after the doctype it is read from.
+	for doctype, condition in (
+		(MEMBER_REFUSAL, "unsubscribed = 1"),
+		(LIST_REFUSAL, "(global_unsubscribe = 1 or reference_doctype in %(references)s)"),
+	):
+		if not _has_column(doctype, "email"):
+			continue
+		for chunk in _chunks(wanted):
+			for address in frappe.db.sql(
+				f"select email from `tab{doctype}` where {condition} and {_matchable('email')} in %(emails)s",
+				{"emails": chunk, "references": CAMPAIGN_REFERENCES},
+				pluck=True,
+			):
+				address = rules.normalize_email(address)
+				if address in wanted:
+					found.setdefault(address, doctype)
+	return found
+
+
 def refused(emails):
-	"""The addresses among ``emails`` that a Contact or Lead says must get no campaign."""
-	return {address for address, records in records_for(emails).items() if not rules.may_receive(records)}
+	"""The addresses among ``emails`` that must get no campaign: a Contact or Lead says so, or an
+	Email Group Member row or an Email Unsubscribe row does (``refusals_elsewhere``)."""
+	elsewhere = refusals_elsewhere(emails)
+	return {
+		address
+		for address, records in records_for(emails).items()
+		if address in elsewhere or not rules.may_receive(records)
+	}
 
 
 def consent_by_address(emails):
@@ -159,14 +222,22 @@ def unsubscribe(email, source, ip=None, campaign=None):
 	"""Set ``email`` to Unsubscribed everywhere it appears. Returns what changed.
 
 	Every Contact and Lead holding it, with the date, source and IP, and every Email Group Member
-	for it. A record already Unsubscribed keeps its first date. Never writes Email Unsubscribe."""
+	for it. Never writes Email Unsubscribe.
+
+	A record the person already unsubscribed themselves keeps its first date. One that staff
+	unsubscribed is written again, with this source: the refusal is now the person's own, which
+	only they can take back (``rules.consent_edit``)."""
 	email = rules.normalize_email(email)
 	changed = {"records": 0, "members": 0}
 	if not email:
 		return changed
 	now = frappe.utils.now_datetime()
 	for record in records_for([email]).get(email, []):
-		if record["value"] == rules.UNSUBSCRIBED and record["box"]:
+		if (
+			record["value"] == rules.UNSUBSCRIBED
+			and record["box"]
+			and (record["source"] in rules.SELF_SOURCES or not _has_column(record["doctype"], SOURCE_FIELD))
+		):
 			continue
 		doctype = record["doctype"]
 		values = {"unsubscribed": 1}
@@ -205,24 +276,64 @@ def _note(doctype, name, source, campaign):
 		frappe.log_error(title="Email campaigns: unsubscribe note failed")
 
 
-def on_validate(doc, method=None):
-	"""Contact and Lead ``validate``: keep the field and the box in step, and stamp a change.
+STAMP_FIELDS = (ON_FIELD, SOURCE_FIELD, IP_FIELD)
 
-	A change made here is a staff edit (or an import), so it records the date and the source and
-	leaves the IP blank: the IP is the person's own, from their unsubscribe."""
+
+def _stored(doc):
+	"""The record's consent as saved, ``{field: value}``, or None for a new one.
+
+	The before-copy frappe keeps for the save, or the row itself when there is none: what decides
+	this must never come from the request."""
+	if doc.is_new():
+		return None
+	before = doc.get_doc_before_save()
+	if before is not None:
+		return {f: before.get(f) for f in (CONSENT_FIELD, "unsubscribed", *STAMP_FIELDS)}
+	return (
+		frappe.db.get_value(
+			doc.doctype, doc.name, [CONSENT_FIELD, "unsubscribed", *STAMP_FIELDS], as_dict=True
+		)
+		or {}
+	)
+
+
+def on_validate(doc, method=None):
+	"""Contact and Lead ``validate``: keep the field and the box in step, refuse what only the person
+	may do, and stamp a change.
+
+	A change made here is a staff edit or a Data Import, so it records the date and the source and
+	leaves the IP blank: the IP is the person's own, from their unsubscribe. When the consent does
+	not change, the date, source and IP stay as stored, whatever the form or the sheet carried: the
+	source is what tells a person's own unsubscribe from a staff one."""
 	if not doc.meta.has_field(CONSENT_FIELD):
 		return
-	before = None if doc.is_new() else doc.get_doc_before_save()
-	before_value = (before.get(CONSENT_FIELD) if before else None) or rules.NOT_ASKED
-	before_box = before.get("unsubscribed") if before else 0
-	asked = doc.get(CONSENT_FIELD) or rules.NOT_ASKED
-	value, box = rules.reconcile(before_value, before_box, asked, doc.get("unsubscribed"))
+	stored = _stored(doc)
+	before = (
+		None
+		if stored is None
+		else {
+			"value": stored.get(CONSENT_FIELD),
+			"box": stored.get("unsubscribed"),
+			"source": stored.get(SOURCE_FIELD),
+		}
+	)
+	value, box, source, problem = rules.consent_edit(
+		before,
+		doc.get(CONSENT_FIELD),
+		doc.get("unsubscribed"),
+		importing=bool(getattr(frappe.flags, "in_import", False)),
+	)
+	if problem:
+		frappe.throw(_(problem), title=_("Marketing emails"))
 	doc.set(CONSENT_FIELD, value)
 	doc.set("unsubscribed", box)
-	if value != before_value:
+	if source:
 		doc.set(ON_FIELD, frappe.utils.now_datetime())
-		doc.set(SOURCE_FIELD, rules.SOURCE_STAFF if asked != before_value else rules.SOURCE_BOX)
+		doc.set(SOURCE_FIELD, source)
 		doc.set(IP_FIELD, "")
+	else:
+		for field in STAMP_FIELDS:
+			doc.set(field, (stored or {}).get(field))
 
 
 def people(emails):

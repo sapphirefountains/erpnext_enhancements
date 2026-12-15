@@ -29,7 +29,10 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
   address counts as one person. Every address field on both doctypes is checked (Contact `email_id`,
   `custom_email`, `custom_secondary_email_address` and the Contact Email table; Lead `email_id`,
   `custom_contact_email` and `custom_account_email`), and one Unsubscribed record holding the address
-  stops campaigns to it.
+  stops campaigns to it. So does an unsubscribed Email Group Member row in any group, or an Email
+  Unsubscribe row that is global or made for a Newsletter or Email Group. Only the person can take
+  back their own unsubscribe or subscribe: staff and Data Import are refused both, and the date,
+  source and IP are written only by a change of consent.
 - **Unsubscribe that is never global** (`unsubscribe.py`, `links.py`, `www/email-preferences`). Every
   campaign email carries `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC
   8058), which Gmail and Yahoo require of bulk senders, and a footer link to `/email-preferences`. Both
@@ -47,7 +50,8 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
   attachments), and any later change to those takes it back. The form's *Send a test email* and *Send
   now* become *Send a test to me*, which goes to the person pressing it and nobody else, and *Start
   sending*. *Stop sending* deletes every queued email not yet sent. The methods behind the stock buttons
-  are replaced too, so a direct call meets the same rules.
+  are replaced too, so a direct call meets the same rules. *Schedule sending* is removed and
+  refused on save: a campaign starts only when someone presses *Start sending*.
 - **One email per person, paced** (`sending.py`). Merge fields (`first_name`, `full_name`,
   `account_name` and others) are escaped in the content and plain in the subject. Each email is wrapped
   in the shell with the campaign footer: the advertisement notice (left off for people marked
@@ -96,9 +100,25 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
   - **A run and a Stop lock the Newsletter's row.** Each commits first, then reads it `for update`,
     because MariaDB keeps the snapshot of the first plain read, so a Stop can no longer race a run
     mid-batch.
-  - **The hourly scheduled send no longer raises for a campaign nobody can receive.** It clears the
-    schedule and leaves a note. A raise made the newsletter app reset `email_sent` and log an error
-    every hour.
+  - **The hourly scheduled send never sends and never raises.** An approved, scheduled campaign
+    would start itself at the next hourly run, so the run clears the schedule and leaves a note,
+    and *Schedule sending* is refused on save. A raise made the newsletter app reset `email_sent`
+    and log an error every hour.
+  - **Start sending could send unapproved content.** It checked the caller's copy, so an edit saved
+    in between (which takes the approval back to Draft) was overwritten by *Sending*, and the job
+    sent the edited content. It now locks and re-reads the campaign first, and every run stops a
+    campaign whose content no longer matches its approval fingerprint.
+  - **An author could make themselves an approver.** Approval refuses the campaign's `owner`, and
+    frappe 16.63.2 writes `owner` from the request on an update (`PUT /api/resource`,
+    `frappe.client.save`). A save that changes it is refused, as the Knowledge Base refuses it.
+  - **Unticking Unsubscribed undid a person's own one-click unsubscribe**, and a Data Import could
+    do the same in bulk, or set anyone *Subscribed*. Both are refused (`rules.consent_edit`), and a
+    person's unsubscribe relabels a staff one as theirs.
+  - **An address with no Contact or Lead kept its opt-out only on its own group's member rows.**
+    Every unsubscribed member row and frappe's Email Unsubscribe list now count
+    (`consent.refusals_elsewhere`).
+  - **An address stored with a leading space was never matched.** MariaDB's collation ignores
+    trailing spaces, not leading ones; the lookups compare `lower(trim(column))`.
   - **The one-click headers survive an Email Account's "always Bcc".** Prod has none.
   - **The form replaces the newsletter app's progress poller.** That poller never stopped on a
     stopped or short campaign.

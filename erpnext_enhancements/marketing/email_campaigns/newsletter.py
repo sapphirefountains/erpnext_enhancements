@@ -10,11 +10,13 @@ asked to load it.
 
 What changes on a Newsletter:
 
-* **Send now and Schedule** no longer queue the whole list. They start a paced send
-  (``sending.start``) and only once a Marketing Manager has approved the campaign, and only while
-  Marketing Email Settings has sending turned on. The newsletter app's hourly scheduled send lands
-  in ``queue_all`` too; until the campaign is approved it waits quietly instead of logging an
-  error every hour.
+* **Send now** no longer queues the whole list. It starts a paced send (``sending.start``), only
+  once a Marketing Manager has approved the campaign, and only while Marketing Email Settings has
+  sending turned on.
+* **Schedule sending is refused.** A campaign starts only when someone presses Start sending: an
+  approved, scheduled campaign would otherwise start itself at the newsletter app's next hourly
+  run, with nobody there to press anything. The form hides the button, ``validate`` refuses the
+  box, and the hourly run (``queue_all``) clears any schedule it still finds instead of sending.
 * **Send a test** goes to the person pressing it, and nobody else, whatever address the dialog was
   given.
 * **Approve** and **Stop** are new (``public/js/email_campaigns/newsletter_campaign.js`` draws them).
@@ -23,6 +25,8 @@ What changes on a Newsletter:
   approval back.
 * Status, approval and stop fields change only through these actions (``rules.edit_problem``), and
   a campaign's content is fixed once it starts sending.
+* **Who created a campaign cannot change** (``rules.owner_change_problem``): it decides who may
+  approve it, and frappe writes ``owner`` from the request on an update.
 """
 
 import frappe
@@ -51,6 +55,15 @@ class CampaignNewsletter:
 	def validate(self):
 		super().validate()
 		before = None if self.is_new() else self.get_doc_before_save()
+		if not self.is_new():
+			stored_owner = (
+				before.get("owner") if before else frappe.db.get_value(self.doctype, self.name, "owner")
+			)
+			problem = rules.owner_change_problem(stored_owner, self.get("owner"))
+			if problem:
+				frappe.throw(_(problem), title=_("The creator cannot change"))
+		if self.get("schedule_sending"):
+			frappe.throw(_(rules.SCHEDULE_PROBLEM), title=_("Not saved"))
 		problem = rules.edit_problem(before.as_dict() if before else None, self.as_dict())
 		if problem:
 			frappe.throw(_(problem), title=_("Not saved"))
@@ -83,23 +96,21 @@ class CampaignNewsletter:
 	def queue_all(self):
 		"""The newsletter app's own entry to sending, used by its hourly scheduled send.
 
-		Under the scheduler it never raises: the app's job answers a raise by rolling back, resetting
-		``email_sent`` and logging an error, then tries again the next hour, for ever. So a campaign
-		not yet approved waits quietly, and one that nobody can receive has its schedule cleared,
-		with a note on the timeline saying why."""
+		Under the scheduler it never sends: a campaign starts only when someone presses Start
+		sending. ``validate`` refuses a schedule, so one found here was set before that rule or
+		around it; it is cleared, with a note on the timeline saying why. Nor does it raise: the
+		app's job answers a raise by rolling back, resetting ``email_sent`` and logging an error,
+		then tries again the next hour, for ever."""
 		if getattr(frappe.flags, "is_scheduler_running", False):
-			if rules.send_problems(self.as_dict(), sending.settings()["enabled"]):
-				return
-			todo, _consents = sending.outstanding(self)
-			if not todo:
-				self.db_set("schedule_sending", 0)
-				self.add_comment(
-					"Info",
-					frappe.utils.escape_html(
-						"The scheduled send did not start: nobody on its Email Groups can receive it."
-					),
-				)
-				return
+			self.db_set({"schedule_sending": 0, "schedule_send": None})
+			self.add_comment(
+				"Info",
+				frappe.utils.escape_html(
+					"The scheduled send did not start, and its schedule was cleared: campaigns are not "
+					"scheduled. Once a Marketing Manager has approved it, press Start sending."
+				),
+			)
+			return
 		sending.start(self)
 
 	@frappe.whitelist(methods=["POST"])

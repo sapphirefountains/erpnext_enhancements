@@ -48,11 +48,14 @@ Marketing Performance page see visits from the email.
    never the author, never the person who made the latest change, and only for the version they
    opened. The approval records who, when and a fingerprint of everything reviewed: subject,
    content, sender, Reply-To, pillar, Email Groups and attachments. **Any later change to those
-   takes the approval back** and the campaign returns to Draft.
+   takes the approval back** and the campaign returns to Draft. Who created a campaign cannot be
+   changed by a save, because it decides who may approve it.
 4. **Start sending** (*Send*). Allowed only for an approved, unchanged campaign while *Send
-   campaigns* is on. It counts who can receive it and marks the campaign *Sending*. It queues
-   nothing itself. *Schedule sending* works too: the campaign starts at the first hourly check after
-   that time, once approved.
+   campaigns* is on. It locks the campaign, reads it again and checks it as stored, so an edit saved
+   a moment earlier is what it judges. Then it counts who can receive it and marks the campaign
+   *Sending*. It queues nothing itself. **There is no scheduled send**: the newsletter app's
+   *Schedule sending* is removed from the form and refused on save, and its hourly run clears any
+   schedule it finds. A campaign starts only when someone presses *Start sending*.
 5. **The ten-minute job** (`sending.queue_due_batches`) queues a sixth of *Emails per hour* each run,
    inside the sending window, across every campaign that is sending, oldest approval first. Each run
    works out who is still to get it from the database: the Email Groups' members, less anyone the
@@ -109,9 +112,18 @@ The rows are read-only. System Manager and Marketing Manager can list and export
 ## Consent
 
 Every Contact and Lead has **Marketing emails**: *Not asked*, *Subscribed* or *Unsubscribed*, with
-*changed on*, *changed by* (Staff edit, Unsubscribed box, Unsubscribe page, One-click unsubscribe)
-and, for the person's own unsubscribe, the IP address. Audience (a) is opt-out: *Not asked* gets
-campaigns until the person says no.
+*changed on*, *changed by* (Staff edit, Unsubscribed box, Data Import, Unsubscribe page, One-click
+unsubscribe) and, for the person's own unsubscribe, the IP address. Audience (a) is opt-out: *Not
+asked* gets campaigns until the person says no.
+
+- **Only the person can take back their own unsubscribe, and only the person can subscribe.** A
+  save or a Data Import that would clear an unsubscribe made from the unsubscribe page or the
+  one-click button is refused, and so is one that sets *Subscribed*. Staff can still undo a refusal
+  staff made. *Subscribed* matters because it drops the advertisement line. There is no way to
+  re-subscribe yet; when there is, it will be the person's own act.
+- **The date, source and IP are written only by a change of consent**, never from the form or a
+  sheet: a save that leaves the consent alone keeps them as stored. The source is what tells a
+  person's own unsubscribe from a staff one.
 
 - **It is kept in step with the stock Unsubscribed box**, which ERPNext's own Email Campaign reads.
   Changing the field sets the box; ticking the box sets Unsubscribed; unticking it goes back to Not
@@ -120,8 +132,14 @@ campaigns until the person says no.
   campaign goes to it, whichever record the Email Group came from. Every address field counts:
   Contact `email_id`, `custom_email`, `custom_secondary_email_address` and the Contact Email table;
   Lead `email_id`, `custom_contact_email` and `custom_account_email`.
+- **Other lists count too.** An unsubscribed Email Group Member row in *any* group, and an Email
+  Unsubscribe row that is global or was made for a Newsletter or an Email Group, refuse the address
+  as well. That is where the refusal of an address with no Contact or Lead lives.
+- **Addresses are compared trimmed and lower-cased on both sides.** MariaDB ignores case and
+  trailing spaces in a comparison, never leading ones, so a stored " pat@example.com" was missed.
 - **An unsubscribe sets all of them**, plus every Email Group Member for the address, and adds a line
-  to each record's timeline.
+  to each record's timeline. A record staff had already unsubscribed is relabelled as the person's
+  own.
 - **It never writes frappe's global Email Unsubscribe.** That row stops every email frappe sends to
   the address, so it would also stop contracts, sign-off requests, payment links and visit notices.
   A campaign unsubscribe is about campaigns.
@@ -207,9 +225,13 @@ None of these is done by this change.
 - **A sending run and a Stop never overlap.** Each commits, then locks the Newsletter's row with
   `select ... for update` before reading anything else. MariaDB keeps a transaction's snapshot from
   its first plain read, so a read before the lock wait would miss what the other side committed.
-- **The hourly scheduled send never raises.** The newsletter app answers a raise by resetting
-  `email_sent`, logging an error and trying again next hour. So an unapproved campaign waits
-  quietly, and one nobody can receive has its schedule cleared, with a timeline note.
+- **The hourly scheduled send never sends and never raises.** An approved, scheduled campaign would
+  start itself with nobody there, so the run clears the schedule and leaves a timeline note. A
+  raise would make the newsletter app reset `email_sent`, log an error and try again next hour.
+- **Start sending and every run check the content against the approval.** *Start sending* locks
+  and re-reads the campaign before it checks anything; a save that comes after it waits for the
+  lock, finds *Sending*, and is refused. Each ten-minute run compares the fingerprint again and
+  stops the campaign if the content no longer matches.
 - **An Email Account with an "always Bcc" address** gets a copy of every campaign email, with the
   recipient's own working unsubscribe link in it. Prod's account has none (checked 2026-12-15); keep
   it that way for the campaign From address. The one-click headers are added whatever the Bcc.
