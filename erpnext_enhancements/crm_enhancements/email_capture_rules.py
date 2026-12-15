@@ -349,6 +349,68 @@ def pick_target(candidates, matched_contacts=(), thread_target=None, explicit=No
 	return {"target": None, "how": "none", "choices": choices}
 
 
+# --- the record picker (v1.926.0) ----------------------------------------------------------------
+
+#: What the add-on's record picker can list. ``all`` is every kind at once.
+RECORD_KINDS = ("all", "opportunity", "project", "service", "event")
+#: Service jobs and Events are Projects told apart by their Project Type, never by the SRV-/EVT-
+#: prefix: the type is what the naming rules key on (``project_enhancements/job_prefixes.py``).
+PROJECT_TYPE_KINDS = {"Service": "service", "Events": "event"}
+#: Longest search text the picker reads.
+SEARCH_LIMIT = 60
+
+
+def record_kind(doctype, project_type=None):
+	"""``opportunity``, ``service``, ``event`` or ``project`` for a record, or None."""
+	if doctype == "Opportunity":
+		return "opportunity"
+	if doctype == "Project":
+		return PROJECT_TYPE_KINDS.get(str(project_type or "").strip(), "project")
+	return None
+
+
+def clean_search(query):
+	"""The picker's search text: lowercased, with its spaces tidied, at most :data:`SEARCH_LIMIT`
+	characters. ``""`` for no search."""
+	return " ".join(str(query or "").split())[:SEARCH_LIMIT].lower()
+
+
+def matches_search(record, query):
+	"""Whether every word of ``query`` (already :func:`clean_search`-ed) is in the record's number,
+	title, former number or the Opportunity it was reached through. Compared in Python, so a
+	trailing space or a LIKE wildcard in either side means nothing special."""
+	if not query:
+		return True
+	text = " ".join(str(record.get(k) or "") for k in ("name", "title", "former_name", "via")).lower()
+	return all(word in text for word in query.split())
+
+
+def picker_listing(records, kind, query="", include_closed=False, limit=25):
+	"""One page of the record picker: the records of ``kind`` matching ``query``, open ones first,
+	each group newest first, closed ones only when ``include_closed``.
+
+	``records`` are dicts with ``doctype``, ``name``, ``status``, ``title``, ``project_type``,
+	``modified`` and optionally ``former_name`` and ``via``. Returns ``items`` (at most ``limit``),
+	``more`` (whether the search should be narrowed) and how many open and closed records match, so
+	the panel can say that closed ones exist without listing them."""
+	wanted = [
+		r
+		for r in records
+		if (kind == "all" or record_kind(r.get("doctype"), r.get("project_type")) == kind)
+		and matches_search(r, query)
+	]
+	wanted.sort(key=lambda r: str(r.get("modified") or ""), reverse=True)
+	open_ones = [r for r in wanted if is_open(r)]
+	closed = [r for r in wanted if not is_open(r)]
+	pool = open_ones + (closed if include_closed else [])
+	return {
+		"items": pool[:limit],
+		"more": len(pool) > limit,
+		"open_count": len(open_ones),
+		"closed_count": len(closed),
+	}
+
+
 # --- message content ---------------------------------------------------------------------------
 
 

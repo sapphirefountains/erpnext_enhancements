@@ -775,7 +775,13 @@ def test_lookup_proposes_the_only_open_record(env, world):
 	out = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())
 	assert out["status"] == "ready"
 	assert out["account"]["name"] == "ACME"
-	assert out["proposed"] == {"doctype": "Project", "name": "PRJ-00001", "how": "only_open"}
+	assert out["proposed"] == {
+		"doctype": "Project",
+		"name": "PRJ-00001",
+		"how": "only_open",
+		"title": "Fountain",
+		"status": "Active",
+	}
 	assert out["new_count"] == 2
 	assert _inserts(world) == []
 
@@ -1557,6 +1563,7 @@ def test_the_add_on_holds_no_secret_and_sends_the_token_in_the_body():
 		"onDraftReply",
 		"onDraftReplyAll",
 		"onInsertTemplate",
+		"onFindRecords",
 	]:
 		assert f"function {name}(" in code
 
@@ -2024,3 +2031,440 @@ def test_the_endpoint_routes_templates_without_asking_about_opt_in(env, template
 	out = env.api.addon("render_template", "tok", {"choice": "Sales - Your quote::Quotation::SAL-QTN-0001"})
 	assert out["ok"] is False and out["error"] == "permission"
 	assert env.api.addon("templates", "tok", {})["error"] == "bad_request"
+
+
+# ------------------------------------------------------------------- the record picker (v1.926.0)
+#
+# Once an Account is set, the add-on lists that Account's Opportunities, Projects, Service jobs or
+# Events, open first, closed on request, with a search. Pinned: the kinds follow the Project Type,
+# not the number's prefix; a Project made from one of the Account's Opportunities is the Account's;
+# the list is read with get_list as the person and each listed record checked again; nothing is
+# read for an Account the person cannot open; the size is capped; Log still refuses a record of
+# another Account; a closed proposal comes back with its title.
+
+
+@pytest.mark.parametrize(
+	"doctype, project_type, kind",
+	[
+		("Opportunity", None, "opportunity"),
+		("Project", "Service", "service"),
+		("Project", " Events ", "event"),
+		("Project", "Build", "project"),
+		("Project", None, "project"),
+		("Customer", None, None),
+	],
+)
+def test_record_kinds_follow_the_project_type(rules, doctype, project_type, kind):
+	assert rules.record_kind(doctype, project_type) == kind
+
+
+def test_the_search_is_tidied_and_capped(rules):
+	assert rules.clean_search("  Lobby   FOUNTAIN ") == "lobby fountain"
+	assert rules.clean_search(None) == ""
+	assert len(rules.clean_search("x" * 500)) == rules.SEARCH_LIMIT
+
+
+def _rec(doctype, name, status, title="", modified="2026-01-01", **extra):
+	return dict(doctype=doctype, name=name, status=status, title=title or name, modified=modified, **extra)
+
+
+def test_picker_lists_open_first_and_closed_only_when_asked(rules):
+	records = [
+		_rec("Opportunity", "CRM-OPP-2026-00001", "Lost", "Old lobby", "2026-12-01"),
+		_rec("Opportunity", "CRM-OPP-2026-00002", "On Hold", "Lobby fountain", "2026-06-01"),
+		_rec("Project", "SRV-00101", "Active", "Spring start-up", "2026-11-01", project_type="Service"),
+		_rec("Project", "PRJ-00020", "Completed", "Plaza", "2026-12-10", project_type="Build"),
+		_rec("Project", "PRJ-00030", "Active", "Wall", "2026-02-01", project_type=None),
+		_rec("Project", "EVT-00001", "Completed", "Gala", "2026-03-01", project_type="Events"),
+	]
+	out = rules.picker_listing(records, "all")
+	assert [r["name"] for r in out["items"]] == ["SRV-00101", "CRM-OPP-2026-00002", "PRJ-00030"]
+	assert (out["open_count"], out["closed_count"], out["more"]) == (3, 3, False)
+	out = rules.picker_listing(records, "all", include_closed=True)
+	# Open ones first (newest first), then closed ones (newest first).
+	assert [r["name"] for r in out["items"]][3:] == ["PRJ-00020", "CRM-OPP-2026-00001", "EVT-00001"]
+	assert [r["name"] for r in rules.picker_listing(records, "project", include_closed=True)["items"]] == [
+		"PRJ-00030",
+		"PRJ-00020",
+	]
+	assert [r["name"] for r in rules.picker_listing(records, "service")["items"]] == ["SRV-00101"]
+	assert rules.picker_listing(records, "event")["items"] == []
+	assert rules.picker_listing(records, "event")["closed_count"] == 1
+	out = rules.picker_listing(records, "opportunity", "lobby", include_closed=True)
+	assert [r["name"] for r in out["items"]] == ["CRM-OPP-2026-00002", "CRM-OPP-2026-00001"]
+
+
+def test_picker_search_reads_number_title_former_number_and_opportunity(rules):
+	records = [
+		_rec("Project", "SRV-00566", "Active", "Courtyard", project_type="Service", former_name="PRJ-00566"),
+		_rec("Project", "PRJ-00030", "Active", "Wall", via="CRM-OPP-2026-00007"),
+	]
+	find = lambda q: [r["name"] for r in rules.picker_listing(records, "all", rules.clean_search(q))["items"]]  # noqa: E731
+	assert find("prj-00566") == ["SRV-00566"]
+	assert find("courtyard") == ["SRV-00566"]
+	assert find("opp-2026-00007") == ["PRJ-00030"]
+	# Every word must be there, in any order; a LIKE wildcard is just a character.
+	assert find("wall prj") == ["PRJ-00030"]
+	assert find("wall courtyard") == []
+	assert find("%") == []
+
+
+def test_picker_caps_a_page_and_says_there_are_more(rules):
+	records = [
+		_rec("Opportunity", f"CRM-OPP-2026-{i:05d}", "Qualification", modified=f"2026-01-{i:02d}")
+		for i in range(1, 31)
+	]
+	out = rules.picker_listing(records, "opportunity", limit=25)
+	assert len(out["items"]) == 25 and out["more"] is True and out["open_count"] == 30
+	assert out["items"][0]["name"] == "CRM-OPP-2026-00030"
+
+
+class _Rows:
+	"""``frappe.get_all`` / ``get_list`` over a little table of rows, recording each call."""
+
+	def __init__(self, tables):
+		self.tables = tables
+		self.calls = []
+
+	@staticmethod
+	def _match(row, filters):
+		for key, want in (filters or {}).items():
+			have = row.get(key)
+			if isinstance(want, list):
+				op, value = want
+				if op == "in" and have not in value:
+					return False
+				if op == "not in" and have in value:
+					return False
+			elif have != want:
+				return False
+		return True
+
+	def query(self, kind):
+		def run(
+			doctype, filters=None, fields=None, pluck=None, limit=None, limit_page_length=None, order_by=None
+		):
+			self.calls.append((kind, doctype, filters, limit or limit_page_length))
+			rows = [_Dict(r) for r in self.tables.get(doctype, []) if self._match(r, filters)]
+			if pluck:
+				return [r.get(pluck) for r in rows]
+			return rows
+
+		return run
+
+
+@pytest.fixture()
+def picker(env, monkeypatch):
+	"""ACME has an open and a closed Opportunity, a Project of its own, a Service job, and a Project
+	billed to a contractor (GLOBEX) that was made from one of ACME's Opportunities."""
+	tables = {
+		"Opportunity": [
+			{
+				"name": "CRM-OPP-2026-00001",
+				"opportunity_from": "Customer",
+				"party_name": "ACME",
+				"status": "Qualification",
+				"title": "Lobby",
+				"modified": "2026-12-01",
+				"custom_created_project": None,
+			},
+			{
+				"name": "CRM-OPP-2026-00002",
+				"opportunity_from": "Customer",
+				"party_name": "ACME",
+				"status": "Closed Won",
+				"title": "Plaza",
+				"modified": "2026-05-01",
+				"custom_created_project": "PRJ-00040",
+			},
+			{
+				"name": "CRM-OPP-2026-00009",
+				"opportunity_from": "Customer",
+				"party_name": "GLOBEX",
+				"status": "Qualification",
+				"title": "Other",
+				"modified": "2026-12-02",
+				"custom_created_project": None,
+			},
+		],
+		"Project": [
+			{
+				"name": "PRJ-00010",
+				"customer": "ACME",
+				"status": "Active",
+				"project_name": "Wall",
+				"project_type": "Build",
+				"modified": "2026-11-01",
+				"custom_opportunity": None,
+				"custom_former_name": None,
+			},
+			{
+				"name": "SRV-00101",
+				"customer": "ACME",
+				"status": "Completed",
+				"project_name": "Start-up",
+				"project_type": "Service",
+				"modified": "2026-10-01",
+				"custom_opportunity": None,
+				"custom_former_name": "PRJ-00101",
+			},
+			{
+				"name": "PRJ-00040",
+				"customer": "GLOBEX",
+				"status": "Active",
+				"project_name": "Plaza",
+				"project_type": "Build",
+				"modified": "2026-09-01",
+				"custom_opportunity": "CRM-OPP-2026-00002",
+				"custom_former_name": None,
+			},
+			{
+				"name": "PRJ-00050",
+				"customer": "GLOBEX",
+				"status": "Active",
+				"project_name": "Theirs",
+				"project_type": "Build",
+				"modified": "2026-12-05",
+				"custom_opportunity": None,
+				"custom_former_name": None,
+			},
+		],
+	}
+	rows = _Rows(tables)
+	env.frappe.get_all = rows.query("get_all")
+	env.frappe.get_list = rows.query("get_list")
+
+	def get_value(doctype, name, fields=None, as_dict=False):
+		row = next((r for r in tables.get(doctype, []) if r["name"] == name), None)
+		if row is None:
+			return None
+		if isinstance(fields, str):
+			return row.get(fields)
+		return _Dict({f: row.get(f) for f in fields})
+
+	env.frappe.db.get_value = get_value
+	state = types.SimpleNamespace(rows=rows, tables=tables, denied=set(), opted_in=True, no_doctype=set())
+	monkeypatch.setattr(env.capture, "is_opted_in", lambda user: state.opted_in)
+	monkeypatch.setattr(
+		env.capture, "can_read", lambda doctype, name, user: (doctype, name) not in state.denied
+	)
+	env.frappe.has_permission = lambda doctype, ptype="read", doc=None, user=None: (
+		doctype not in state.no_doctype
+	)
+	return state
+
+
+def test_a_project_made_from_the_accounts_opportunity_is_the_accounts(env, picker):
+	c = env.capture
+	assert c.account_projects("ACME") == {
+		"PRJ-00010": None,
+		"SRV-00101": None,
+		"PRJ-00040": "CRM-OPP-2026-00002",
+	}
+	assert c.target_belongs("Project", "PRJ-00040", "ACME") is True
+	assert c.target_belongs("Project", "PRJ-00040", "GLOBEX") is True, "its own customer still owns it"
+	assert c.target_belongs("Project", "PRJ-00050", "ACME") is False
+	assert c.target_belongs("Opportunity", "CRM-OPP-2026-00009", "ACME") is False
+	assert c.target_belongs("Opportunity", "CRM-OPP-2026-00002", "ACME") is True, (
+		"closed is still the Account's"
+	)
+	assert c.target_belongs("Project", "", "ACME") is False
+	# The ownership read is capped.
+	assert all(call[3] == c.ACCOUNT_RECORD_CAP for call in picker.rows.calls)
+
+
+def test_without_the_opportunity_link_fields_only_the_accounts_own_projects_count(env, picker):
+	env.frappe.db.has_column = lambda doctype, column: False
+	assert env.capture.account_projects("ACME") == {"PRJ-00010": None, "SRV-00101": None}
+
+
+def test_the_open_records_include_a_project_reached_through_an_opportunity(env, picker):
+	names = {(r["doctype"], r["name"]): r.get("via") for r in env.capture.account_records("ACME")}
+	assert names == {
+		("Opportunity", "CRM-OPP-2026-00001"): None,
+		("Project", "PRJ-00010"): None,
+		("Project", "PRJ-00040"): "CRM-OPP-2026-00002",
+	}
+
+
+def test_list_records_reads_as_the_person_and_lists_open_ones_first(env, picker):
+	out = env.capture.list_records(STAFF, "ACME", "all", None, False)
+	assert out["ok"] is True
+	assert [(r["name"], r["open"]) for r in out["items"]] == [
+		("CRM-OPP-2026-00001", True),
+		("PRJ-00010", True),
+		("PRJ-00040", True),
+	]
+	assert out["items"][2]["via"] == "CRM-OPP-2026-00002"
+	assert (out["open_count"], out["closed_count"]) == (3, 2)
+	# The records are read through get_list, which applies the person's permissions; get_all is
+	# only the ownership question.
+	listed = [call[1] for call in picker.rows.calls if call[0] == "get_list"]
+	assert listed == ["Opportunity", "Project"]
+	assert all(call[3] == env.capture.ACCOUNT_RECORD_CAP for call in picker.rows.calls)
+	out = env.capture.list_records(STAFF, "ACME", "all", None, 1)
+	assert [r["name"] for r in out["items"]][3:] == ["SRV-00101", "CRM-OPP-2026-00002"]
+	out = env.capture.list_records(STAFF, "ACME", "service", "prj-00101", True)
+	assert [r["name"] for r in out["items"]] == ["SRV-00101"]
+
+
+def test_list_records_checks_each_listed_record_again(env, picker):
+	picker.denied.add(("Project", "PRJ-00040"))
+	out = env.capture.list_records(STAFF, "ACME", "project", None, False)
+	assert [r["name"] for r in out["items"]] == ["PRJ-00010"]
+
+
+def test_list_records_skips_a_doctype_the_person_cannot_read(env, picker):
+	picker.no_doctype.add("Opportunity")
+	out = env.capture.list_records(STAFF, "ACME", "all", None, True)
+	assert {r["doctype"] for r in out["items"]} == {"Project"}
+	assert not any(call[0] == "get_list" and call[1] == "Opportunity" for call in picker.rows.calls)
+	assert env.capture.list_records(STAFF, "ACME", "opportunity", None, True)["items"] == []
+
+
+def test_list_records_reads_nothing_for_an_account_the_person_cannot_open(env, picker):
+	picker.denied.add(("Customer", "ACME"))
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.list_records(STAFF, "ACME", "all", None, True)
+	assert caught.value.reason == "permission"
+	assert picker.rows.calls == []
+
+
+@pytest.mark.parametrize(
+	"account, kind, reason",
+	[
+		("", "all", "bad_request"),
+		(["ACME"], "all", "bad_request"),
+		("ACME", "Quotation", "bad_request"),
+		("ACME", None, "bad_request"),
+		("ACME", ["project"], "bad_request"),
+	],
+)
+def test_list_records_refuses_a_malformed_request(env, picker, account, kind, reason):
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.list_records(STAFF, account, kind, None, False)
+	assert caught.value.reason == reason
+	assert picker.rows.calls == []
+
+
+def test_list_records_needs_capture_turned_on(env, picker):
+	picker.opted_in = False
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.list_records(STAFF, "ACME", "all", None, False)
+	assert caught.value.reason == "opt_in"
+	assert picker.rows.calls == []
+
+
+def test_list_records_caps_one_page(env, picker):
+	picker.tables["Opportunity"] = [
+		{
+			"name": f"CRM-OPP-2026-{i:05d}",
+			"opportunity_from": "Customer",
+			"party_name": "ACME",
+			"status": "Qualification",
+			"title": "x",
+			"modified": f"2026-01-{i:02d}",
+		}
+		for i in range(1, 31)
+	]
+	out = env.capture.list_records(STAFF, "ACME", "opportunity", None, False)
+	assert len(out["items"]) == env.capture.PICKER_LIMIT and out["more"] is True
+
+
+def test_list_records_writes_nothing(env, picker):
+	env.frappe.get_doc = lambda *a, **k: pytest.fail("the record picker loaded or made a document")
+	env.frappe.db.set_value = lambda *a, **k: pytest.fail("the record picker wrote")
+	env.capture.list_records(STAFF, "ACME", "all", "plaza", True)
+
+
+def test_log_lands_on_a_closed_record_or_one_reached_through_an_opportunity_and_refuses_another(
+	env, request, monkeypatch
+):
+	"""Log runs the real ownership check: the picker may offer a closed record and a Project made from
+	the Account's Opportunity, and nothing else of another Account."""
+	real_belongs = env.capture.target_belongs
+	state = request.getfixturevalue("world")
+	monkeypatch.setattr(env.capture, "target_belongs", real_belongs)
+	monkeypatch.setattr(
+		env.capture,
+		"account_projects",
+		lambda account: {"PRJ-00040": "CRM-OPP-2026-00002"} if account == "ACME" else {},
+	)
+	customers = {"PRJ-00040": "GLOBEX", "PRJ-00050": "GLOBEX", "PRJ-00009": "ACME"}
+	env.frappe.db.get_value = lambda doctype, name, fields=None, as_dict=False: (
+		customers.get(name) if doctype == "Project" and fields == "customer" else None
+	)
+	for name in ("PRJ-00040", "PRJ-00009"):
+		state.log.clear()
+		out = env.capture.log_thread(
+			STAFF, _settings_cfg(env), "t1", _thread(), "ACME", {"doctype": "Project", "name": name}
+		)
+		assert out["landed_on"] == {"doctype": "Project", "name": name}
+	state.log.clear()
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.log_thread(
+			STAFF, _settings_cfg(env), "t1", _thread(), "ACME", {"doctype": "Project", "name": "PRJ-00050"}
+		)
+	assert caught.value.reason == "wrong_account"
+	assert state.log == []
+
+
+def test_a_closed_record_named_in_the_subject_is_proposed_with_its_title(env, world):
+	world.belongs["PRJ-00009"] = "ACME"
+	env.frappe.db.get_value = lambda doctype, name, fields=None, as_dict=False: (
+		_Dict(status="Completed", project_name="Old plaza")
+		if (doctype, name) == ("Project", "PRJ-00009")
+		else None
+	)
+	thread = _thread()
+	thread[1]["subject"] = "Re: Pump quote [PRJ-00009]"
+	out = env.capture.describe(STAFF, _settings_cfg(env), "t1", thread)
+	assert out["proposed"] == {
+		"doctype": "Project",
+		"name": "PRJ-00009",
+		"how": "explicit",
+		"title": "Old plaza",
+		"status": "Completed",
+	}
+	# It is not an open record, so it is not among the targets; the add-on lists it anyway.
+	assert [t["name"] for t in out["targets"]] == ["PRJ-00001"]
+
+
+def test_the_endpoint_routes_the_record_picker(env, monkeypatch):
+	asked = []
+	monkeypatch.setattr(env.capture, "load_config", lambda: _settings_cfg(env))
+	monkeypatch.setattr(env.capture, "identify", lambda token, cfg: STAFF)
+	monkeypatch.setattr(
+		env.capture,
+		"list_records",
+		lambda user, account, kind, query, include_closed: (
+			asked.append((user, account, kind, query, include_closed)) or {"ok": True}
+		),
+	)
+	assert "records" in env.api.ACTIONS
+	env.api.addon(
+		"records", "tok", {"account": "ACME", "kind": "project", "query": "plaza", "include_closed": True}
+	)
+	assert asked == [(STAFF, "ACME", "project", "plaza", True)]
+	# A refusal comes back in the add-on's one shape.
+	monkeypatch.setattr(
+		env.capture,
+		"list_records",
+		lambda *a: (_ for _ in ()).throw(
+			env.capture.CaptureRefused("permission", "You cannot open that Account.")
+		),
+	)
+	assert env.api.addon("records", "tok", {"account": "ACME", "kind": "all"}) == {
+		"ok": False,
+		"error": "permission",
+		"message": "You cannot open that Account.",
+	}
+
+
+def test_the_add_on_offers_exactly_the_kinds_erpnext_lists(rules):
+	code = (ADDON / "Code.gs").read_text(encoding="utf-8")
+	block = code.split("var KINDS = [", 1)[1].split("];", 1)[0]
+	assert tuple(re.findall(r'\[\s*"([a-z]+)"\s*,', block)) == rules.RECORD_KINDS
+	# The finder redraws through one handler, and the Account rides along on it.
+	assert 'action_("onFindRecords", { account: account })' in code
+	assert code.count("setOnChangeAction(find)") == 2

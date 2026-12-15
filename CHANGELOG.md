@@ -7,6 +7,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.926.0] - 2026-12-15
+
+"Log to ERPNext" in Gmail can log a thread to any Opportunity, Project, Service job or Event of the
+Account, closed ones included, also when no Account matched and the person found it by name. Asked
+for by the operations manager on 2026-12-15. MINOR: one new add-on action and a new part of the
+thread card. Stacked on #1631 (v1.925.0); the number is a placeholder until merge.
+
+### Added
+
+- **A record picker on the thread card**, under the **Record** dropdown: **Find another record of
+  this Account**, with a **Type of record** (Any type, Opportunity, Project, Service job, Event), a
+  **Name or number** search and an **Include closed and finished ones** tick. Changing the type or
+  the tick, or pressing **Find**, redraws the card with what ERPNext found, open records first and
+  newest first, at most 25 at a time. A search that leaves one record picks it; the record picked
+  before stays picked when it is still listed; otherwise **The Account only** stays picked until
+  the person picks. Gmail cards cannot search as you type, so a search is a button.
+- **The way in when nothing matched** is the same as before (**Search Accounts by name** → **Use**),
+  and now leads straight to the picker. The several-Accounts card offers the search too, and a
+  matched Account can be swapped from a folded **Not this Account?** section.
+- **`records`**, a new action of `api/email_capture.addon` (`email_capture.list_records`).
+  Read-only, like `lookup`, and only for a person who turned capture on. It refuses an Account the
+  person cannot open before it reads anything, reads the records with `frappe.get_list` as the
+  person, so a record they cannot read is never listed or counted, and checks each listed one again
+  with `can_read`. A DocType the person cannot read at all is left out of **Any type**. It reads at
+  most 500 records of the Account per DocType and answers 25. The search runs in Python over the
+  number, the title, a Project's former number (so **PRJ-00566** still finds **SRV-00566**) and the
+  Opportunity a Project came through.
+- `scripts/test_gmail_addon_record_picker.mjs` runs the real `Code.gs` in a node VM against a
+  recording CardService and a fake ERPNext, in its own CI step. The pytest suite gains 29 tests.
+
+### Changed
+
+- **A Project made from one of the Account's Opportunities is the Account's** (`account_projects`),
+  through the Project's `custom_opportunity` or the Opportunity's `custom_created_project`, even when
+  the Project names another customer. On 2026-12-15 that was 22 Projects on prod: 21 billed to a
+  different Account (2 of them Active) and one with no customer. They are listed with "via
+  CRM-OPP-…", proposed when open like any other, and accepted by Log, Move and a subject tag. Log
+  still refuses any other Account's record (`wrong_account`).
+- **Service jobs and Events are told apart by Project Type**, never by the SRV-/EVT- prefix, as the
+  naming rules are (`job_prefixes.py`).
+- **A proposal that is not open is no longer dropped.** A subject tag or an earlier capture can name
+  a Completed Project or a Closed Won Opportunity. Log has always accepted it, but the dropdown listed
+  only open records, so the card picked **The Account only** without a word and a press of Log sent
+  the email there instead. `lookup` now returns the proposal's title and status, and the card lists
+  and picks it.
+
+### What `targets` held before this change (checked on prod, 2026-12-15)
+
+`lookup`'s `targets` were the Account's **open** records only: Opportunities other than Lost or
+Closed Won, and Projects that are Active, Client Hold or Parked, by `customer`. They were filled the
+same way for an Account picked by hand. Left out: 796 of 857 Customer Opportunities (Lost or Closed
+Won), every Completed, Canceled or Paid Project (most Service jobs and Events), and the 22 Projects
+reached only through an Opportunity. 227 Projects have no customer and no Opportunity (86 of them
+closed Service jobs and Events); they belong to no Account and still cannot be offered.
+
+### For the operations manager
+
+- **After the deploy, two clicks on the Google side:** paste the new `Code.gs` into the Apps Script
+  project and deploy a new version (`docs/customer-email-capture.md`, "Updating the add-on for the
+  record picker"). No new scope, so no consent-screen, Marketplace or Admin console step. Until then
+  everyone's add-on works as before; the new `records` action simply goes unused.
+- **Not yet clicked through in Gmail.** Section 8 of the same document lists the check.
+- Quotations are not a record type: capture has never logged to one. Adding them is a separate change.
+
 ## [1.925.0] - 2026-12-15
 
 Personal 1-on-1 email templates: emails a person writes to one customer that read as a note from
