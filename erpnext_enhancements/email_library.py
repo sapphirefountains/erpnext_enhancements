@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The personal email library: merge helpers, starter templates and the staff signature (v1.921.0).
+"""The personal email library: merge helpers, starter templates and the staff signature (v1.923.0).
 
 Options P1 and S1 of ``docs/email-templates-plan.md``, picked by the operations manager on
 2026-12-15. Three pieces, all for the email a person writes themselves to a customer, not for

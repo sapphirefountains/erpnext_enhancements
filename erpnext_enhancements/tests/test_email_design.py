@@ -439,7 +439,7 @@ def test_every_macro_link_opts_out_of_frappes_link_rule(macros):
 
 
 # ---------------------------------------------------------------------------
-# The signature (v1.921.0, email_library.py). It is pasted into Gmail's signature
+# The signature (v1.923.0, email_library.py). It is pasted into Gmail's signature
 # box and saved into a Text Editor field, so it is lines of text: a table there
 # becomes loose paragraphs, and a logo becomes an attachment.
 
