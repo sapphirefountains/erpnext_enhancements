@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.922.0] - 2026-12-15
+## [1.923.0] - 2026-12-15
 
 Plan a Trip: a room card can now add a new hotel, give a hotel its address, or correct the
 address, without leaving the page. The operations manager asked for it: a hotel booked for the
@@ -97,6 +97,169 @@ MINOR: three new endpoints and one patch. No schema change and no new Custom Fie
   - So the hotel's real name, the one on its bills, is worth typing.
 - **Existing hotels stay ungrouped.** Filing them under Lodging is a data change on production
   and is not part of this release.
+
+## [1.922.0] - 2026-12-15
+
+The payroll company now takes each period's hours as its **employer timesheet CSV**, not the XLSX
+workbook WP-8 has written since v1.241.0. The CSV has different columns: no Qualified OT, and a Per
+Diem column. This release writes that file, byte for byte, from a new **Payroll Hours Period**
+document. The person running payroll checks the period there and completes it before downloading.
+The firm's name and codes also leave this repository, which is public. MINOR: two DocTypes, a
+Single, two Employee fields and two endpoints. No patch.
+
+### Added
+
+- **Payroll Hours Period** (`workforce/doctype/payroll_hours_period`), one per semi-monthly period,
+  named `PAY-<first day>`.
+  - **On creation.** It fills one line per employee on the file from the records:
+    - Regular and Overtime from the time clock;
+    - PTO from approved Time Off Requests;
+    - holiday hours from the paid holiday list;
+    - S/H and the healthcare stipend from the Employee record.
+  - **Typed figures.** The person running payroll types the columns ERPNext holds nothing for:
+    Bonus, Commission, Additional Hourly hours, Services and Per Diem.
+  - **Corrections survive a refresh.** Typing over an hours or stipend figure ticks the line's
+    **Keep Typed Hours**, and **Refresh from Records** leaves that line's figures alone. A refresh
+    never touches the typed amounts, keeps hand-added lines and adds anyone new. It drops an
+    untyped line only for someone no longer on the file.
+    - The form ticks the box as the person types. The server ticks it too on any save that
+      changes an hours or stipend figure (`mark_typed_lines`), so hours written through the API,
+      a data import or a script are kept as well. A save made by a refresh ticks nothing, and
+      neither does a change to a typed amount.
+  - **Pay date.** It defaults to the period end plus three days, moved back off a weekend or a paid
+    holiday, and stays editable.
+  - **Check Before Export.**
+    - What blocks the file:
+      - a blank setting;
+      - a missing payroll number;
+      - a time clock entry still Open or Paused;
+      - an edit waiting for approval;
+      - someone employed in the period with no line;
+      - a duplicate line.
+    - What to look at:
+      - auto-closed entries;
+      - Kremio sign-out flags;
+      - edits sent back;
+      - people left off on purpose;
+      - a salaried join or departure mid-period;
+      - holiday hours withheld for want of an Employment Type;
+      - a period with no clocked hours;
+      - a file that would now differ from the one last downloaded (a SHA-256 fingerprint).
+  - **Download Payroll File** (`export_csv`, POST, gated on `_may_export`). It refuses while
+    anything blocks, unless the settings allow it. It stamps the period Exported with who, when and
+    how many times, and needs a reason on every download after the first. A comment records each
+    download. Nothing sends the file anywhere.
+  - **Deleting.** Once a period is Exported it is the record of what the firm was sent, so only a
+    System Manager can delete it (`on_trash`). A Draft deletes as usual.
+- **`workforce/payroll_timesheet.py`**, frappe-free: the file itself.
+  - CRLF after every line, including the last, and no byte-order mark.
+  - The seven-row header block, with the firm and client codes quoted.
+  - The three-row column header.
+  - One row per employee from row 11, sorted by last name, written `Last  First M.`.
+  - Eleven value columns in the firm's order. Hours have two decimals and amounts four; a zero is
+    written as nothing.
+  - A `Totals` row of `=Sum(D11:Dn)` formulas.
+  - The firm's own file name, `EmployerTimeSheet M-D-YYYY to M-D-YYYY.csv`.
+  - It refuses, rather than escapes, a comma, quote or line break in any text, and a name starting
+    with `=`, `+`, `-` or `@`. The firm's file never quotes a name, and a spreadsheet runs a leading
+    `=`.
+  - Checked against a real file from the firm, locally: rebuilt from its own values, the output was
+    identical to the byte. That file is not in the repository, and neither is anything from it.
+- **Payroll Export Settings** (Single).
+  - The firm's name, firm code, employer name, client code and pay schedule. They ship blank, and the
+    file is refused while any is blank.
+  - Hours rounding per interval: exact, nearest quarter hour, or nearest 6 minutes, half up.
+  - Salaried hours per period (86.67), and whether PTO and holidays come out of it.
+  - Which Time Off types are paid (all but Unpaid) and PTO hours per day.
+  - The paid holiday list, holiday hours per day, and who gets them (full-time hourly, or all
+    hourly).
+  - Pay-date offset, and whether a blocked file may be downloaded anyway.
+  - `get_payroll_settings()` falls back to `DEFAULTS` for a field with no stored value and never
+    writes one, so it is right before anyone has saved the Single (the CLAUDE.md Singles trap).
+    `DEFAULTS` is checked against the JSON.
+  - It falls back to `DEFAULTS` whole only for `DoesNotExistError` or a missing table, that is
+    before the migrate that creates the doctype. Any other failure raises. A lock wait or a
+    dropped connection must not quietly pay a period under the default rounding and paid-PTO rules.
+- **Employee fields:**
+  - **Middle Initial (payroll file)** (`custom_payroll_middle_initial`), so the firm's name format
+    needs no change to `employee_name`. Blank falls back to Middle Name's first letter.
+  - **Leave Off the Payroll File** (`custom_payroll_exclude`), for someone the firm does not pay.
+    Every period lists them, so leaving somebody off is always on purpose.
+
+### Changed
+
+- **`workforce/payroll_export.py` now only reads.**
+  - It adds PTO and holiday hours.
+  - Who is on the file is now everyone employed at any point in the period, plus anyone with hours,
+    less those left off.
+  - `worked_hours` and `overtime_split` round each interval as the settings say.
+    `overtime.interval_hours` takes an interval's pre-rounded `hours` when given, so Regular plus
+    Overtime adds up to the rounded total.
+- **`download_payroll_workbook`** now gives only the internal workbook (Internal Costing and Waiting
+  for Approval), and declares `methods=["GET"]`. The whitelist ratchet ceiling drops from 350 to
+  349.
+- **The Payroll Hours Export report** is the read-only view.
+  - Its Qualified OT column is gone, and PTO and Holiday are filled.
+  - Its buttons are **Open Payroll Hours Period** and **Download Internal Workbook**.
+  - An Emp Num left blank now stops the file, rather than exporting with a blank first column.
+
+### Removed
+
+- The firm's old XLSX layout: `HEADER_ROWS`, `workbook_rows`, the `COL_*` positions,
+  `sheet_name`, and the firm's own sheet in the workbook.
+- The constants `FIRM_NAME`, `FIRM_CODE`, `CLIENT_CODE`, `EMPLOYER_NAME` and `PAY_SCHEDULE`.
+
+### Security
+
+- **Pay data cannot be shared or emailed from ERPNext.** Neither Payroll Hours Period nor Payroll
+  Export Settings gives any role Share or Email, HR Manager and Accounts Manager included. The
+  file reaches the firm only when a person uploads it.
+- **The payroll firm's identifiers are out of the working tree.**
+  - Its name, firm code and client code are gone from code, tests, docs and the two older CHANGELOG
+    entries that named them.
+  - So are the example employee numbers and the stipend amount in the docs and patch notes.
+  - `tests/test_field_systems.py` fails the build if the constants come back or the settings ship
+    with a default.
+  - **They remain in git history** until the repository goes private.
+  - Still to do: `quickbooks_online/core/supplier_group_corrections.json` names the firm as a
+    Supplier. It is QuickBooks matching data, so it is left alone here.
+
+### Tests
+
+- `tests/test_payroll_timesheet_csv.py` (pytest, no stub, own CI step, 29 tests).
+  - The whole file byte for byte, on invented employees and codes.
+  - Line ends, field counts, totals ranges, column order and number formats.
+  - Name format and sort, and every refusal.
+  - File name, periods, pay date, rounding, PTO and holiday hours.
+- `tests/test_payroll_hours_period.py` (pytest, own frappe stub, own CI step, 42 tests).
+  - A refresh keeps typed amounts, kept hours and hand-added lines, and drops only untyped stale
+    lines.
+  - Each block and note.
+  - The download's stamp, fingerprint and reason.
+  - The role gate.
+  - The settings' `DEFAULTS` equal the JSON.
+  - The settings fall back to `DEFAULTS` before the doctype or its table exists, and raise on any
+    other failure; stored values win and a blank falls back.
+  - No role can share or email a period or the settings.
+  - Only a System Manager deletes an Exported period.
+  - Hours written through the API or an import tick Keep Typed Hours; a refresh and a typed amount
+    do not, and a refresh excuses only its own save.
+  - Every value column is computed or typed, and is a field of the line.
+  - The form script marks the same columns as typed as the server.
+- `tests/test_field_systems.py` drops the old layout's checks. It now pins:
+  - no hard-coded firm identifier;
+  - no premium arithmetic in any payroll file;
+  - both new endpoints are POST.
+- `tests/test_time_edit_approval.py` checks the held hours against `build_rows`, not the removed
+  workbook builder.
+
+### Deploy
+
+- `bench migrate` creates the doctypes and the two Employee fields.
+- **Nothing is usable until Payroll Export Settings is filled in.** That means the firm's
+  identifiers and the paid holiday list.
+- **Check the Employee records before the first period.** Payroll numbers, S/H, stipends and middle
+  initials. Those values are held only in the site; the operations manager has the list.
 
 ## [1.921.0] - 2026-12-15
 
@@ -46188,7 +46351,7 @@ was not in the repo, not reproducible on a rebuilt VM, and nothing would notice 
   `workforce/overtime.py` (frappe-free) splits an employee's hours by FLSA workweek
   (`overtime_week_start`, `overtime_weekly_hours`; defaults Sunday and 40; no daily OT in
   Utah; an interval is credited whole to the day it starts, as `worked_hours` always has). The
-  Shaw & Nielsen sheet keeps its exact 14-column contract — `Regular Hours` and `Overtime
+  payroll provider's sheet keeps its exact 14-column contract — `Regular Hours` and `Overtime
   Hours` now carry the split; `Qualified OT` stays blank because it is the federal figure and
   the firm's — and the workbook gains a second sheet, **Internal Costing**, marked never to be
   sent: position, tier, pay type, rate, regular and OT hours, straight-time gross ((reg + OT)
@@ -70150,8 +70313,8 @@ export (WP-8). Everything ships **off by default** behind settings toggles.
   thumbnails inline, no knowledge of the field operation required. Featured Jobs sorts
   upcoming work first so photography can be arranged *before* the crew leaves.
 
-- **Payroll hours export (WP-8).** `workforce/payroll_export.py` reproduces the Shaw &
-  Nielsen semi-monthly workbook (firm `SHAWA2530`, client `5813`) from Job Interval data —
+- **Payroll hours export (WP-8).** `workforce/payroll_export.py` reproduces the payroll
+  provider's semi-monthly workbook (firm and client codes redacted in v1.922.0) from Job Interval data —
   header block, three-row stacked column header, 14 fixed-position columns, Totals row,
   sheet name — transcribed from a real submitted file rather than inferred. Salaried
   employees report a flat 86.67 hours (2080 / 24). Adds a `Payroll Hours Export` report with
