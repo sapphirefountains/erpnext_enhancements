@@ -45,7 +45,7 @@ DASHBOARD_PY = APP / "project_enhancements/page/project_dashboard/project_dashbo
 OVERRIDE_PY = APP / "task_enhancements/doctype/task/task.py"
 HOOKS_PY = APP / "hooks.py"
 PATCHES_TXT = APP / "patches.txt"
-CI_YML = APP.parent / ".github/workflows/ci.yml"
+CI_YML = APP.parent / ".github/workflows/ci-suites.yml"
 
 D = datetime.datetime
 

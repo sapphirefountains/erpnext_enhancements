@@ -20,7 +20,7 @@ on the way back in:
   twice changes nothing the second time, notes included.
 
 Plain pytest functions (``monkeypatch``), so this file has its own ``python -m pytest`` step in
-``ci.yml`` -- ``python -m unittest`` would collect nothing from it and report green. It needs
+``ci-suites.yml`` -- ``python -m unittest`` would collect nothing from it and report green. It needs
 the real openpyxl (Frappe v16 pins ``openpyxl~=3.1.5``), which that step installs: the
 dropdowns and hidden columns are exactly what a stub could not check.
 
@@ -1156,7 +1156,7 @@ def test_the_page_tells_an_expired_preview_by_its_class_and_sends_the_file():
 	for endpoint in ("preview_matching_import", "apply_matching_import", "start_matching_export"):
 		assert "frappe.whitelist(methods=['POST'])" in decorators[endpoint], endpoint
 	assert 'type: "GET"' not in js and "type: 'GET'" not in js
-	ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+	ci = (REPO / ".github" / "workflows" / "ci-suites.yml").read_text(encoding="utf-8")
 	assert "node scripts/test_qbo_matching_import.mjs" in ci
 
 
@@ -1323,7 +1323,7 @@ def test_the_page_offers_the_server_export_filters_and_apply_chunk():
 
 
 def test_ci_runs_this_suite_with_openpyxl():
-	ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+	ci = (REPO / ".github" / "workflows" / "ci-suites.yml").read_text(encoding="utf-8")
 	assert "python -m pytest erpnext_enhancements/tests/test_quickbooks_matching_excel.py" in ci
 	assert "openpyxl~=3.1.5" in ci
 

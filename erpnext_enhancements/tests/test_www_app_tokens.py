@@ -42,7 +42,7 @@ APP = Path(__file__).resolve().parents[1]
 REPO = APP.parent
 TOKENS = APP / "public" / "css" / "sf_tokens.bundle.css"
 HOOKS = APP / "hooks.py"
-CI = REPO / ".github" / "workflows" / "ci.yml"
+CI = REPO / ".github" / "workflows" / "ci-suites.yml"
 TOKENS_LINK = '<link rel="stylesheet" href="{{ bundled_asset(\'sf_tokens.bundle.css\') }}">'
 
 APPS = {
@@ -485,7 +485,7 @@ class TestTheFrameColoursAreTokensByValue(unittest.TestCase):
 class TestThisSuiteRunsInCi(unittest.TestCase):
 	def test_registered(self):
 		registered = "python -m unittest erpnext_enhancements.tests.test_www_app_tokens" in _read(CI)
-		self.assertTrue(registered, "add a `python -m unittest` step for this suite to ci.yml")
+		self.assertTrue(registered, "add a `python -m unittest` step for this suite to ci-suites.yml")
 
 
 if __name__ == "__main__":

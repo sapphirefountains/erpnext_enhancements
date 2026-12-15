@@ -48,7 +48,7 @@ WWW = APP / "www"
 TEMPLATE = WWW / "rack-qr-sheet.html"
 CONTROLLER = WWW / "rack_qr_sheet.py"
 FORM_JS = APP / "public" / "js" / "warehouse_stock_scan.js"
-CI = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+CI = REPO_ROOT / ".github" / "workflows" / "ci-suites.yml"
 
 try:
 	import pyqrcode

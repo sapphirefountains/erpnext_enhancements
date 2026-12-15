@@ -44,9 +44,18 @@ Verified, and all of them expensive to rediscover:
 - **Bench-free suites split between `unittest` and `pytest`, and the split is load-bearing.**
   `python -m unittest` silently cannot collect pytest-style function tests — the QuickBooks
   suite ran nowhere and broke unnoticed for weeks because of this. A new bench-free
-  *pytest* suite must be added to a `python -m pytest` step in `ci.yml`, not appended to a
-  unittest module list. Each bench-free suite installs its own `frappe` stub in
-  `setUpModule`, so several get their own CI step to keep them from cross-talking.
+  *pytest* suite must get a `python -m pytest` step, not be appended to a unittest module
+  list. Each bench-free suite installs its own `frappe` stub in `setUpModule`, so several get
+  their own CI step to keep them from cross-talking.
+  **New suite steps go at the end of `unit-tests-2` in `.github/workflows/ci-suites.yml`, not
+  in `ci.yml`.** GitHub will not start a run from a workflow file over 500 KB, and it does not
+  say so with a red check. At 511,926 bytes `ci.yml` was one step from the limit, and the PRs
+  that crossed it got a run that "likely failed because of a workflow file issue", with no
+  jobs and no CI at all (v1.926.1). So the suites span two files: the first 322 steps in
+  `ci.yml`'s `unit-tests`, the rest in `ci-suites.yml`. A suite's own "CI runs this suite"
+  check must read the file its step is in; `tests/test_suites_are_in_ci.py` reads both.
+  `version-sync` fails any workflow file over 450,000 bytes. When `ci-suites.yml` gets there,
+  split it the same way and add the new file to that test's `CI_FILES`.
 - **Defensive hooks are load-bearing.** `doc_events` fire during ERPNext's own test
   bootstrap, before this app's custom fields exist. That is why custom-field reads use
   `getattr(obj, "field", None) or ""` and column-filtered queries guard with
