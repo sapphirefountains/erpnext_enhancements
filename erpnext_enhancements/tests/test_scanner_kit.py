@@ -42,7 +42,7 @@ BUNDLE = JS / "scanner_kit.bundle.js"
 JSQR = JS / "stock_scan" / "lib" / "jsQR-1.4.0.min.js"
 HARNESS = REPO / "scripts" / "test_scanner_kit.mjs"
 HOOKS = APP / "hooks.py"
-CI = REPO / ".github" / "workflows" / "ci.yml"
+CI = REPO / ".github" / "workflows" / "ci-suites.yml"
 
 PAGES = {
 	"device-console": APP / "device_management/page/device_console/device_console.js",
@@ -122,7 +122,7 @@ class TestTheKitIsInPlace(unittest.TestCase):
 			"python -m unittest erpnext_enhancements.tests.test_scanner_kit -v",
 		):
 			with self.subTest(step=step):
-				self.assertTrue(step in ci, f"ci.yml does not run: {step}")
+				self.assertTrue(step in ci, f"ci-suites.yml does not run: {step}")
 
 
 class TestNeitherPageKeepsItsOwnCameraLoop(unittest.TestCase):

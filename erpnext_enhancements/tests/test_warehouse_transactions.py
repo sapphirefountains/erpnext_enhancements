@@ -76,7 +76,7 @@ INV_WS = (
 )
 OPS_HUB = APP / "enhancements_core" / "workspace" / "operations_hub" / "operations_hub.json"
 PATCHES_TXT = APP / "patches.txt"
-CI = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+CI = REPO_ROOT / ".github" / "workflows" / "ci-suites.yml"
 
 NAME = "Warehouse Transactions"
 TODAY = dt.date(2026, 11, 5)

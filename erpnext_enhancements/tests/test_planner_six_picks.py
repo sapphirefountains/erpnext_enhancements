@@ -33,7 +33,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[1]
 REPO = APP.parent
 HARNESS = REPO / "scripts" / "test_planner_six_picks.js"
-CI = REPO / ".github" / "workflows" / "ci.yml"
+CI = REPO / ".github" / "workflows" / "ci-suites.yml"
 PP_JS = APP / "project_enhancements" / "page" / "project_planner" / "project_planner.js"
 PP_CSS = APP / "project_enhancements" / "page" / "project_planner" / "project_planner.css"
 MP_JS = APP / "sapphire_maintenance" / "page" / "maintenance_planner" / "maintenance_planner.js"

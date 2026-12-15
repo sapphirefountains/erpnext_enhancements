@@ -67,7 +67,7 @@ OPS_HUB = APP / "enhancements_core" / "workspace" / "operations_hub" / "operatio
 INV_WS = APP / "inventory_enhancements" / "workspace" / "inventory_enhancements" / "inventory_enhancements.json"
 PATCH = APP / "patches" / "count_desk_hub_links.py"
 PATCHES_TXT = APP / "patches.txt"
-CI = REPO / ".github" / "workflows" / "ci.yml"
+CI = REPO / ".github" / "workflows" / "ci-suites.yml"
 
 USER = "piper@example.com"
 OTHER = "sam@example.com"
