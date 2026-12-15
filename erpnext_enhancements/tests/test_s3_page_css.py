@@ -82,7 +82,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[1]
 REPO = APP.parent
 TOKENS = APP / "public" / "css" / "sf_tokens.bundle.css"
-CI = REPO / ".github" / "workflows" / "ci.yml"
+CI = REPO / ".github" / "workflows" / "ci-suites.yml"
 
 PAGES = {
 	"drive_link_manager": APP / "google_drive" / "page" / "drive_link_manager",
@@ -1647,7 +1647,7 @@ class TestRentalPlanner(unittest.TestCase):
 class TestThisSuiteRunsInCi(unittest.TestCase):
 	def test_registered(self):
 		registered = "python -m unittest erpnext_enhancements.tests.test_s3_page_css" in _read(CI)
-		self.assertTrue(registered, "add a `python -m unittest` step for this suite to ci.yml")
+		self.assertTrue(registered, "add a `python -m unittest` step for this suite to ci-suites.yml")
 
 
 if __name__ == "__main__":

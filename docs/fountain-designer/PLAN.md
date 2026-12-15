@@ -116,7 +116,7 @@ committed; `tests/drc_golden.py` helper (`close(rel)`, NaN/±Inf decoding, float
 `manifoldSolve`). Match 1e-12 for closed-form math, 1e-9 for iterative solvers. Reproduce JS semantics
 (`jmax`/`jmin`, `or_`, insertion-order sums, `toFixed` ties, same bisection caps). A generalization
 with no JS reference must collapse to the DRC case and carry hand goldens. Every new bench-free suite
-is **pytest** and gets its own `python -m pytest` step in `ci.yml` (never appended to the unittest
+is **pytest** and gets its own `python -m pytest` step in `ci-suites.yml` (never appended to the unittest
 list; see `CLAUDE.md`).
 
 ### 3.2 Storage
@@ -261,7 +261,7 @@ Suggested order of merges: D (independent, small), C, L, S, A, B, F (page agains
   A rule with no public source cites "Sapphire standard, <date>" and reads from Settings.
 - Match the file's indentation (`engine/`, `issues.py`, `api/` are 4 spaces; doctype controllers and
   `setup*.py` are tabs). Never normalize a file you only touch.
-- Bench-free pytest suites get their own `ci.yml` step. Aggregates never as SQL strings in `get_all`.
+- Bench-free pytest suites get their own `ci-suites.yml` step. Aggregates never as SQL strings in `get_all`.
 - Defensive hooks: `getattr(doc, "field", None) or ""` and `has_column` guards stay.
 - A new field on a Single needs a backfill patch; on a normal doctype the default reaches every row.
 - Draft PR, version + CHANGELOG, an ERPNext task comment at each milestone, a line in the vault journal.

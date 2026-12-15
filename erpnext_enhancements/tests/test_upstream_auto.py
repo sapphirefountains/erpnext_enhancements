@@ -2084,7 +2084,12 @@ class WiringTests(unittest.TestCase):
 		tf = SCHEDULE_TF.read_text(encoding="utf-8")
 		code = "\n".join(line for line in tf.splitlines() if not line.lstrip().startswith("#"))
 		self.assertIn("topic_name = google_pubsub_topic.upstream_auto[0].id", code)
-		self.assertRegex(code, r"retry_config \{\s*retry_count = 0\s*\}")
+		# Never retried: Cloud Scheduler's own default is retryCount 0, so the job sets no retry_config
+		# (v1.926.2: a block that only restates the default is a diff on every plan), and no
+		# attempt_deadline, which a Pub/Sub target does not use. A retry policy coming back fails here.
+		self.assertNotIn("retry_config", code)
+		self.assertNotIn("retry_count", code)
+		self.assertNotIn("attempt_deadline", code)
 		self.assertIn('var.deployment_mode == "shared"', code)
 		# The finding this fixes: no identity of ours may run triggers or act as the build's account.
 		# The one actAs here is Cloud Build's own service agent on the build's account (review 3 of
