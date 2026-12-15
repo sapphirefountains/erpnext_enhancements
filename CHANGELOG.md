@@ -7,6 +7,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.926.2] - 2026-12-15
+
+CI on GitHub Free: cut what costs and protects nothing, and measure what is left. The repository goes
+private on or after December 22 (TASK-2026-03480), and the owner decided on 2026-12-15 that the
+organization stays on GitHub Free. Its $12 of compute a month is a dollar amount: `ubuntu-latest`
+costs $0.006 a minute and `ubuntu-slim` $0.002, each job is rounded up to a whole minute, and with
+no payment method the runs are blocked when the $12 is used. Measured from every run since
+November 15 and the billing API: this repository's CI ran at $64 a month at December 8-14's pace
+and $45 at the four-week average. PATCH: workflows, one script, one test suite, docs.
+
+### Changed
+
+- **A merge to main no longer re-runs the unit tests, F821 and eslint on a tree its PR already
+  tested.**
+  - A PR's run tests the PR merged into main as main stood then. When main has not moved since,
+    the merge is the same tree, file for file. That was true of 88 of 91 merges from December 1
+    to 14, and each re-run cost about $0.07: unit tests 10.3 billed minutes plus three slim jobs.
+  - The PR's unit-test job now prints the tree it checked out as a "Tested tree" notice.
+  - A new `merge-tested` job (slim, about 20 seconds, read-only scopes) runs
+    `scripts/ci_merge_tested.py` on each push to main. The script finds the merged PR and its
+    successful `pull_request` runs, and answers `tested=true` only when one of them passed every
+    named job and recorded exactly the pushed tree.
+  - The three jobs run unless the answer is `true`. So a different tree, a failed or skipped job,
+    a direct push, a run from before this change or any API error runs them, and the script exits
+    0 either way.
+  - Version-sync (which compares against the commit the push replaced) and the full-history secret
+    scan still run on every push to main.
+  - The concurrency rules are unchanged: superseded PR runs are canceled, a run on main never is.
+- **The advisory `ruff check` is a step of the F821 job, no longer its own job.**
+  - It saves one billed minute a run, and the step can never fail the job, so a red X there still
+    means F821.
+  - Its findings go to the log (`--output-format=concise`), not the check's annotations. GitHub
+    showed only the first 10 of the 148 anyway, and showed them as errors.
+- **Release runs on `ubuntu-slim`.** It checks out shallow and finds an existing tag with
+  `git ls-remote`, where it used to fetch the whole history and every tag. A failed read fails the
+  step, so it cannot publish a duplicate release.
+- **Small jobs have a `timeout-minutes`.**
+
+### Documentation
+
+- `infra/docs/private-repo.md`, "Actions minutes and billing", is rewritten:
+  - Free's terms, with their sources.
+  - The measurements: per job, per run, per week; the billing API's November and December totals;
+    slim running 3 to 4 times slower than `ubuntu-latest`; and where the unit-test job's 9.5 minutes
+    go.
+  - What this release changes, and what it does not, with reasons.
+- The same page's pre-flip checklist and the owner's step 1 now point there instead of to the
+  Team plan.
+
+### Still over the allowance: a decision for the owner
+
+- **This cuts about a quarter**, to about $48 a month at December's pace and $35 at the average.
+  The $12 runs out around day 8 to 10.
+- **The rest is the unit suites on every PR push**: $0.053 of the $0.065 a PR push now costs.
+  Even one unit-test run per merged PR would cost about $11 a month at December's pace.
+- **The runbook lays out four ways forward**, with figures:
+  1. Keep the suites on every PR push and let CI stop mid-month.
+  2. Move the suites off the per-push PR path to nightly runs on main, about $10 to $13 a month.
+  3. Add a payment method and a budget on Free, about $23 to $36 a month, which is cheaper than Team.
+  4. Make the suites cheaper.
+
+### Follow-up when #1637 lands
+
+- #1637 adds `ci-suites.yml`, which needs the same skip on its own job:
+  - the "Tested tree" step after its checkout;
+  - a `merge-tested` job calling the script with `--workflow ci-suites.yml --job "Standalone unit
+    tests (part 2)"`;
+  - the same `needs`/`if` on that job.
+- Until then its unit tests run on every merge, as they do today.
+
 ## [1.926.0] - 2026-12-15
 
 Personal 1-on-1 email templates: emails a person writes to one customer that read as a note from
