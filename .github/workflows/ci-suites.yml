@@ -40,6 +40,29 @@ permissions:
 
 jobs:
   # ---------------------------------------------------------------------------
+  # On a push to main, the same question ci.yml's `merge-tested` asks (v1.927.1): did this file's
+  # own PR run already pass on this exact tree? `unit-tests-2` runs unless the answer is "true",
+  # which includes any error. scripts/ci_merge_tested.py; tests/test_ci_merge_tested.py holds the
+  # wiring of both files.
+  # ---------------------------------------------------------------------------
+  merge-tested:
+    name: Merge already tested on its PR? (part 2)
+    if: github.event_name == 'push'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions: { contents: read, actions: read, checks: read, pull-requests: read }
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { sparse-checkout: scripts/ci_merge_tested.py, sparse-checkout-cone-mode: false }
+      - id: check
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: >-
+          python3 scripts/ci_merge_tested.py --repo "${{ github.repository }}" --sha "${{ github.sha }}"
+          --workflow ci-suites.yml --job "Standalone unit tests (part 2)"
+
+  # ---------------------------------------------------------------------------
   # Standalone unit tests, part 2. The same machine as ci.yml's `unit-tests`: ubuntu-latest, whose
   # own node runs the node harnesses (no step runs npm), Python 3.12, and the same first installs.
   # Then the packages that ci.yml's earlier steps install for their own suites. The moved steps
@@ -54,11 +77,16 @@ jobs:
   # ---------------------------------------------------------------------------
   unit-tests-2:
     name: Standalone unit tests (part 2)
+    needs: merge-tested
+    if: ${{ !cancelled() && needs.merge-tested.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     # 20, for the reason ci.yml's job gives: GitHub's lag in closing a job counts against it.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+      # The record a merge to main reads back (merge-tested above, scripts/ci_merge_tested.py).
+      - if: github.event_name == 'pull_request'
+        run: echo "::notice title=Tested tree::$(git rev-parse 'HEAD^{tree}')"
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
