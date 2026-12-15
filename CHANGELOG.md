@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.926.2] - 2026-12-15
+
+The automatic Frappe/ERPNext update's scheduler job no longer shows up as changed in every shared
+Terraform plan. PATCH: infrastructure configuration only; no app code, and nothing about the live
+job changes.
+
+### Fixed
+
+- **`infra/upstream_schedule.tf`: `app-upstream-auto` no longer sets `attempt_deadline` or
+  `retry_config`.** The first shared apply (2026-12-15) created the job, and the plan straight
+  after it still wanted to update it in place, adding `attempt_deadline = "60s"` and
+  `retry_config { retry_count = 0 }`. Cloud Scheduler returns neither for a job with a Pub/Sub
+  target: the attempt deadline applies only to HTTP and App Engine targets, and a retry count of 0
+  is the default, so the API leaves the field out. Terraform reads the job back without them and
+  plans the same change on every run, which buries a real change in the next plan and invites
+  someone to apply it "to clean up". The job still never retries; that is now Cloud Scheduler's
+  default rather than a written value, and the header comment says so. Checked with a plan against
+  the shared state from this branch: no changes.
+
 ## [1.926.0] - 2026-12-15
 
 Personal 1-on-1 email templates: emails a person writes to one customer that read as a note from
