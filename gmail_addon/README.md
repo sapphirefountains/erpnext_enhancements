@@ -1,7 +1,7 @@
 # Gmail add-on: ERPNext email capture
 
 The source of the Google Workspace add-on that logs a Gmail thread to ERPNext with one click, and
-(since v1.922.0) puts an ERPNext Email Template into a Gmail draft. It is
+(since v1.924.0) puts an ERPNext Email Template into a Gmail draft. It is
 not part of the Frappe app and is not deployed by this repository's pipeline: the operations manager
 pastes these two files into an Apps Script project, once, and again whenever they change.
 
@@ -39,4 +39,4 @@ Rules for changing these files:
 compose trigger, the absence of anything that looks like a secret, and that the code never sends.
 
 **Changing the scopes of an installed add-on** is a Google-side step as well as a paste: see
-`docs/customer-email-capture.md`, section 7, "Already installed before v1.922.0".
+`docs/customer-email-capture.md`, section 7, "Already installed before v1.924.0".

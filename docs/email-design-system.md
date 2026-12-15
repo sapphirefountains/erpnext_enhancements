@@ -366,7 +366,7 @@ formatting; no logo, because most clients show an image in a signature as an att
 The server draws the HTML every time; the save endpoint takes only the typed values, and only for the
 caller's own User.
 
-**The templates in Gmail** (v1.922.0, option P2). The email capture add-on offers the same library
+**The templates in Gmail** (v1.924.0, option P2). The email capture add-on offers the same library
 where staff actually write: **Reply with a template** on an open thread opens a Gmail reply draft
 holding the template, and **Insert a template** in the compose window puts it at the cursor (and, if
 ticked, sets the subject). ERPNext renders it, as the person, against a record of the thread's

@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.922.0] - 2026-12-15
+## [1.924.0] - 2026-12-15
 
 Email Templates inside Gmail, through the email capture add-on: option P2 of
 `docs/email-templates-plan.md`, picked by the operations manager on 2026-12-15. Staff write most
@@ -81,7 +81,7 @@ template in the Desk under the same naming without a release.
 
 - **Merge v1.921.0 (#1625) first.** This branch is stacked on it; its templates are what Gmail offers.
 - **After the deploy, five clicks on the Google side** add the two scopes to the installed add-on:
-  `docs/customer-email-capture.md`, section 7, "Already installed before v1.922.0" (consent screen,
+  `docs/customer-email-capture.md`, section 7, "Already installed before v1.924.0" (consent screen,
   paste the two files, new deployment version, Marketplace SDK scopes, accept them in the Admin
   console). If the add-on has not been set up yet, the ordinary setup there now lists seven scopes.
 - **Not yet clicked through in Gmail.** Section 8 of the same document lists what to check.
