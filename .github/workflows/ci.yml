@@ -4414,7 +4414,7 @@ jobs:
       # its own `frappe` stub.
       - name: Plan a Trip (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_travel_planner -v
-      # v1.924.0, a hotel and its address made on Plan a Trip's room card
+      # v1.925.0, a hotel and its address made on Plan a Trip's room card
       # (travel_management/hotels.py). Guards an Address that is linked to the hotel but is not
       # its primary address (so no trip prints it), a second Supplier for a hotel already in the
       # system (same name refused; a similar name or the same street offered first), a planner

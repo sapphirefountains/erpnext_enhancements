@@ -366,6 +366,19 @@ formatting; no logo, because most clients show an image in a signature as an att
 The server draws the HTML every time; the save endpoint takes only the typed values, and only for the
 caller's own User.
 
+**The templates in Gmail** (v1.924.0, option P2). The email capture add-on offers the same library
+where staff actually write: **Reply with a template** on an open thread opens a Gmail reply draft
+holding the template, and **Insert a template** in the compose window puts it at the cursor (and, if
+ticked, sets the subject). ERPNext renders it, as the person, against a record of the thread's
+Account: the Account's own Contacts, Opportunities, Quotations, Projects, unpaid Sales Invoices,
+maintenance contracts and records, and Rental Bookings that the person can read, so one dropdown reads
+"Sales - Your quote · SAL-QTN-0001: Fountain". A template appears in Gmail when its name is a team, a
+spaced hyphen and a title, and `use_html` is off: that keeps ERPNext's stock templates and this app's
+HTML ones out, and lets a manager add one in the Desk without a release. Nothing is stored and nothing
+is sent; the person edits the draft and sends it, or does not. The code is
+`crm_enhancements/addon_templates.py`; the setup is in
+[`customer-email-capture.md`](customer-email-capture.md), section 7.
+
 ---
 
 ## Adding a new email

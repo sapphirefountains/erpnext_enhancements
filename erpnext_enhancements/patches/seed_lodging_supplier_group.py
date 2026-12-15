@@ -1,4 +1,4 @@
-"""One-time migration patch (post_model_sync; listed in patches.txt). v1.924.0.
+"""One-time migration patch (post_model_sync; listed in patches.txt). v1.925.0.
 
 Seeds the Supplier Group a hotel made on Plan a Trip is filed under: **Lodging**
 (``travel_management.hotels.HOTEL_SUPPLIER_GROUP``). Production had no hotel group on

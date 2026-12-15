@@ -21,8 +21,13 @@ Pinned here:
 * the two hooks a captured email must never reach: the Vertex AI reply draft and accounting intake;
 * the endpoint: it refuses before any work without a valid identity, runs as the token's person,
   empties the form data, and answers every refusal in one shape;
+* Email Templates in Gmail (``crm_enhancements/addon_templates.py``, v1.924.0): only templates named
+  "Team - Title" with ``use_html`` off are offered; each once per record of its DocType on the matched
+  Account that the person can read; an Account, Contact or record they cannot read is never offered
+  or rendered, and every check runs before the record is loaded; no capture opt-in is needed;
 * the shape: the add-on's scopes and whitelist, no secret and no Authorization header in it, the
   settings' defaults, the DocTypes' permissions, the hooks wiring and the guest register.
+  The add-on never sends an email: it only writes into a draft the person is editing.
 
 A plain pytest module with its own ``frappe`` stub, so CI runs it in a ``python -m pytest`` step of
 its own (``python -m unittest`` cannot collect function tests). Addresses and names are invented.
@@ -259,6 +264,7 @@ def install_frappe_stub():
 
 FRESH = (
 	"erpnext_enhancements.crm_enhancements.email_capture",
+	"erpnext_enhancements.crm_enhancements.addon_templates",
 	"erpnext_enhancements.api.email_capture",
 	"erpnext_enhancements.api.communication",
 	"erpnext_enhancements.accounting_intake.channels",
@@ -276,6 +282,9 @@ def env():
 			del sys.modules[name]
 	rules = importlib.import_module("erpnext_enhancements.crm_enhancements.email_capture_rules")
 	capture = importlib.import_module("erpnext_enhancements.crm_enhancements.email_capture")
+	# Before the API: its ``from crm_enhancements import addon_templates`` would otherwise take the
+	# package's attribute, which still names the previous test's module and the previous stub.
+	importlib.import_module("erpnext_enhancements.crm_enhancements.addon_templates")
 	api = importlib.import_module("erpnext_enhancements.api.email_capture")
 	return types.SimpleNamespace(frappe=frappe, rules=rules, capture=capture, api=api, log=[])
 
@@ -1494,6 +1503,9 @@ def test_the_add_on_asks_only_for_the_open_thread():
 		[
 			"https://www.googleapis.com/auth/gmail.addons.execute",
 			"https://www.googleapis.com/auth/gmail.addons.current.message.readonly",
+			# v1.924.0, Email Templates: the compose window's recipients, and writing into a draft.
+			"https://www.googleapis.com/auth/gmail.addons.current.message.metadata",
+			"https://www.googleapis.com/auth/gmail.addons.current.action.compose",
 			"https://www.googleapis.com/auth/script.external_request",
 			"https://www.googleapis.com/auth/userinfo.email",
 			"openid",
@@ -1503,7 +1515,16 @@ def test_the_add_on_asks_only_for_the_open_thread():
 		"https://erp.sapphirefountains.com/",
 		"https://beta.erp.sapphirefountains.com/",
 	]
-	assert manifest["addOns"]["gmail"]["contextualTriggers"][0]["onTriggerFunction"] == "onGmailMessageOpen"
+	gmail = manifest["addOns"]["gmail"]
+	assert gmail["contextualTriggers"][0]["onTriggerFunction"] == "onGmailMessageOpen"
+	# The compose window shares the draft's recipients and nothing else: never its body (ALL would).
+	assert gmail["composeTrigger"]["draftAccess"] == "METADATA"
+	assert gmail["composeTrigger"]["selectActions"] == [
+		{"text": "Insert a template", "runFunction": "onComposeTemplates"}
+	]
+	# No scope that could send mail or read the mailbox beyond the open message.
+	for scope in manifest["oauthScopes"]:
+		assert "gmail.send" not in scope and "gmail.modify" not in scope and "mail.google.com" not in scope
 
 
 def test_the_add_on_holds_no_secret_and_sends_the_token_in_the_body():
@@ -1524,13 +1545,36 @@ def test_the_add_on_holds_no_secret_and_sends_the_token_in_the_body():
 	for name in [
 		"onHomepage",
 		"onGmailMessageOpen",
+		"onComposeTemplates",
 		"onLog",
 		"onUndoThread",
 		"onUndoOne",
 		"onMove",
 		"onOptIn",
+		"onTemplatesForThread",
+		"onTemplatesPickAccount",
+		"onDraftReply",
+		"onDraftReplyAll",
+		"onInsertTemplate",
 	]:
 		assert f"function {name}(" in code
+
+
+def test_the_add_on_never_sends_an_email():
+	"""Templates go into a draft the person is writing; the person sends it from Gmail, or does not."""
+	code = (ADDON / "Code.gs").read_text(encoding="utf-8")
+	bare = re.sub(r"/\*.*?\*/", "", code, flags=re.DOTALL)
+	bare = re.sub(r"^\s*//.*$", "", bare, flags=re.MULTILINE)
+	assert "sendEmail" not in bare and ".send(" not in bare and "MailApp" not in bare.replace("GmailApp", "")
+	# A reply draft is made only by a compose action, which Gmail opens for the person to edit.
+	assert bare.count("ComposedEmailType.REPLY_AS_DRAFT") == 1
+	assert "createDraftReply(" in bare and "createDraftReplyAll(" in bare
+	assert "setGmailDraft(draft)" in bare
+	# Insert puts the text at the cursor of the open draft; it never replaces what is already written.
+	assert "UpdateDraftBodyType.IN_PLACE_INSERT" in bare
+	assert "UpdateDraftBodyType.INSERT_AT_START" not in bare and "INSERT_AT_END" not in bare
+	# Templates log nothing, so every thread card offers them, the opt-in card included.
+	assert bare.count("templateSection_(") == 6
 
 
 def _doctype(folder):
@@ -1610,3 +1654,329 @@ def test_deleting_a_captured_email_deletes_its_communication(env):
 	assert deleted == [
 		(("Communication", "COMM-1"), {"ignore_permissions": True, "delete_permanently": True})
 	]
+
+
+# ------------------------------------------------------------------------ templates in Gmail
+
+TEMPLATE_ROWS = [
+	{"name": "Sales - Thanks for reaching out", "reference_doctype": None, "use_html": 0},
+	{"name": "Sales - Your quote", "reference_doctype": "Quotation", "use_html": 0},
+	{"name": "Billing - Friendly payment reminder", "reference_doctype": "Sales Invoice", "use_html": 0},
+	# Never offered: ERPNext's stock templates, and the HTML ones code sends from.
+	{"name": "Leave Approval Notification", "reference_doctype": "Leave Application", "use_html": 0},
+	{"name": "Purchasing - Supplier return request", "reference_doctype": "Purchase Receipt", "use_html": 1},
+]
+
+
+class _TitleMeta:
+	def __init__(self, title_field):
+		self.title_field = title_field
+
+	def get_title_field(self):
+		return self.title_field
+
+
+class _Template:
+	"""Enough of an Email Template: the read check and frappe's own ``get_formatted_email``."""
+
+	def __init__(self, name, reference_doctype=None, use_html=0, readable=True, calls=None):
+		self.name, self.reference_doctype, self.use_html = name, reference_doctype, use_html
+		self.readable, self.calls = readable, calls if calls is not None else []
+
+	def check_permission(self, ptype="read"):
+		self.calls.append(("check_permission", self.name, ptype))
+		if not self.readable:
+			raise PermissionError_("not permitted")
+
+	def get_formatted_email(self, context):
+		self.calls.append(("render", self.name, dict(context)))
+		who = context.get("customer_name") or context.get("first_name") or "there"
+		return {
+			"subject": f"About {context.get('name') or 'your fountain'}",
+			"message": f'<div class="ql-editor read-mode"><p>Hi {who},</p><ul><li>One &amp; two</li></ul><p>Thanks,</p></div>',
+		}
+
+
+class _Row:
+	"""A child row: its fields are attributes, as on a Document."""
+
+	def __init__(self, **values):
+		self.__dict__.update(values)
+
+
+class _Record:
+	"""Enough of a Document for a merge, with its fields as attributes as on a Document.
+	``apply_fieldlevel_read_permissions`` deletes the hidden ones from the record and its child rows, as
+	frappe's does for the session's roles, and ``as_dict`` reads a deleted money field back as 0.0, as
+	frappe's ``get_valid_dict`` does for every float-like field."""
+
+	MONEY = ("grand_total", "rate")
+
+	def __init__(self, doctype, name, hidden, calls):
+		self.doctype, self.name = doctype, name
+		self.customer_name, self.grand_total = "Acme Water", "permlevel-total"
+		self.items = [_Row(item_name="Pump", rate="permlevel-rate")]
+		self._hidden, self._calls = hidden, calls
+		self.meta = types.SimpleNamespace(
+			get_table_fields=lambda include_computed=False: [types.SimpleNamespace(fieldname="items")]
+		)
+
+	def get(self, fieldname, default=None):
+		return self.__dict__.get(fieldname, default)
+
+	def apply_fieldlevel_read_permissions(self):
+		self._calls.append("filter")
+		for doc in [self, *self.items]:
+			for fieldname in self._hidden:
+				doc.__dict__.pop(fieldname, None)
+
+	def as_dict(self):
+		self._calls.append("as_dict")
+
+		def valid(doc, fields):
+			return _Dict({f: doc.__dict__.get(f, 0.0 if f in self.MONEY else None) for f in fields})
+
+		out = valid(self, ("name", "customer_name", "grand_total"))
+		out.update(
+			doctype=self.doctype, items=[valid(r, ("item_name", "rate")) for r in self.get("items") or []]
+		)
+		return out
+
+
+@pytest.fixture()
+def templates_world(env, world, monkeypatch):
+	"""``world`` (BUYER is CONT-1 at ACME) plus the template library and ACME's records."""
+	t = importlib.import_module("erpnext_enhancements.crm_enhancements.addon_templates")
+	world.templates = list(TEMPLATE_ROWS)
+	world.records = {
+		"Quotation": [
+			{"name": "SAL-QTN-0001", "title": "Fountain"},
+			{"name": "SAL-QTN-0002", "title": "SAL-QTN-0002"},
+		],
+		"Sales Invoice": [],
+	}
+	world.list_calls = []
+	world.loaded = []
+	world.template_calls = []
+	world.unreadable_templates = set()
+	world.hidden = set()
+	world.record_calls = []
+
+	def get_list(doctype, filters=None, fields=None, order_by=None, limit_page_length=None):
+		world.list_calls.append((doctype, filters, tuple(fields or ())))
+		if doctype == "Email Template":
+			return [_Dict(r) for r in world.templates if r["name"] not in world.unreadable_templates]
+		assert filters == t.ACCOUNT_FILTERS[doctype]("ACME")
+		return [_Dict(r) for r in world.records.get(doctype, [])][:limit_page_length]
+
+	def get_doc(doctype, name=None, *a, **k):
+		if isinstance(doctype, dict):
+			return FakeDoc(doctype, world.log)
+		if doctype == "Email Template":
+			row = next(r for r in world.templates if r["name"] == name)
+			return _Template(
+				row["name"],
+				row["reference_doctype"],
+				row["use_html"],
+				readable=name not in world.unreadable_templates,
+				calls=world.template_calls,
+			)
+		world.loaded.append((doctype, name))
+		return _Record(doctype, name, world.hidden, world.record_calls)
+
+	env.frappe.get_list = get_list
+	env.frappe.get_doc = get_doc
+	env.frappe.get_meta = lambda doctype: _TitleMeta("title")
+	env.frappe.db.exists = lambda doctype, name=None, *a, **k: (
+		doctype == "DocType"
+		or (doctype == "Email Template" and any(r["name"] == name for r in world.templates))
+	)
+	monkeypatch.setattr(env.capture, "is_opted_in", lambda user: pytest.fail("templates asked about opt-in"))
+	monkeypatch.setattr(
+		env.capture, "accounts_of_contacts", lambda contacts: {c: ["ACME"] for c in contacts if c == "CONT-1"}
+	)
+	world.t = t
+	return world
+
+
+def _values(out):
+	return [c["value"] for c in out["choices"]]
+
+
+@pytest.mark.parametrize(
+	"row, shown",
+	[
+		({"name": "Sales - Your quote", "use_html": 0}, True),
+		({"name": "PM - Before we arrive", "use_html": None}, True),
+		({"name": "Sales - Your quote", "use_html": 1}, False),
+		({"name": "Leave Approval Notification", "use_html": 0}, False),
+		({"name": "sales - lower case team", "use_html": 0}, False),
+		({"name": "Sales-No spaces", "use_html": 0}, False),
+		({"name": "Sales - a::b", "use_html": 0}, False),
+		({"name": "", "use_html": 0}, False),
+	],
+)
+def test_only_team_named_plain_templates_are_offered_in_gmail(env, row, shown):
+	t = importlib.import_module("erpnext_enhancements.crm_enhancements.addon_templates")
+	assert t.offered(row) is shown
+
+
+def test_templates_are_offered_once_per_readable_record(env, templates_world):
+	out = templates_world.t.templates(STAFF, _settings_cfg(env), messages=_thread())
+	assert out["ok"] is True
+	assert out["account"] == {"name": "ACME", "title": "ACME"}
+	assert _values(out) == [
+		# No DocType: the thread's Contact, then the Account.
+		"Sales - Thanks for reaching out::Contact::CONT-1",
+		"Sales - Thanks for reaching out::Customer::ACME",
+		"Sales - Your quote::Quotation::SAL-QTN-0001",
+		"Sales - Your quote::Quotation::SAL-QTN-0002",
+	]
+	labels = [c["label"] for c in out["choices"]]
+	assert labels[2] == "Sales - Your quote · SAL-QTN-0001: Fountain"
+	assert labels[3] == "Sales - Your quote · SAL-QTN-0002"
+	# ACME has no unpaid invoice, so the reminder is named as absent rather than silently missing.
+	assert out["missing"] == ["Billing - Friendly payment reminder"]
+	# Records are read through get_list, which applies the person's permissions, and only once per DocType.
+	asked = [c[0] for c in templates_world.list_calls]
+	assert asked.count("Quotation") == 1 and asked.count("Sales Invoice") == 1
+	assert "Leave Application" not in asked and "Purchase Receipt" not in asked
+
+
+def test_templates_never_offer_an_account_or_contact_the_person_cannot_read(env, templates_world):
+	templates_world.denied = {("Customer", "ACME")}
+	out = templates_world.t.templates(STAFF, _settings_cfg(env), messages=_thread())
+	assert out["account"] is None and out["account_choices"] == []
+	assert _values(out) == ["Sales - Thanks for reaching out::Contact::CONT-1"]
+	assert sorted(out["missing"]) == ["Billing - Friendly payment reminder", "Sales - Your quote"]
+	assert not [c for c in templates_world.list_calls if c[0] != "Email Template"]
+
+	templates_world.denied = {("Contact", "CONT-1")}
+	out = templates_world.t.templates(STAFF, _settings_cfg(env), messages=_thread())
+	assert "Sales - Thanks for reaching out::Contact::CONT-1" not in _values(out)
+
+	templates_world.denied = {("Customer", "SECRET")}
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		templates_world.t.templates(STAFF, _settings_cfg(env), messages=_thread(), account="SECRET")
+	assert caught.value.reason == "permission"
+
+
+def test_a_doctype_the_person_cannot_read_offers_nothing(env, templates_world):
+	env.frappe.has_permission = lambda doctype, *a, **k: doctype != "Quotation"
+	out = templates_world.t.templates(STAFF, _settings_cfg(env), messages=_thread())
+	assert not [v for v in _values(out) if "::Quotation::" in v]
+	assert "Sales - Your quote" in out["missing"]
+	assert "Quotation" not in [c[0] for c in templates_world.list_calls]
+
+
+def test_templates_read_a_drafts_recipients_and_skip_staff(env, templates_world):
+	out = templates_world.t.templates(STAFF, _settings_cfg(env), recipients=[STAFF, f"Pat <{BUYER}>"])
+	assert out["account"]["name"] == "ACME"
+	# Nobody outside: a template with no DocType still works, greeting "there", and nothing else is offered.
+	out = templates_world.t.templates(STAFF, _settings_cfg(env), recipients=[STAFF])
+	assert out["account"] is None
+	assert _values(out) == ["Sales - Thanks for reaching out::::"]
+	for bad in ["not json", {"a": 1}, 7]:
+		with pytest.raises(env.capture.CaptureRefused) as caught:
+			templates_world.t.templates(STAFF, _settings_cfg(env), recipients=bad)
+		assert caught.value.reason == "bad_request"
+	with pytest.raises(env.capture.CaptureRefused):
+		templates_world.t.templates(STAFF, _settings_cfg(env))
+
+
+def test_render_template_checks_everything_before_loading_the_record(env, templates_world):
+	t = templates_world.t
+
+	def refused(choice):
+		with pytest.raises((env.capture.CaptureRefused, PermissionError_)) as caught:
+			t.render_template(STAFF, choice=choice)
+		return getattr(caught.value, "reason", "permission")
+
+	assert refused("no separators") == "bad_request"
+	assert refused("Sales - Gone::Quotation::SAL-QTN-0001") == "not_found"
+	assert refused("Leave Approval Notification::Leave Application::HR-LAP-1") == "bad_request"
+	assert refused("Purchasing - Supplier return request::Purchase Receipt::PR-1") == "bad_request"
+	# The record must be of the template's DocType, or a Contact or Account for one with none.
+	assert refused("Sales - Your quote::Project::PRJ-00001") == "bad_request"
+	assert refused("Sales - Thanks for reaching out::Project::PRJ-00001") == "bad_request"
+	# A template written for a record cannot be rendered without one.
+	assert refused("Sales - Your quote::::") == "bad_request"
+	templates_world.denied = {("Quotation", "SAL-QTN-0009")}
+	assert refused("Sales - Your quote::Quotation::SAL-QTN-0009") == "permission"
+	templates_world.unreadable_templates = {"Sales - Your quote"}
+	templates_world.templates = list(TEMPLATE_ROWS)
+	assert refused("Sales - Your quote::Quotation::SAL-QTN-0001") == "permission"
+	assert templates_world.loaded == []
+	assert not [c for c in templates_world.template_calls if c[0] == "render"]
+
+
+def test_render_template_renders_as_frappe_does_and_adds_plain_text(env, templates_world):
+	out = templates_world.t.render_template(STAFF, choice="Sales - Your quote::Quotation::SAL-QTN-0001")
+	assert out["ok"] is True
+	assert out["subject"] == "About SAL-QTN-0001"
+	assert out["html"].startswith('<div class="ql-editor read-mode"><p>Hi Acme Water,</p>')
+	assert out["text"] == "Hi Acme Water,\n\n- One & two\n\nThanks,"
+	assert templates_world.loaded == [("Quotation", "SAL-QTN-0001")]
+	render = next(c for c in templates_world.template_calls if c[0] == "render")
+	assert render[2]["doctype"] == "Quotation" and render[2]["name"] == "SAL-QTN-0001"
+	assert ("check_permission", "Sales - Your quote", "read") in templates_world.template_calls
+
+	out = templates_world.t.render_template(STAFF, choice="Sales - Thanks for reaching out::::")
+	assert out["subject"] == "About your fountain" and "Hi there," in out["text"]
+	assert templates_world.loaded == [("Quotation", "SAL-QTN-0001")]
+	# Nothing is written.
+	assert not [e for e in templates_world.log if e[0] in ("insert", "save", "db_set")]
+
+
+def test_render_template_drops_fields_the_person_cannot_read(env, templates_world):
+	# Field-level permissions apply to a merge as they do on the form: a Project's money totals sit at
+	# permlevel 3 on purpose, and a template that names one must not carry it into a draft.
+	choice = "Sales - Your quote::Quotation::SAL-QTN-0001"
+	templates_world.hidden = {"grand_total", "rate"}
+	templates_world.t.render_template(STAFF, choice=choice)
+	context = next(c for c in templates_world.template_calls if c[0] == "render")[2]
+	assert "permlevel-" not in repr(context)
+	# Blank, not frappe's 0.0 (which a template would print as the figure) and not missing (which
+	# frappe's DebugUndefined would print back as the placeholder).
+	assert context["grand_total"] == "" and context["items"][0]["rate"] == ""
+	assert context["customer_name"] == "Acme Water" and context["items"][0]["item_name"] == "Pump"
+	# The filter runs on the record before it becomes the context, never after.
+	assert templates_world.record_calls == ["filter", "as_dict"]
+
+	# Nothing hidden: the same values do reach the template, so the check above is not passing by the
+	# accident of a fixture that never had them.
+	templates_world.hidden.clear()
+	templates_world.template_calls.clear()
+	templates_world.t.render_template(STAFF, choice=choice)
+	context = next(c for c in templates_world.template_calls if c[0] == "render")[2]
+	assert context["grand_total"] == "permlevel-total" and context["items"][0]["rate"] == "permlevel-rate"
+
+
+def test_plain_text_of_a_template_keeps_its_paragraphs_and_list(env):
+	t = importlib.import_module("erpnext_enhancements.crm_enhancements.addon_templates")
+	html = (
+		'<div class="ql-editor read-mode"><p>Hi Pat,</p><p>We will:</p><ul><li>arrive at 8</li>'
+		"<li>park by &quot;the gate&quot;</li></ul><p>Line one<br>line two</p><p></p><p>Thanks,</p></div>"
+	)
+	assert t.plain_text(html) == (
+		'Hi Pat,\n\nWe will:\n\n- arrive at 8\n- park by "the gate"\n\nLine one\nline two\n\nThanks,'
+	)
+	assert t.plain_text("") == "" and t.plain_text(None) == ""
+
+
+def test_the_endpoint_routes_templates_without_asking_about_opt_in(env, templates_world, monkeypatch):
+	monkeypatch.setattr(env.capture, "load_config", lambda: _settings_cfg(env))
+	monkeypatch.setattr(env.capture, "identify", lambda token, cfg: STAFF)
+	out = env.api.addon("templates", "tok", {"messages": _thread()})
+	assert out["ok"] is True and out["account"]["name"] == "ACME"
+	assert env.frappe.session.user == STAFF
+	out = env.api.addon("render_template", "tok", {"choice": "Sales - Your quote::Quotation::SAL-QTN-0001"})
+	assert out["ok"] is True and out["subject"] == "About SAL-QTN-0001"
+	# A refusal comes back in the add-on's one shape, its message naming nothing the person cannot open.
+	templates_world.denied = {("Quotation", "SAL-QTN-0009")}
+	out = env.api.addon("render_template", "tok", {"choice": "Sales - Your quote::Quotation::SAL-QTN-0009"})
+	assert out == {"ok": False, "error": "permission", "message": "You cannot open that record."}
+	templates_world.unreadable_templates = {"Sales - Your quote"}
+	out = env.api.addon("render_template", "tok", {"choice": "Sales - Your quote::Quotation::SAL-QTN-0001"})
+	assert out["ok"] is False and out["error"] == "permission"
+	assert env.api.addon("templates", "tok", {})["error"] == "bad_request"
