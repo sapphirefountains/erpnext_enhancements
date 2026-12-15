@@ -44,7 +44,9 @@ customer Contacts (they keep their address in `custom_email`).
 3. **Approve.** A Marketing Manager presses *Approve*. The rule is the Social Post rule
    (`marketing/publish/workflow.py`): from a signed-in browser (never an API key, token or job),
    never the author, never the person who made the latest change, never the person who created or
-   last saved one of its audiences, and only for the version they opened. The approval records who, when and a fingerprint of everything reviewed: subject,
+   last saved one of its audiences, never anyone who added or changed people in one of its Email
+   Groups (a fill stamps whoever pressed it on each person it adds), and only for the version they
+   opened. The approval records who, when and a fingerprint of everything reviewed: subject,
    content, sender, Reply-To, pillar, UTM Campaign, Email Groups and attachments. **Any later change
    to those takes the approval back** and the campaign returns to Draft. It does not cover what lies
    outside the campaign: the Email Account's own footer, the advertisement notice in Marketing Email
@@ -149,7 +151,11 @@ audiences whose recipes the approval covers. The person who created an audience,
 cannot approve a campaign that sends to it, as they cannot approve one they wrote: the recipe
 decides who receives it, and a Newsletter Manager may edit one. *Check list* and *Fill Email Group*
 record their counts without changing who saved it last, so pressing them to see an audience's size
-does not count. Newsletter Manager and System Manager
+does not count; *Fill Email Group* does put the person who pressed it on everyone it adds, and that
+person cannot approve a campaign that sends to the group. **An audience is not deleted while a
+campaign that has not finished sending sends to its group**: the group and the people in it would
+stay, with the recipe and its editors gone from the approval. Remove the group from the campaign
+first, or delete the audience once the campaign is sent or stopped. Newsletter Manager and System Manager
 make and fill audiences; Marketing Manager can read them. A recipe that can find nobody (no Account
 type ticked, neither Accounts nor Leads included) is refused when it is saved.
 

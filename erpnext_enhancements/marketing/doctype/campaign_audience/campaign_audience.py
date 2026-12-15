@@ -13,7 +13,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from erpnext_enhancements.marketing.email_campaigns import audience_rules
+from erpnext_enhancements.marketing.email_campaigns import audience_rules, audiences
 
 
 class CampaignAudience(Document):
@@ -46,4 +46,22 @@ class CampaignAudience(Document):
 					"A save cannot set, change or clear it."
 				).format(frappe.utils.escape_html(self.name)),
 				title=_("Audience not saved"),
+			)
+
+	def on_trash(self):
+		# A campaign's approval covers its audiences' recipes, and its runs send to their groups' members.
+		# Deleted, an audience drops out of both while its Email Group, and everyone a fill put in it,
+		# stays: whoever widened and filled it would no longer show as its editor. So it is not deleted
+		# while a campaign that has not finished sending still sends to its group.
+		using = audiences.unsent_campaigns(self.get("email_group"))
+		if using:
+			frappe.throw(
+				_(
+					"This audience fills the Email Group {0}, which {1} still sends to. Remove the group from "
+					"the campaign, or wait until it has been sent or stopped, then delete the audience."
+				).format(
+					frappe.utils.escape_html(self.get("email_group")),
+					", ".join(frappe.utils.escape_html(name) for name in using),
+				),
+				title=_("Audience not deleted"),
 			)
