@@ -266,6 +266,33 @@ def owner_change_problem(before_owner, after_owner):
 	)
 
 
+def member_owner_problem(before_owner, after_owner):
+	"""Why a save of an Email Group Member may not go through because it changes who added the member, or
+	None.
+
+	``owner`` and ``modified_by`` of a campaign's members decide who may approve it, and who may keep it
+	approved while it sends (``approval_problems``, ``approver_problems``). frappe writes ``owner`` from
+	the request on an update, as it does for a campaign (``owner_change_problem``), so whoever added
+	someone could hand the row to a colleague, let anyone else save it once, and be gone from it."""
+	if _person(before_owner) == _person(after_owner):
+		return None
+	return (
+		f"This member was added by {before_owner or 'nobody recorded'}, and who added a member cannot be "
+		"changed: it decides who may approve a campaign that sends to its Email Group."
+	)
+
+
+def audience_owner_problem(before_owner, after_owner):
+	"""The same for a Campaign Audience: who wrote a recipe keeps them from approving a campaign that sends
+	to it (``approval_problems``)."""
+	if _person(before_owner) == _person(after_owner):
+		return None
+	return (
+		f"This audience was created by {before_owner or 'nobody recorded'}, and who created an audience "
+		"cannot be changed: it decides who may approve a campaign that sends to it."
+	)
+
+
 SCHEDULE_PROBLEM = (
 	"Campaigns are not scheduled: one starts only when someone presses Start sending, after a Marketing "
 	"Manager has approved it. Untick Schedule sending."
@@ -322,23 +349,44 @@ def approval_problems(doc, user, roles, browser, unchanged, audience_editors=(),
 		problems.append("you wrote it, so someone else must approve it")
 	elif _person(user) == _person(doc.get("modified_by")):
 		problems.append("you made the latest change to it, so someone else must approve it")
-	for editor in audience_editors or ():
-		audience = editor.get("audience")
-		if _person(user) == _person(editor.get("owner")):
-			problems.append(f"you wrote its audience {audience}, so someone else must approve it")
-		elif _person(user) == _person(editor.get("modified_by")):
-			problems.append(
-				f"you made the latest change to its audience {audience}, so someone else must approve it"
-			)
-	for group in member_editors or ():
-		if _person(user) in {_person(person) for person in group.get("people") or ()}:
-			problems.append(
-				f"you added or changed people in its Email Group {group.get('email_group')}, so someone else "
-				"must approve it"
-			)
+	for decided, name in _decided_by(user, audience_editors, member_editors):
+		problems.append(f"you {decided} {name}, so someone else must approve it")
 	if not unchanged:
 		problems.append("it changed after you opened it; reload it and review it again")
 	return problems
+
+
+def _decided_by(person, audience_editors=(), member_editors=()):
+	"""``[(what, name)]``: each part of who receives a campaign that ``person`` decided, as the approval
+	rule counts it. Nothing for an empty ``person``: no row's blank owner is anybody."""
+	me = _person(person)
+	if not me:
+		return []
+	found = []
+	for editor in audience_editors or ():
+		audience = editor.get("audience")
+		if me == _person(editor.get("owner")):
+			found.append(("wrote its audience", audience))
+		elif me == _person(editor.get("modified_by")):
+			found.append(("made the latest change to its audience", audience))
+	for group in member_editors or ():
+		if me in {_person(other) for other in group.get("people") or ()}:
+			found.append(("added or changed people in its Email Group", group.get("email_group")))
+	return found
+
+
+def approver_problems(approver, audience_editors=(), member_editors=()):
+	"""Why the approval a campaign rests on no longer holds for who receives it; empty means it holds.
+
+	The approval rule's audience and Email Group half, asked again of the person who approved, when
+	*Start sending* is pressed and on every sending run. Approving checks them once; nothing stops an
+	approver from adding people to the campaign's Email Group afterwards, by hand, by an import or
+	through a group no audience fills, and each run sends to the members as they stand then. Their
+	approval would then cover a list only they had seen."""
+	return [
+		f"its approver, {approver}, {decided} {name}"
+		for decided, name in _decided_by(approver, audience_editors, member_editors)
+	]
 
 
 def send_problems(doc, enabled):

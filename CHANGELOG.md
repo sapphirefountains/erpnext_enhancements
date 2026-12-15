@@ -285,6 +285,25 @@ new Python package. Not run on a bench, and no email of any kind was sent while 
     member it adds, so the group itself now names them.
   - **An audience is not deleted while an unsent campaign sends to its group** (`on_trash`,
     `audiences.unsent_campaigns`): Draft, Approved and Sending campaigns, and any not marked sent.
+- **Fourth re-review fixes before merge.**
+  - **Start sending and every sending run check the approver again** (`sending.approver_conflicts`,
+    `rules.approver_problems`). The approval check ran only at approval, so an approver could approve and
+    then add people to the campaign's Email Group: a group no audience fills keeps them at the start, and
+    nothing refills any group once it is sending. A campaign whose approver has since added or changed
+    people in one of its groups, or saved one of its audiences, now goes back to Draft at *Start sending*
+    (with a timeline note, not a raise, which would roll the Draft back) or stops while sending.
+  - **The refill at Start sending stamps the audience's creator and last editor on the people it adds**,
+    not the person who pressed it. The approved recipe chose them, and the approver usually presses
+    *Start sending*: stamped with them, their campaign would stop at its first run, and they could never
+    approve another one to the same group. *Fill Email Group* by hand still stamps whoever pressed it.
+  - **Members marked unsubscribed no longer count as edits** (`audiences.member_editors`): recording a
+    "take me off" by hand takes someone off the list, and must not stop a campaign.
+  - **Who added an Email Group Member, or created a Campaign Audience, cannot be changed by a save**
+    (`audiences.keep_member_owner`, a `validate` doc_event on Email Group Member, and the audience's own
+    `validate`). frappe writes `owner` from the request on an update, so an adder could hand the row to a
+    colleague, let someone else save it once, and leave neither of them on it.
+  - **A Sending campaign blocks deleting its audience whatever `email_sent` says.** *Start sending* marks
+    it sent as it starts, so the deletion check missed every campaign that was actually sending.
 
 ## [1.927.0] - 2026-12-15
 

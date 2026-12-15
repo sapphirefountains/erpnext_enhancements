@@ -700,6 +700,13 @@ doc_events = {
 	"Material Request": {
 		"on_change": "erpnext_enhancements.task_enhancements.auto_close.on_change",
 	},
+	# Email campaigns (v1.928.0): who added someone to an Email Group cannot change. A campaign's
+	# approver may not be anyone who added or last changed people in its groups (approval, Start
+	# sending and every sending run check it), and frappe writes `owner` from the request on an
+	# update, so an adder could hand the row to a colleague and be gone from it.
+	"Email Group Member": {
+		"validate": "erpnext_enhancements.marketing.email_campaigns.audiences.keep_member_owner",
+	},
 	"Quotation": {
 		"on_change": "erpnext_enhancements.task_enhancements.auto_close.on_change",
 		# v1.827.0: a quote made ERPNext's way (Create > Quotation sets `opportunity`) also names its

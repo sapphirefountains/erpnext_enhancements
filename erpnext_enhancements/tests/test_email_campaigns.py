@@ -605,20 +605,25 @@ class FakeDB:
 				and _matches(q, "email", r["email"], wanted)
 			]
 		if q.startswith("select distinct email_group, owner, modified_by from `tabEmail Group Member`"):
+			assert "and ifnull(unsubscribed, 0) = 0" in q, "only members who would receive it count"
 			seen = {
 				(r["email_group"], r.get("owner"), r.get("modified_by"))
 				for r in self.tables["Email Group Member"]
-				if r.get("email_group") in values["groups"]
+				if r.get("email_group") in values["groups"] and not r.get("unsubscribed")
 			}
 			return [_Dict(email_group=g, owner=o, modified_by=m) for g, o, m in sorted(seen, key=str)]
 		if q.startswith("select distinct n.name from `tabNewsletter` n join `tabNewsletter Email Group` g"):
-			unsent = ("", values["draft"], values["approved"], values["sending"])
+			# Sending marks the campaign email_sent as it starts, so Sending counts whatever that says.
+			assert "= %(sending)s or (ifnull(n.email_sent, 0) = 0" in q, q
+			unsent = ("", values["draft"], values["approved"])
 			return sorted(
 				name
 				for name, doc in self.docs.items()
 				if doc.doctype == "Newsletter"
-				and not doc.get("email_sent")
-				and (doc.get("custom_campaign_status") or "") in unsent
+				and (
+					(doc.get("custom_campaign_status") or "") == values["sending"]
+					or (not doc.get("email_sent") and (doc.get("custom_campaign_status") or "") in unsent)
+				)
 				and any(row.get("email_group") == values["group"] for row in doc.get("email_group") or [])
 			)
 		if "from `tabDynamic Link` dl" in q:
@@ -2155,6 +2160,7 @@ def test_the_hooks_wire_every_piece():
 	assert f"{PKG}.sending.queue_due_batches" in hooks["scheduler_events"]["cron"]["*/10 * * * *"]
 	for doctype in ("Contact", "Lead"):
 		assert f"{PKG}.consent.on_validate" in hooks["doc_events"][doctype]["validate"]
+	assert hooks["doc_events"]["Email Group Member"]["validate"] == f"{PKG}.audiences.keep_member_owner"
 	# The campaign form's own script, and (v1.929.0) the email editor's "Edit in the email editor" button.
 	scripts = hooks["doctype_js"]["Newsletter"]
 	assert scripts == ["public/js/email_campaigns/newsletter_campaign.js", "public/js/email_editor_link.js"]
@@ -3002,6 +3008,127 @@ def test_whoever_put_people_in_a_campaigns_group_cannot_approve_it(rules):
 	)
 
 
+def test_the_approver_is_asked_again_about_who_receives_it(rules):
+	members = [{"email_group": "Commercial", "people": ["filler@example.com"]}]
+	editors = [
+		{
+			"audience": "Maintenance customers",
+			"owner": "author@example.com",
+			"modified_by": " FILLER@example.com",
+		}
+	]
+	assert rules.approver_problems("filler@example.com", editors, members) == [
+		"its approver, filler@example.com, made the latest change to its audience Maintenance customers",
+		"its approver, filler@example.com, added or changed people in its Email Group Commercial",
+	]
+	assert rules.approver_problems("approver@example.com", editors, members) == []
+	# No approver recorded is nobody, and matches no blank owner.
+	blank = [{"audience": "Old", "owner": None, "modified_by": ""}]
+	assert rules.approver_problems(None, blank, members) == []
+
+
+def _member(env, email, owner, modified_by=None, group="Commercial", unsubscribed=0):
+	row = {
+		"name": f"M-{len(env.db.tables['Email Group Member']) + 1}",
+		"email_group": group,
+		"email": email,
+		"unsubscribed": unsubscribed,
+		"owner": owner,
+		"modified_by": modified_by or owner,
+	}
+	env.db.tables["Email Group Member"].append(row)
+	return row
+
+
+def test_an_approver_who_adds_people_after_approving_cannot_start_it(env):
+	# The group has no audience, so nothing refills it at the start: whoever the approver adds stays.
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env, email_group=[{"email_group": "Commercial"}])
+	_member(env, "pat@example.com", "author@example.com")
+	_member(env, "new@example.com", "approver@example.com")
+	env.frappe.session.user = "approver@example.com"
+	assert env.sending.start(doc) is doc
+	assert doc.custom_campaign_status == "Draft", "back for someone else to approve"
+	assert (doc.custom_approved_by, doc.custom_approval_hash) == (None, None) and not doc.get("email_sent")
+	reason = "its approver, approver@example.com, added or changed people in its Email Group Commercial"
+	assert reason in doc.comments[-1] and reason in env.frappe.messages[-1]
+	assert env.frappe.sent == [] and env.db.tables["Campaign Recipient"] == []
+	# Someone the approver marked unsubscribed by hand is off the list, and does not count.
+	added = next(r for r in env.db.tables["Email Group Member"] if r.get("email") == "new@example.com")
+	added["unsubscribed"] = 1
+	doc = _approved(env, email_group=[{"email_group": "Commercial"}])
+	env.sending.start(doc)
+	assert doc.custom_campaign_status == "Sending"
+
+
+def test_a_sending_campaign_stops_when_its_approver_adds_people(env):
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env, custom_campaign_status="Sending", email_group=[{"email_group": "Commercial"}])
+	row = _member(env, "pat@example.com", "author@example.com")
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=1) == 1
+	# After the start: the approver changes a member (or adds one) in the campaign's group.
+	row["modified_by"] = " Approver@Example.com"
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
+	assert len(env.frappe.sent) == 1, "nothing more went out"
+	assert doc.custom_campaign_status == "Stopped"
+	assert doc.custom_stopped_reason == (
+		"its approver, approver@example.com, added or changed people in its Email Group Commercial"
+	)
+
+
+def test_the_refill_at_start_names_the_recipe_not_whoever_pressed_start(env, monkeypatch):
+	# The approver is usually the one who presses Start sending. Stamped with them, the people the
+	# refill adds would stop the campaign at its first run, and keep them from approving the next one.
+	audience, doc = _audience_campaign(env, monkeypatch)
+	audience.owner, audience.modified_by = "author@example.com", "editor@example.com"
+	# Added by hand before the start; the refill makes the group hold the recipe's list again.
+	_member(env, "extra@example.com", "approver@example.com", group="Maintenance customers")
+	env.frappe.session.user = "approver@example.com"
+	env.sending.start(doc)
+	assert doc.custom_campaign_status == "Sending"
+	group = [
+		r for r in env.db.tables["Email Group Member"] if r.get("email_group") == "Maintenance customers"
+	]
+	assert [(r["email"], r["owner"], r["modified_by"]) for r in group] == [
+		("pat@example.com", "author@example.com", "editor@example.com")
+	]
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) > 0
+	assert doc.custom_campaign_status == "Sending"
+	# A fill by hand still names the person who pressed it.
+	audience.relationship = "Any Account"
+	_recipe_finds(env, monkeypatch, ["pat@example.com", "lee@example.com"])
+	env.audiences.fill(audience.name)
+	added = [
+		r
+		for r in env.db.tables["Email Group Member"]
+		if r.get("email_group") == "Maintenance customers" and r["email"] == "lee@example.com"
+	]
+	assert [(r["owner"], r["modified_by"]) for r in added] == [("approver@example.com",) * 2]
+
+
+def test_who_added_a_member_or_created_an_audience_cannot_change(env):
+	_member(env, "pat@example.com", "adder@example.com")
+	member = FakeDoc(doctype="Email Group Member", name="M-1", owner="colleague@example.com")
+	member.get_doc_before_save = lambda: None  # the stored row decides, never the request
+	with pytest.raises(ValidationError, match=r"added by adder@example\.com"):
+		env.audiences.keep_member_owner(member)
+	member.get_doc_before_save = lambda: FakeDoc(owner="adder@example.com")
+	with pytest.raises(ValidationError, match="who added a member cannot be changed"):
+		env.audiences.keep_member_owner(member)
+	member.owner = " ADDER@example.com"
+	env.audiences.keep_member_owner(member)
+	env.audiences.keep_member_owner(FakeDoc(doctype="Email Group Member", owner="x@example.com", __islocal=1))
+	# The same for an audience: who created it keeps them from approving a campaign that sends to it.
+	audience = _audience_controller(owner="colleague@example.com")
+	audience.get_doc_before_save = lambda: FakeDoc(owner="author@example.com")
+	with pytest.raises(ValidationError, match="who created an audience cannot be changed"):
+		audience.validate()
+	audience.owner = "Author@example.com "
+	audience.validate()
+
+
 def test_an_approver_who_widened_the_audience_cannot_approve(env, monkeypatch):
 	# The author writes a campaign for an audience; an approver, who may edit audiences as a Newsletter
 	# Manager, widens it, reloads, and approves: the fingerprint matches their own recipe, so the wider
@@ -3067,12 +3194,15 @@ def test_an_approver_who_filled_a_group_then_deleted_its_audience_cannot_approve
 def test_an_audience_is_deleted_only_when_no_unsent_campaign_uses_its_group(env, monkeypatch):
 	_audience_campaign(env, monkeypatch, status="Draft")
 	controller = _audience_controller(name="Maintenance customers", email_group="Maintenance customers")
-	for status in ("Draft", "Approved", "Sending", None):
+	# A sending campaign is marked sent as it starts; it still sends to the group.
+	for status, sent in (("Draft", 0), ("Approved", 0), ("Sending", 0), ("Sending", 1), (None, 0)):
 		env.frappe.docs["NEWS-1"].custom_campaign_status = status
+		env.frappe.docs["NEWS-1"].email_sent = sent
 		with pytest.raises(ValidationError, match="NEWS-1 still sends to"):
 			controller.on_trash()
 	for status in ("Sent", "Stopped"):
 		env.frappe.docs["NEWS-1"].custom_campaign_status = status
+		env.frappe.docs["NEWS-1"].email_sent = 1
 		controller.on_trash()
 	env.frappe.docs["NEWS-1"].custom_campaign_status = "Draft"
 	env.frappe.docs["NEWS-1"].email_sent = 1
