@@ -28,7 +28,7 @@ What changes on a Newsletter:
 import frappe
 from frappe import _
 
-from erpnext_enhancements.marketing.email_campaigns import recipients, rules, sending
+from erpnext_enhancements.marketing.email_campaigns import audiences, recipients, rules, sending
 
 
 def _refuse(problems, title):
@@ -90,6 +90,25 @@ class CampaignNewsletter:
 		if getattr(frappe.flags, "is_scheduler_running", False):
 			if rules.send_problems(self.as_dict(), sending.settings()["enabled"]):
 				return
+			# Filled here rather than in ``start``, so "nobody can receive it" is judged on today's list.
+			# A refill that fails (a lock wait, Redis down) must not raise here either. The groups as last
+			# filled are still safe to send to: consent is checked again for each address as it is queued.
+			try:
+				audiences.refill_for(self)
+			except Exception:
+				frappe.db.rollback()
+				frappe.log_error(
+					title="Campaign audiences not refilled",
+					reference_doctype=self.doctype,
+					reference_name=self.name,
+				)
+				self.add_comment(
+					"Info",
+					frappe.utils.escape_html(
+						"Its audiences could not be filled again before the scheduled send, so it goes to its "
+						"Email Groups as they were last filled. The reason is in the Error Log."
+					),
+				)
 			todo, _consents = sending.outstanding(self)
 			if not todo:
 				self.db_set("schedule_sending", 0)
@@ -100,6 +119,8 @@ class CampaignNewsletter:
 					),
 				)
 				return
+			sending.start(self, refill=False)
+			return
 		sending.start(self)
 
 	@frappe.whitelist(methods=["POST"])
@@ -170,5 +191,7 @@ def campaign_status(name):
 		"sent": counts["sent"],
 		"failed": counts["failed"],
 		"stopped": counts["stopped"],
+		"opened": counts["opened"],
+		"unsubscribed": counts["unsubscribed"],
 		"enabled": sending.settings()["enabled"],
 	}

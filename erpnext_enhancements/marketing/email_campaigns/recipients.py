@@ -15,9 +15,15 @@ So a row is written for every email the campaign tries to send, **before** frapp
 address with a row is never tried again. The row then follows the email: Queued, Sent or Failed as
 its Email Queue row finishes (``sync``), Failed at once when frappe queued nothing, Stopped when a
 stop deleted it unsent. It also names the Contact or Lead and the Account the email went to.
+
+From v1.924.0 the row also carries what the email did: when the open pixel first fired and how
+often (an indicator, never a fact, see ``tracking``), and when the person unsubscribed from it. The
+Contact, Lead and Account forms show their rows in a Campaigns panel (``history``), in place of
+the Communication per email that frappe would otherwise put on every timeline.
 """
 
 import frappe
+from frappe import _
 
 DOCTYPE = "Campaign Recipient"
 CAMPAIGN = "Newsletter"
@@ -29,6 +35,7 @@ STOPPED = "Stopped"
 STATUSES = (QUEUED, SENT, FAILED, STOPPED)
 #: Email Queue status -> row status. "Not Sent" and "Sending" leave the row Queued.
 FROM_QUEUE = {"Sent": SENT, "Partially Sent": SENT, "Error": FAILED}
+PANEL_LIMIT = 50
 
 
 def available():
@@ -118,17 +125,48 @@ def stopped(queue_names):
 		frappe.db.set_value(DOCTYPE, name, "status", STOPPED, update_modified=False)
 
 
+def opened(row):
+	"""The pixel fired: count it, and keep the first time."""
+	frappe.db.sql(
+		"update `tabCampaign Recipient` set open_count = coalesce(open_count, 0) + 1, "
+		"opened_on = coalesce(opened_on, %s) where name = %s",
+		(frappe.utils.now(), row),
+	)
+
+
+def unsubscribed(email, campaign):
+	"""The person unsubscribed through this campaign's email; the first date is kept."""
+	if not campaign or not email or not available():
+		return
+	for name in frappe.get_all(
+		DOCTYPE,
+		filters={
+			"reference_doctype": CAMPAIGN,
+			"campaign": campaign,
+			"email": email,
+			"unsubscribed_on": ("is", "not set"),
+		},
+		pluck="name",
+	):
+		frappe.db.set_value(DOCTYPE, name, "unsubscribed_on", frappe.utils.now(), update_modified=False)
+
+
+STATUS_KEYS = tuple(status.lower() for status in STATUSES)
+COUNT_KEYS = (*STATUS_KEYS, "opened", "unsubscribed")
+
+
 def counts(campaign):
-	"""``{"queued", "sent", "failed", "stopped"}`` for the campaign, as of now.
+	"""``{"queued", "sent", "failed", "stopped", "opened", "unsubscribed"}`` for the campaign, as of now.
 
 	A Queued row whose Email Queue row has finished counts as finished here, so the form is right
 	between two runs of ``sync``; reading never writes."""
-	out = {key.lower(): 0 for key in STATUSES}
+	out = dict.fromkeys(COUNT_KEYS, 0)
 	if not available():
 		return out
 	for row in frappe.db.sql(
-		"select cr.status, q.status as queue_status, count(*) as n from `tabCampaign Recipient` cr "
-		"left join `tabEmail Queue` q on q.name = cr.email_queue "
+		"select cr.status, q.status as queue_status, count(*) as n, "
+		"sum(cr.opened_on is not null) as opened, sum(cr.unsubscribed_on is not null) as unsubscribed "
+		"from `tabCampaign Recipient` cr left join `tabEmail Queue` q on q.name = cr.email_queue "
 		"where cr.reference_doctype = %s and cr.campaign = %s group by cr.status, q.status",
 		(CAMPAIGN, campaign),
 		as_dict=True,
@@ -137,6 +175,51 @@ def counts(campaign):
 		if status == QUEUED:
 			status = FROM_QUEUE.get(row.queue_status, QUEUED)
 		key = str(status or "").lower()
-		if key in out:
+		if key in STATUS_KEYS:
 			out[key] += int(row.n or 0)
+		out["opened"] += int(row.opened or 0)
+		out["unsubscribed"] += int(row.unsubscribed or 0)
 	return out
+
+
+# --- the Campaigns panel on the Contact, Lead and Account forms -----------------------------------
+
+PANEL_FIELD = {"Contact": "contact", "Lead": "lead", "Customer": "customer"}
+
+
+@frappe.whitelist(methods=["GET"])
+def history(doctype, name):
+	"""The campaign emails a Contact, Lead or Account (Customer) was sent, newest first.
+
+	Anyone who can read the record sees its rows. A Contact's or Lead's rows are the ones naming it
+	and the ones sent to any address it holds, so an email that went to the address before this
+	record existed shows here too."""
+	field = PANEL_FIELD.get(doctype)
+	if not field or not isinstance(name, str) or not name:
+		frappe.throw(_("Campaign history is kept for Contacts, Leads and Accounts."))
+	# The DocType first, then the record: has_permission on a missing name says so in its message.
+	if not frappe.has_permission(doctype, "read") or not frappe.db.exists(doctype, name):
+		frappe.throw(_("Not permitted"), frappe.PermissionError)
+	if not frappe.has_permission(doctype, "read", doc=name):
+		frappe.throw(_("Not permitted"), frappe.PermissionError)
+	if not available():
+		return {"rows": []}
+	# ``field`` comes from PANEL_FIELD, never from the request.
+	conditions = [f"`{field}` = %(name)s"]
+	params = {"name": name, "campaign_doctype": CAMPAIGN}
+	if doctype in ("Contact", "Lead"):
+		from erpnext_enhancements.marketing.email_campaigns import consent
+
+		addresses = consent.addresses_of(doctype, name)
+		if addresses:
+			conditions.append("email in %(addresses)s")
+			params["addresses"] = tuple(sorted(addresses))
+	rows = frappe.db.sql(
+		"select campaign, subject, email, status, queued_on, sent_on, opened_on, unsubscribed_on "
+		"from `tabCampaign Recipient` where reference_doctype = %(campaign_doctype)s and ("
+		+ " or ".join(conditions)
+		+ f") order by queued_on desc limit {PANEL_LIMIT}",
+		params,
+		as_dict=True,
+	)
+	return {"rows": rows}

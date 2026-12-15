@@ -23,6 +23,12 @@ wrapped in the shell with the campaign footer (the advertisement line, the posta
 unsubscribe link), and carries ``List-Unsubscribe`` and ``List-Unsubscribe-Post`` headers for
 one-click unsubscribe.
 
+From v1.924.0 the links in the content to the company's website carry the campaign's UTM tags
+(``tracking.tag_campaign_links``), each email carries its own signed open pixel
+(``tracking.open_url``, naming its Campaign Recipient row, which is why the row is written before
+the email is rendered), and ``start`` fills every Campaign Audience the campaign sends to again
+before it counts who is left (``audiences.refill_for``).
+
 A campaign stops itself when the mail server refuses too many of its emails
 (``rules.stop_reason``), deleting what is still queued. Stopping by hand does the same.
 """
@@ -31,7 +37,14 @@ import frappe
 from frappe import _
 
 from erpnext_enhancements import email_style
-from erpnext_enhancements.marketing.email_campaigns import consent, links, recipients, rules
+from erpnext_enhancements.marketing.email_campaigns import (
+	audiences,
+	consent,
+	links,
+	recipients,
+	rules,
+	tracking,
+)
 
 SETTINGS = "Marketing Email Settings"
 CAMPAIGN = "Newsletter"
@@ -94,10 +107,11 @@ def _content(doc):
 	return doc.message or ""
 
 
-def render_for(doc, email, person, consent_value, values):
+def render_for(doc, email, person, consent_value, values, row=None):
 	"""``(subject, html)`` of the campaign as ``email`` receives it.
 
 	Merge fields (``rules.person_context``) are escaped for the body and plain in the subject.
+	``row`` is the email's Campaign Recipient row, for its open pixel; a test send has none.
 	Raises when the wrapped email does not carry its unsubscribe link, because an email without
 	one must not go out at all: ``email_style.wrap`` returns the bare body rather than raise."""
 	context = rules.person_context(person, email)
@@ -105,16 +119,21 @@ def render_for(doc, email, person, consent_value, values):
 	subject = " ".join(str(subject).split())
 	escaped = {key: frappe.utils.escape_html(value) for key, value in context.items()}
 	body = frappe.render_template(_content(doc), {**escaped, "doc": doc.as_dict()}, is_path=False)
-	body = doc.add_source(body, medium="email")
+	# Not the newsletter app's add_source: it tags only links to this ERPNext site, which GA4 never
+	# sees, with a source of its own. The website's links are the ones worth counting.
+	body = tracking.tag_campaign_links(body, doc)
 	unsubscribe_url = links.page_url(email, doc.name)
+	campaign = {
+		"notice": rules.ad_notice(values["advertisement_notice"], consent_value),
+		"unsubscribe_url": unsubscribe_url,
+	}
+	if row:
+		campaign["open_url"] = tracking.open_url(row)
 	html = email_style.wrap(
 		body,
 		tagline=True,
 		pillar=rules.pillar_key(doc.get("custom_pillar")),
-		campaign={
-			"notice": rules.ad_notice(values["advertisement_notice"], consent_value),
-			"unsubscribe_url": unsubscribe_url,
-		},
+		campaign=campaign,
 	)
 	if unsubscribe_url.replace("&", "&amp;") not in html:
 		frappe.throw(
@@ -211,11 +230,16 @@ def _note(doc, text):
 	doc.add_comment("Info", frappe.utils.escape_html(text))
 
 
-def start(doc):
-	"""Mark an approved campaign Sending. The cron job does the queueing."""
+def start(doc, refill=True):
+	"""Mark an approved campaign Sending. The cron job does the queueing.
+
+	``refill=False`` when the caller has just filled the campaign's audiences itself."""
 	problems = rules.send_problems(doc.as_dict(), settings()["enabled"])
 	if problems:
 		frappe.throw("<br>".join(frappe.utils.escape_html(p) for p in problems), title=_("Not sent"))
+	# An audience's group is filled again now, so the campaign goes to who the recipe finds today.
+	if refill:
+		audiences.refill_for(doc)
 	todo, _consents = outstanding(doc)
 	if not todo:
 		frappe.throw(_("Nobody on this campaign's Email Groups can receive it."), title=_("Not sent"))
@@ -298,9 +322,10 @@ def run_one(name, values, budget):
 		return 0
 	people = consent.people(batch)
 	for email in batch:
-		subject, html = render_for(doc, email, people.get(email), consents.get(email), values)
-		# The row first: whatever frappe does with the email, the address is not tried again.
+		# The row first: whatever frappe does with the email, the address is not tried again, and the
+		# open pixel names it. A render that raises rolls the whole run back, row included.
 		row = recipients.start_row(doc, email, people.get(email))
+		subject, html = render_for(doc, email, people.get(email), consents.get(email), values, row=row)
 		recipients.queued_as(row, _send(doc, email, subject, html, test=False))
 	return len(batch)
 

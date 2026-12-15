@@ -50,6 +50,12 @@
 		} else if (s.status === "Stopped") {
 			parts.push(esc(s.stopped_reason));
 		}
+		// v1.924.0: what the emails did. Opens are an indicator only: mail filters fetch images on delivery.
+		if (s.sent && ["Sending", "Sent", "Stopped"].includes(s.status)) {
+			parts.push(
+				__("{0} opened (an indicator, not a fact); {1} unsubscribed through it.", [esc(s.opened || 0), esc(s.unsubscribed || 0)])
+			);
+		}
 		if (!s.enabled && (s.status === "Approved" || s.status === "Sending")) {
 			parts.push(__("Sending is turned off in Marketing Email Settings, so nothing is queued."));
 		}

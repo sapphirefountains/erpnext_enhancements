@@ -16,7 +16,11 @@ What it holds the code to:
 * the sending job: consent checked at send time, the hourly pace, the window, the automatic stop,
   one email per person with no frappe unsubscribe footer and no test counted as part of a campaign;
 * the Newsletter actions reading the saved document, never the form's copy;
-* the wiring: hooks, fixtures, the settings page, the www page and the form script.
+* the wiring: hooks, fixtures, the settings page, the www page and the form script;
+* from v1.924.0, audiences, the list check, opens and clicks: the recipe's bound conditions, the
+  screening order, the DNS MX query parsed from raw bytes, the website's links tagged and nothing
+  else, the signed open pixel, the Campaigns panel, and an audience's group filled to exactly its
+  list when the campaign starts.
 """
 
 import ast
@@ -337,6 +341,8 @@ class FakeDB:
 			"Email Queue Recipient": [],
 			"Email Unsubscribe": [],
 			"Campaign Recipient": [],
+			"Email Group": [],
+			"Campaign Audience": [],
 		}
 		self.columns = {
 			"Contact": {
@@ -363,7 +369,17 @@ class FakeDB:
 				"custom_marketing_email",
 			},
 			"Newsletter": {"name", "custom_campaign_status"},
-			"Campaign Recipient": {"name", "campaign", "email", "status", "email_queue"},
+			"Campaign Recipient": {
+				"name",
+				"campaign",
+				"email",
+				"status",
+				"email_queue",
+				"opened_on",
+				"open_count",
+				"unsubscribed_on",
+			},
+			"Campaign Audience": {"name", "email_group"},
 		}
 		self.docs = {}
 		self.locks = []
@@ -417,8 +433,35 @@ class FakeDB:
 			for r in self.tables["Campaign Recipient"]:
 				if (r["reference_doctype"], r["campaign"]) == (doctype, campaign):
 					key = (r["status"], queue.get(r.get("email_queue"), {}).get("status"))
-					groups[key] = groups.get(key, 0) + 1
-			return [_Dict(status=s, queue_status=qs, n=n) for (s, qs), n in groups.items()]
+					groups.setdefault(key, []).append(r)
+			return [
+				_Dict(
+					status=s,
+					queue_status=qs,
+					n=len(rows),
+					opened=sum(1 for r in rows if r.get("opened_on")),
+					unsubscribed=sum(1 for r in rows if r.get("unsubscribed_on")),
+				)
+				for (s, qs), rows in groups.items()
+			]
+		if q.startswith("update `tabCampaign Recipient` set open_count"):
+			now, name = values
+			for r in self.tables["Campaign Recipient"]:
+				if r["name"] == name:
+					r["open_count"] = (r.get("open_count") or 0) + 1
+					r["opened_on"] = r.get("opened_on") or now
+			return []
+		if q.startswith(
+			"select campaign, subject, email, status, queued_on, sent_on, opened_on, unsubscribed_on"
+		):
+			field = re.search(r"`(contact|lead|customer)` = %\(name\)s", q).group(1)
+			addresses = set(values.get("addresses") or ())
+			return [
+				_Dict(r)
+				for r in self.tables["Campaign Recipient"]
+				if r["reference_doctype"] == values["campaign_doctype"]
+				and (r.get(field) == values["name"] or ("email in" in q and r["email"] in addresses))
+			]
 		if "from `tabEmail Queue Recipient` r join `tabEmail Queue` q" in q:
 			doctype, name = values
 			parents = {
@@ -436,6 +479,16 @@ class FakeDB:
 				if row["reference_doctype"] == doctype and row["reference_name"] == name:
 					counts[row["status"]] = counts.get(row["status"], 0) + 1
 			return [_Dict(status=s, n=n) for s, n in counts.items()]
+		if "from `tabContact Email`" in q and not isinstance(values, dict):
+			(parent,) = values
+			return [r["email_id"] for r in self.tables["Contact Email"] if r["parent"] == parent]
+		if "from `tabContact Email`" in q and "names" in values:
+			parents = set(values["names"])
+			return [
+				_Dict(parent=r["parent"], email_id=r["email_id"])
+				for r in self.tables["Contact Email"]
+				if r["parent"] in parents
+			]
 		if "from `tabContact Email`" in q:
 			wanted = {_ci(e) for e in values["emails"]}
 			return [
@@ -461,6 +514,8 @@ class FakeDB:
 			columns = self._select(q)
 			if where.startswith("name in"):
 				keep = lambda row: row["name"] in set(values["names"])  # noqa: E731
+			elif where.startswith("name = %s"):
+				keep = lambda row: row["name"] == values[0]  # noqa: E731
 			else:
 				fields = re.findall(r"`(\w+)` in %\(emails\)s", where)
 				wanted = {_ci(e) for e in values["emails"]}
@@ -492,11 +547,17 @@ class FakeDB:
 				(
 					names is not None
 					and r["name"] in names
-					and r.get("status", "Not Sent") == filters.get("status", r.get("status"))
+					and ("status" not in filters or r.get("status") == filters["status"])
 				)
 				or (parents is not None and r["parent"] in parents)
 			)
 		]
+
+	def exists(self, doctype, name):
+		return any(r["name"] == name for r in self.tables.get(doctype, []))
+
+	def bulk_insert(self, doctype, fields, values, ignore_duplicates=False, **k):
+		self.tables[doctype] += [dict(zip(fields, row, strict=True)) for row in values]
 
 	def commit(self):
 		self.commits += 1
@@ -559,6 +620,8 @@ def install_frappe_stub():
 	limiter = types.ModuleType("frappe.rate_limiter")
 	model = types.ModuleType("frappe.model")
 	document = types.ModuleType("frappe.model.document")
+	database = types.ModuleType("frappe.database")
+	database_utils = types.ModuleType("frappe.database.utils")
 
 	class Document(FakeDoc):
 		pass
@@ -573,6 +636,16 @@ def install_frappe_stub():
 		value if isinstance(value, datetime.datetime) else datetime.datetime.fromisoformat(str(value))
 	)
 	utils.verified_command = verified
+	utils.get_imaginary_pixel_response = lambda: {
+		"type": "binary",
+		"filename": "imaginary_pixel.png",
+		"filecontent": b"\x89PNG",
+	}
+	utils.getdate = lambda value=None: NOW.date()
+	utils.cint = lambda value: int(float(value or 0))
+	# Outside a request frappe runs the callback at once, which is what a test wants.
+	database_utils.commit_after_response = lambda fn: fn()
+	database.utils = database_utils
 	verified.get_secret = lambda: SECRET
 	limiter.rate_limit = lambda *a, **k: lambda fn: fn
 	document.Document = Document
@@ -581,6 +654,7 @@ def install_frappe_stub():
 	frappe.utils = utils
 	frappe.rate_limiter = limiter
 	frappe.model = model
+	frappe.database = database
 	frappe._ = lambda message=None, *a, **k: message
 	frappe._dict = _Dict
 	frappe.whitelist = lambda *a, **k: lambda fn: fn
@@ -599,6 +673,21 @@ def install_frappe_stub():
 	frappe.docs = frappe.db.docs
 	frappe.settings = {}
 	frappe.not_queued = set()
+	frappe.response = frappe.local.response
+	frappe.cache = types.SimpleNamespace()
+	frappe.groups = {}
+	hashes = iter(range(1, 10_000))
+	frappe.generate_hash = lambda length=10: f"h{next(hashes):0{length - 1}d}"
+
+	class Group(FakeDoc):
+		doctype = "Email Group"
+
+		def update_total_subscribers(self):
+			self.totals = sum(
+				1
+				for r in frappe.db.tables["Email Group Member"]
+				if r.get("email_group") == self.name and not r["unsubscribed"]
+			)
 
 	def render_template(template, context=None, is_path=None, safe_render=True, **k):
 		assert is_path is False, "user-written content must never be taken for a template path"
@@ -623,29 +712,36 @@ def install_frappe_stub():
 				if arg.get("doctype") == "Campaign Recipient":
 					record.name = f"CR-{len(frappe.db.tables['Campaign Recipient']) + 1}"
 					frappe.db.tables["Campaign Recipient"].append(dict(arg, name=record.name))
+				elif arg.get("doctype") == "Email Group":
+					record.name = arg["title"]  # autoname field:title
+					frappe.db.tables["Email Group"].append({"name": record.name})
 				else:
 					frappe.inserted.append(arg)
 				return record
 
 			record.insert = insert
 			return record
+		if arg == "Email Group":
+			return frappe.groups.setdefault(name, Group(name=name))
 		return frappe.docs[name]
 
 	def get_all(doctype, filters=None, pluck=None, order_by=None, **k):
 		filters = filters or {}
 		if doctype == "Email Group Member":
 			rows = [
-				r
+				_Dict(r)
 				for r in frappe.db.tables[doctype]
-				if _ci(r["email"]) == _ci(filters["email"]) and r["unsubscribed"] == filters["unsubscribed"]
+				if all(_ci(r.get(f)) == _ci(v) if f == "email" else r.get(f) == v for f, v in filters.items())
 			]
 		elif doctype == "Email Queue":
 			rows = [r for r in frappe.db.tables[doctype] if all(r.get(f) == v for f, v in filters.items())]
-		elif doctype == "Campaign Recipient":
+		elif doctype in ("Campaign Recipient", "Campaign Audience"):
 
 			def matches(row, field, value):
 				if isinstance(value, tuple) and value[0] == "in":
 					return row.get(field) in value[1]
+				if isinstance(value, tuple) and value == ("is", "not set"):
+					return not row.get(field)
 				return row.get(field) == value
 
 			rows = [r for r in frappe.db.tables[doctype] if all(matches(r, f, v) for f, v in filters.items())]
@@ -681,6 +777,8 @@ def install_frappe_stub():
 	sys.modules["frappe.rate_limiter"] = limiter
 	sys.modules["frappe.model"] = model
 	sys.modules["frappe.model.document"] = document
+	sys.modules["frappe.database"] = database
+	sys.modules["frappe.database.utils"] = database_utils
 	return frappe
 
 
@@ -725,7 +823,19 @@ def env():
 	style = install_email_style_stub()
 	modules = {
 		name: importlib.import_module(f"{PKG}.{name}")
-		for name in ("rules", "links", "consent", "recipients", "unsubscribe", "sending", "newsletter")
+		for name in (
+			"rules",
+			"links",
+			"consent",
+			"recipients",
+			"unsubscribe",
+			"audience_rules",
+			"mx",
+			"tracking",
+			"audiences",
+			"sending",
+			"newsletter",
+		)
 	}
 	yield types.SimpleNamespace(frappe=frappe, db=frappe.db, style=style, **modules)
 	for name in list(sys.modules):
@@ -1439,7 +1549,7 @@ def test_send_now_and_the_test_read_the_saved_campaign(env, monkeypatch):
 def test_the_scheduled_send_waits_quietly_until_approved(env, monkeypatch):
 	_settings(env)
 	started = []
-	monkeypatch.setattr(env.sending, "start", lambda doc: started.append(doc))
+	monkeypatch.setattr(env.sending, "start", lambda doc, **k: started.append(doc))
 	env.frappe.flags.is_scheduler_running = True
 	_newsletter(env, **_campaign()).queue_all()
 	assert started == []
@@ -1461,6 +1571,31 @@ def test_a_scheduled_send_nobody_can_receive_clears_its_schedule_instead_of_rais
 	doc.queue_all()
 	assert doc.schedule_sending == 0
 	assert "nobody on its Email Groups can receive it" in doc.comments[-1]
+
+
+def test_a_scheduled_send_goes_ahead_when_its_audiences_cannot_be_refilled(env, monkeypatch):
+	# A lock wait or a Redis outage in the refill must not raise into the newsletter app's hourly loop.
+	_people(env.db)
+	_settings(env)
+	started = []
+	monkeypatch.setattr(env.sending, "start", lambda doc, **k: started.append(k))
+
+	def broken(doc):
+		raise RuntimeError("lock wait timeout")
+
+	monkeypatch.setattr(env.audiences, "refill_for", broken)
+	env.frappe.flags.is_scheduler_running = True
+	approved = _campaign(
+		custom_campaign_status="Approved", recipients=["pat@example.com"], schedule_sending=1
+	)
+	approved["custom_approval_hash"] = env.rules.approval_hash(approved)
+	doc = _newsletter(env, **approved)
+	rollbacks = env.db.rollbacks
+	doc.queue_all()
+	assert started == [{"refill": False}]
+	assert env.db.rollbacks == rollbacks + 1
+	assert "Campaign audiences not refilled" in env.frappe.errors
+	assert "as they were last filled" in doc.comments[-1]
 
 
 def test_an_ordinary_save_cannot_set_the_status_and_an_edit_voids_the_approval(env):
@@ -1636,6 +1771,8 @@ def test_nothing_writes_a_global_unsubscribe_or_a_single_value():
 		source = path.read_text(encoding="utf-8")
 		code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#"))
 		code = re.sub(r'"""[\s\S]*?"""', "", code)
+		# Reading it is allowed: an audience leaves those addresses out (audiences.py, v1.924.0).
+		code = re.sub(r'"select [^"]*from `tabEmail Unsubscribe` [^"]*"', "", code)
 		assert "Email Unsubscribe" not in code, path.name
 		assert "set_single_value" not in code, path.name
 
@@ -1662,3 +1799,595 @@ def test_the_form_script_is_wrapped_and_calls_by_name():
 	assert body.startswith("(function () {") and body.endswith("})();")
 	assert 'method: "run_doc_method"' in script and "dt: frm.doctype, dn: frm.docname" in script
 	assert "frm.call(" not in script
+
+
+# --- audiences, the list check and tracking (v1.924.0) -------------------------------------------
+
+
+@pytest.fixture()
+def ar():
+	return importlib.import_module(f"{PKG}.audience_rules")
+
+
+@pytest.fixture()
+def mx():
+	return importlib.import_module(f"{PKG}.mx")
+
+
+TODAY = datetime.date(2026, 12, 15)
+
+
+def test_every_account_type_ticked_means_no_type_condition(ar):
+	conditions, params = ar.account_conditions({}, TODAY)
+	assert conditions == ["c.disabled = 0"] and params == {}
+	conditions, params = ar.account_conditions({"residential": 0, "partnership": 0}, TODAY)
+	assert "c.customer_type in %(account_types)s" in conditions
+	assert params["account_types"] == ("Commercial",)
+	assert ar.account_conditions({"commercial": 0, "residential": 0, "partnership": 0}, TODAY) is None
+	assert ar.account_conditions({"include_accounts": 0}, TODAY) is None
+
+
+def test_relationships_and_size_become_bound_conditions(ar):
+	conditions, params = ar.account_conditions(
+		{
+			"relationship": "Active contract or finished Project",
+			"finished_within_years": 3,
+			"business_size": "Medium or larger",
+		},
+		TODAY,
+	)
+	text = " ".join(conditions)
+	assert "`tabSapphire Maintenance Contract`" in text and "m.status = 'Active'" in text
+	assert "p.status in %(finished_statuses)s" in text and "%(finished_since)s" in text
+	assert params["finished_since"] == datetime.date(2023, 12, 15)
+	assert params["sizes"] == ("Medium", "Large")
+	assert params["finished_statuses"] == ("Completed", "Invoiced", "Paid")
+	conditions, params = ar.account_conditions({"relationship": "Finished Project"}, TODAY)
+	assert "finished_since" not in params and "%(finished_since)s" not in " ".join(conditions)
+	conditions, params = ar.account_conditions({"relationship": "Open Opportunity"}, TODAY)
+	assert "o.status not in %(closed_opportunities)s" in " ".join(conditions)
+	assert params["closed_opportunities"] == ("Lost", "Closed Won", "Converted", "Closed")
+	# No field value ever reaches the SQL text.
+	assert ar.account_conditions({"relationship": "x' or 1=1 --"}, TODAY) is None
+	assert ar.account_conditions({"business_size": "Large"}, TODAY, size_column=False) is None
+
+
+def test_lead_conditions(ar):
+	assert ar.lead_conditions({}) is None, "Leads are opt-in"
+	_, params = ar.lead_conditions({"include_leads": 1})
+	assert params["closed_leads"] == ("Converted", "Lost Quotation", "Do Not Contact")
+	_, params = ar.lead_conditions({"include_leads": 1, "lead_scope": "All Leads but Do Not Contact"})
+	assert params["closed_leads"] == ("Do Not Contact",)
+	assert ar.lead_conditions({"include_leads": 1, "commercial": 0}, type_column=False) is None
+	assert ar.recipe_problems({"include_accounts": 0}) == ["Include Accounts, Leads or both."]
+	assert ar.recipe_problems({"commercial": 0, "residential": 0, "partnership": 0})
+
+
+@pytest.mark.parametrize(
+	"address,ok",
+	[
+		("pat@example.com", True),
+		("pat.lee+news@sub.example.co", True),
+		("pat@example", False),
+		("pat@@example.com", False),
+		("pat@exa_mple.com", False),
+		("pat @example.com", False),
+		(".pat@example.com", False),
+		("pat@-example.com", False),
+		("pat@example.c0m", False),
+		("", False),
+	],
+)
+def test_address_syntax(ar, address, ok):
+	assert ar.syntax_ok(address) is ok
+
+
+def test_screening_leaves_each_address_out_for_its_first_reason(ar):
+	keep, left = ar.screen(
+		[
+			"pat@example.com",
+			"Ops@Sapphire.test",
+			"boss@payroll.example.net",
+			"vendor@example.com",
+			"gone@example.com",
+			"no@example.com",
+			"broken@",
+			"x@dead.example",
+			"accounts@example.com",
+			"kim@unknown.example",
+		],
+		staff={"someone@gmail.com"},
+		internal_domains=["sapphire.test"],
+		blocked_domains=["example.net"],
+		supplier={"vendor@example.com"},
+		disabled={"gone@example.com", "ops@sapphire.test"},
+		refused={"no@example.com"},
+		mail={"example.com": True, "dead.example": False, "unknown.example": None},
+	)
+	assert keep == ["kim@unknown.example", "pat@example.com"], "an unchecked domain stays in"
+	assert left["staff address"] == ["ops@sapphire.test"], "staff wins over disabled"
+	assert left["blocked domain"] == ["boss@payroll.example.net"]
+	assert left["supplier contact"] == ["vendor@example.com"]
+	assert left["disabled contact"] == ["gone@example.com"]
+	assert left["refused campaigns"] == ["no@example.com"]
+	assert left["broken address"] == ["broken@"]
+	assert left["no mail server"] == ["x@dead.example"]
+	assert left["role address"] == ["accounts@example.com"]
+	keep, _ = ar.screen(["accounts@example.com"], leave_out_roles=False)
+	assert keep == ["accounts@example.com"]
+	assert ar.summary(["a@b.co"], {"role address": ["x"]}, not_checked=2) == [
+		"1 will receive it.",
+		"1 left out: role address.",
+		"2 domains could not be checked for a mail server this time; they stay in.",
+	]
+
+
+def test_the_campaign_tag(ar):
+	assert ar.campaign_slug("Spring Startup 2027", "ignored") == "spring-startup-2027"
+	assert ar.campaign_slug("", "{{ first_name }}, spring is here!") == "spring-is-here"
+	assert ar.campaign_slug(None, "{{ first_name }}", "a1b2c3") == "a1b2c3"
+
+
+def test_link_tagging_rewrites_only_the_tags_it_changes(ar):
+	body = (
+		'<p>Hi</p>\n<a href="https://www.sapphirefountains.com/service/?x=1" class="btn">Book</a>\n'
+		"<a href='https://other.example/'>Other</a> <A HREF=\"https://www.sapphirefountains.com/\">Up</A>\n"
+		"<!--[if mso]><p>keep me</p><![endif]-->"
+	)
+
+	def tag(url):
+		return (
+			url + ("&" if "?" in url else "?") + "utm_source=newsletter"
+			if "sapphirefountains" in url
+			else None
+		)
+
+	out = ar.tag_links(body, tag)
+	assert 'href="https://www.sapphirefountains.com/service/?x=1&amp;utm_source=newsletter"' in out
+	assert 'class="btn"' in out
+	assert "<a href='https://other.example/'>Other</a>" in out, "an untouched tag keeps its bytes"
+	assert 'href="https://www.sapphirefountains.com/?utm_source=newsletter"' in out
+	assert out.endswith("<!--[if mso]><p>keep me</p><![endif]-->")
+	assert ar.tag_links("<p>no links</p>", tag) == "<p>no links</p>"
+
+
+def test_link_tagging_cannot_be_talked_into_live_markup(ar):
+	# A quoted ">" in another attribute: a regex over the tag would split it into a live <img>.
+	body = '<a title="x><img src=x onerror=alert(1)>" href="https://www.sapphirefountains.com/">Go</a>'
+	out = ar.tag_links(body, lambda url: url + "?utm_source=newsletter")
+	assert "<img" not in out
+	assert 'title="x&gt;&lt;img src=x onerror=alert(1)&gt;"' in out
+
+
+def test_the_open_signature(ar):
+	sig = ar.sign_open("secret", "CR-1")
+	assert ar.open_ok("secret", "CR-1", sig) and ar.open_ok("secret", "CR-1", sig.upper())
+	assert not ar.open_ok("secret", "CR-2", sig)
+	assert not ar.open_ok("other", "CR-1", sig)
+	assert not ar.open_ok("secret", "", sig) and not ar.open_ok("", "CR-1", sig)
+	# A different purpose from the unsubscribe links: one never passes for the other.
+	rules = importlib.import_module(f"{PKG}.rules")
+	assert sig != rules.sign("secret", "CR-1", "")
+
+
+def _dns_reply(ident, rcode=0, answers=(), flags=0x8180):
+	import struct
+
+	question = b"\x07example\x03com\x00" + struct.pack(">HH", 15, 1)
+	body = b""
+	for rtype, rdata in answers:
+		body += b"\xc0\x0c" + struct.pack(">HHIH", rtype, 1, 300, len(rdata)) + rdata
+	header = struct.pack(">HHHHHH", ident, flags | rcode, 1, len(answers), 0, 0)
+	return header + question + body
+
+
+def test_the_mx_question_and_its_answers(mx):
+	query = mx.build_query("Example.com.", 0x1234)
+	assert query[:2] == b"\x12\x34" and query[12:] == b"\x07example\x03com\x00\x00\x0f\x00\x01"
+	assert mx.build_query("bad..example", 1) is None
+	mail = (15, b"\x00\x0a\x04mail\xc0\x0c")
+	assert mx.parse_answer(_dns_reply(7, answers=[(5, b"\xc0\x0c"), mail]), 7) == mx.MX_FOUND
+	assert mx.parse_answer(_dns_reply(7, answers=[(15, b"\x00\x00\x00")]), 7) == mx.NULL_MX
+	assert mx.parse_answer(_dns_reply(7, rcode=3), 7) == mx.NO_DOMAIN
+	assert mx.parse_answer(_dns_reply(7), 7) == mx.NO_MX
+	assert mx.parse_answer(_dns_reply(7, rcode=2), 7) == mx.FAILED
+	assert mx.parse_answer(_dns_reply(8, answers=[mail]), 7) == mx.FAILED, "someone else's reply"
+	assert mx.parse_answer(_dns_reply(7, answers=[mail])[:-3], 7) == mx.FAILED
+	assert mx.parse_answer(_dns_reply(7, flags=0x8380), 7) == mx.FAILED, "a truncated 'no MX' proves nothing"
+	assert mx.parse_answer(b"\x00", 7) == mx.FAILED
+	assert mx.verdict(mx.MX_FOUND) is True and mx.verdict(mx.NULL_MX) is False
+	assert mx.verdict(mx.NO_MX, lambda: True) is True, "mail falls back to the domain itself"
+	assert mx.verdict(mx.NO_MX, lambda: False) is False and mx.verdict(mx.FAILED) is None
+
+
+def test_mail_lookups_use_the_cache_and_never_block_past_the_deadline(mx, monkeypatch, tmp_path):
+	resolv = tmp_path / "resolv.conf"
+	resolv.write_text("# x\nnameserver 169.254.169.254\nnameserver 10.0.0.2\nsearch x\n", encoding="utf-8")
+	assert mx.nameservers(str(resolv)) == ["169.254.169.254", "10.0.0.2"]
+	assert mx.nameservers(str(tmp_path / "missing")) == []
+
+	class Cache(dict):
+		def get_value(self, key):
+			return self.get(key)
+
+		def set_value(self, key, value, expires_in_sec=None):
+			self[key] = (value, expires_in_sec)
+
+	cache = Cache({mx.CACHE_PREFIX + "cached.example": "0"})
+	answers = {"good.example": True, "dead.example": False, "slow.example": None}
+	monkeypatch.setattr(mx, "check_domain", lambda domain, servers, timeout=2.0: answers[domain])
+	got = mx.has_mail(
+		["Good.example", "dead.example", "slow.example", "cached.example", ""], cache=cache, servers=["x"]
+	)
+	assert got == {"cached.example": False, "dead.example": False, "good.example": True, "slow.example": None}
+	assert cache[mx.CACHE_PREFIX + "good.example"] == ("1", mx.KEEP_YES)
+	assert cache[mx.CACHE_PREFIX + "dead.example"] == ("0", mx.KEEP_NO)
+	assert mx.CACHE_PREFIX + "slow.example" not in cache, "an unanswered domain is asked again next time"
+	assert mx.has_mail(["x.example"], servers=[]) == {"x.example": None}
+
+	# No time left in a shared budget: the cache answers, nothing is looked up.
+	monkeypatch.setattr(mx, "check_domain", lambda *a, **k: pytest.fail("looked up with no time left"))
+	got = mx.has_mail(["cached.example", "new.example"], deadline=0, cache=cache, servers=["x"])
+	assert got == {"cached.example": False, "new.example": None}
+
+
+# --- opens, clicks, the Campaigns panel and audiences, wired (v1.924.0) ---------------------------
+
+
+def test_the_open_pixel_counts_a_signed_open_and_always_answers_with_the_image(env):
+	row = _logged(env, "pat@example.com", "Sent", "EQ-1")["name"]
+	sig = env.audience_rules.sign_open(SECRET, row)
+	env.tracking.opened(r=row, sig=sig)
+	env.tracking.opened(r=row, sig=sig)
+	logged = env.db.tables["Campaign Recipient"][0]
+	assert logged["open_count"] == 2
+	assert logged["opened_on"] == NOW.isoformat(sep=" "), "the first open is kept"
+	for bad in ({"r": row, "sig": "0" * len(sig)}, {"r": row}, {"r": "CR-2", "sig": sig}, {}):
+		env.frappe.local.response.clear()
+		env.tracking.opened(**bad)
+		assert env.frappe.local.response["type"] == "binary", "an unsigned fetch still gets the image"
+	assert logged["open_count"] == 2, "only a signed open counts"
+
+
+def test_the_pixel_url_names_the_row_and_is_signed(env):
+	query = _query(env.tracking.open_url("CR-7"))
+	assert query["r"] == "CR-7"
+	assert env.audience_rules.open_ok(SECRET, "CR-7", query["sig"])
+	assert not env.audience_rules.open_ok(SECRET, "CR-8", query["sig"])
+
+
+def test_a_run_writes_the_row_first_and_gives_each_email_its_own_pixel(env):
+	_people(env.db)
+	_settings(env)
+	_approved(env, custom_campaign_status="Sending")
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=2) == 2
+	rows = env.db.tables["Campaign Recipient"]
+	pixels = [call["campaign"]["open_url"] for call in env.style.calls]
+	assert [_query(url)["r"] for url in pixels] == [row["name"] for row in rows]
+	assert len(set(pixels)) == 2
+
+
+def test_a_test_send_carries_no_pixel(env):
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env)
+	env.sending.send_test(doc, "pat@example.com")
+	assert "open_url" not in env.style.calls[-1]["campaign"]
+	assert env.db.tables["Campaign Recipient"] == [], "a test is not part of the campaign"
+
+
+def test_links_to_the_website_are_tagged_and_the_rest_left_alone(env):
+	doc = _approved(
+		env,
+		campaign="Spring Launch",
+		message=(
+			'<p><a href="https://www.sapphirefountains.com/fountains/">ours</a> '
+			'<a href="https://erp.example.com/email-preferences">the ERP</a> '
+			'<a href="https://example.org/">theirs</a> '
+			'<a href="https://sapphirefountains.com/?utm_source=flyer">tagged already</a> '
+			'<a href="mailto:hello@sapphirefountains.com">mail</a></p>'
+		),
+	)
+	_people(env.db)
+	_settings(env)
+	_, body = env.sending.render_for(doc, "pat@example.com", None, "Not asked", env.sending.settings())
+	assert (
+		'href="https://www.sapphirefountains.com/fountains/?utm_source=newsletter&amp;utm_medium=email'
+		'&amp;utm_campaign=spring-launch"' in body
+	)
+	assert 'href="https://erp.example.com/email-preferences"' in body, "GA4 never sees the ERP site"
+	assert 'href="https://example.org/"' in body
+	assert 'href="https://sapphirefountains.com/?utm_source=flyer"' in body, "an author's tags stand"
+	assert 'href="mailto:hello@sapphirefountains.com"' in body
+
+
+def test_the_campaign_tag_falls_back_to_the_subject_without_merge_fields(env):
+	assert env.tracking.campaign_tag({"campaign": "Fall Promo", "subject": "x"}) == "fall-promo"
+	assert (
+		env.tracking.campaign_tag({"subject": "Hi {{ first_name }}, spring is here", "name": "NEWS-9"})
+		== "hi-spring-is-here"
+	)
+	assert env.tracking.campaign_tag({"subject": "{{ first_name }}", "name": "NEWS-9"}) == "news-9"
+
+
+def test_an_unsubscribe_from_a_campaign_marks_its_row(env):
+	_people(env.db)
+	_logged(env, "pat@example.com", "Sent", "EQ-1")
+	_logged(env, "pat@example.com", "Sent", "EQ-2", campaign="NEWS-2")
+	env.consent.unsubscribe("Pat@Example.com", "one-click", campaign="NEWS-1")
+	rows = env.db.tables["Campaign Recipient"]
+	assert rows[0]["unsubscribed_on"] == NOW.isoformat(sep=" ")
+	assert not rows[1].get("unsubscribed_on"), "only the campaign it came from"
+
+
+def test_the_status_counts_opens_and_unsubscribes(env):
+	_logged(env, "a@example.com", "Sent", "EQ-1").update(opened_on="2026-12-15 11:00:00")
+	_logged(env, "b@example.com", "Sent", "EQ-2").update(unsubscribed_on="2026-12-15 11:00:00")
+	_logged(env, "c@example.com", "Failed")
+	counts = env.recipients.counts("NEWS-1")
+	assert counts == {"queued": 0, "sent": 2, "failed": 1, "stopped": 0, "opened": 1, "unsubscribed": 1}
+
+
+def test_the_campaigns_panel_shows_a_records_own_rows_and_its_addresses(env):
+	_people(env.db)
+	_logged(env, "pat@example.com", "Sent", "EQ-1").update(contact="C-1", customer="CUST-1")
+	_logged(env, "pat@example.com", "Sent", "EQ-2", campaign="NEWS-2")  # before C-3 existed
+	_logged(env, "lee@example.com", "Sent", "EQ-3").update(lead="L-1")
+	_logged(env, "sam@example.com", "Sent", "EQ-4")
+
+	def panel(doctype, name):
+		return sorted(r["email"] + "/" + r["campaign"] for r in env.recipients.history(doctype, name)["rows"])
+
+	assert panel("Contact", "C-1") == ["pat@example.com/NEWS-1", "pat@example.com/NEWS-2"]
+	assert panel("Contact", "C-3") == [
+		"pat@example.com/NEWS-1",
+		"pat@example.com/NEWS-2",
+		"sam@example.com/NEWS-1",
+	], "the secondary address and email_id both count"
+	assert panel("Lead", "L-1") == ["lee@example.com/NEWS-1"]
+	assert panel("Customer", "CUST-1") == ["pat@example.com/NEWS-1"], "an Account by its own rows"
+
+
+def test_the_campaigns_panel_refuses_other_doctypes_and_unreadable_records(env):
+	_people(env.db)
+	with pytest.raises(ValidationError):
+		env.recipients.history("Supplier", "SUP-1")
+	with pytest.raises(PermissionError_):
+		env.recipients.history("Contact", "C-404")
+	env.frappe.has_permission = lambda doctype, ptype="read", doc=None, **k: doc is None
+	with pytest.raises(PermissionError_):
+		env.recipients.history("Contact", "C-1")
+
+
+def test_addresses_of_reads_every_field_and_the_contact_email_table(env):
+	_people(env.db)
+	assert env.consent.addresses_of("Contact", "C-2") == {"pat@example.com"}
+	assert env.consent.addresses_of("Contact", "C-3") == {"sam@example.com", "pat@example.com"}
+	assert env.consent.addresses_of("Lead", "L-2") == {"pat@example.com"}
+	assert env.consent.addresses_of("Customer", "CUST-1") == set()
+
+
+def _audience(env, **values):
+	doc = FakeDoc(
+		doctype="Campaign Audience",
+		name=values.pop("name", "Maintenance customers"),
+		email_group=values.pop("email_group", None),
+		**values,
+	)
+	env.db.tables["Campaign Audience"].append({"name": doc.name, "email_group": doc.email_group})
+	env.frappe.docs[doc.name] = doc
+	return doc
+
+
+def _recipe_finds(env, monkeypatch, found, mail=None, staff=frozenset()):
+	monkeypatch.setattr(env.audiences, "_contacts_of_accounts", lambda recipe, today: {"C-1"})
+	monkeypatch.setattr(env.audiences, "contact_addresses", lambda names: {a: {"C-1"} for a in found})
+	monkeypatch.setattr(env.audiences, "_lead_addresses", lambda recipe: {})
+	monkeypatch.setattr(env.audiences, "_staff", lambda: (set(staff), ["example.net"], ["spam.example"]))
+	monkeypatch.setattr(env.audiences, "_supplier_addresses", lambda: set())
+	monkeypatch.setattr(env.audiences, "_disabled_addresses", lambda: set())
+	monkeypatch.setattr(env.audiences, "_globally_unsubscribed", lambda: set())
+	monkeypatch.setattr(env.mx, "has_mail", lambda domains, **k: dict.fromkeys(domains, True) | (mail or {}))
+
+
+def test_an_audience_is_screened_in_order(env, monkeypatch):
+	_recipe_finds(
+		env,
+		monkeypatch,
+		[
+			"pat@example.com",
+			"me@example.net",
+			"x@spam.example",
+			"accounts@example.com",
+			"bad@@example.com",
+			"gone@dead.example",
+			"boss@example.com",
+		],
+		mail={"dead.example": False},
+		staff={"boss@example.com"},
+	)
+	result = env.audiences.build({"leave_out_role_addresses": 1})
+	assert result["keep"] == ["pat@example.com"]
+	reasons = {address: reason for reason, addresses in result["left_out"].items() for address in addresses}
+	assert reasons == {
+		"me@example.net": "staff address",
+		"boss@example.com": "staff address",
+		"x@spam.example": "blocked domain",
+		"accounts@example.com": "role address",
+		"bad@@example.com": "broken address",
+		"gone@dead.example": "no mail server",
+	}
+
+
+def test_fill_makes_the_group_hold_exactly_the_list(env, monkeypatch):
+	_recipe_finds(env, monkeypatch, ["pat@example.com", "new@example.com"])
+	doc = _audience(env)
+	env.db.tables["Email Group"].append({"name": "Maintenance customers"})
+	doc.email_group = "Maintenance customers"
+	env.db.tables["Email Group Member"] += [
+		{
+			"name": "EGM-1",
+			"email_group": "Maintenance customers",
+			"email": "PAT@example.com",
+			"unsubscribed": 0,
+		},
+		{
+			"name": "EGM-2",
+			"email_group": "Maintenance customers",
+			"email": "old@example.com",
+			"unsubscribed": 0,
+		},
+		{"name": "EGM-3", "email_group": "Someone else", "email": "old@example.com", "unsubscribed": 0},
+	]
+	answer = env.audiences.fill(doc.name)
+	members = sorted((r["email_group"], r["email"]) for r in env.db.tables["Email Group Member"])
+	assert members == [
+		("Maintenance customers", "PAT@example.com"),
+		("Maintenance customers", "new@example.com"),
+		("Someone else", "old@example.com"),
+	]
+	assert (answer["added"], answer["removed"], answer["count"]) == (1, 1, 2)
+	assert doc.last_count == 2 and doc.last_filled_on
+	assert env.frappe.groups["Maintenance customers"].totals == 2
+
+
+def test_fill_makes_the_group_once_and_never_takes_someone_elses(env, monkeypatch):
+	_recipe_finds(env, monkeypatch, ["pat@example.com"])
+	doc = _audience(env)
+	env.audiences.fill(doc.name)
+	assert doc.email_group == "Maintenance customers"
+	assert [r["name"] for r in env.db.tables["Email Group"]] == ["Maintenance customers"]
+	other = _audience(env, name="Builders")
+	env.db.tables["Email Group"].append({"name": "Builders"})
+	with pytest.raises(ValidationError):
+		env.audiences.fill(other.name)
+
+
+def test_an_unsubscribed_member_stays_out_and_keeps_its_row(env, monkeypatch):
+	# Unsubscribed in the Desk (or any route that skips consent.unsubscribe): the row is what remembers
+	# it, so a fill never deletes it and never adds the address back.
+	_recipe_finds(env, monkeypatch, ["pat@example.com", "new@example.com"])
+	doc = _audience(env, email_group="Maintenance customers")
+	env.db.tables["Email Group"].append({"name": "Maintenance customers"})
+	env.db.tables["Email Group Member"].append(
+		{
+			"name": "EGM-1",
+			"email_group": "Maintenance customers",
+			"email": "Pat@example.com",
+			"unsubscribed": 1,
+		}
+	)
+	answer = env.audiences.fill(doc.name)
+	members = sorted((r["email"], r["unsubscribed"]) for r in env.db.tables["Email Group Member"])
+	assert members == [("Pat@example.com", 1), ("new@example.com", 0)]
+	assert (answer["count"], answer["added"], answer["removed"]) == (1, 1, 0)
+	assert doc.last_count == 1, "an unsubscribed member is not counted"
+	# And again with the recipe no longer finding them: the row still stays.
+	_recipe_finds(env, monkeypatch, ["new@example.com"])
+	env.audiences.fill(doc.name)
+	assert ("Pat@example.com", 1) in [
+		(r["email"], r["unsubscribed"]) for r in env.db.tables["Email Group Member"]
+	]
+
+
+def test_an_audience_never_fills_a_group_that_is_not_its_own(env, monkeypatch):
+	# The field is read-only, but an API update or a Data Import can still point it elsewhere.
+	_recipe_finds(env, monkeypatch, ["pat@example.com"])
+	doc = _audience(env, email_group="Website sign-ups")
+	env.db.tables["Email Group"].append({"name": "Website sign-ups"})
+	env.db.tables["Email Group Member"].append(
+		{"name": "EGM-9", "email_group": "Website sign-ups", "email": "fan@example.com", "unsubscribed": 0}
+	)
+	with pytest.raises(ValidationError):
+		env.audiences.fill(doc.name)
+	assert [r["email"] for r in env.db.tables["Email Group Member"]] == ["fan@example.com"]
+
+
+def test_check_changes_no_group(env, monkeypatch):
+	_recipe_finds(env, monkeypatch, ["pat@example.com"])
+	doc = _audience(env)
+	answer = env.audiences.check(doc.name)
+	assert answer["count"] == 1 and env.db.tables["Email Group"] == []
+	assert doc.last_count == 1 and not doc.get("last_filled_on")
+
+
+def test_only_a_writer_can_check_or_fill(env, monkeypatch):
+	_recipe_finds(env, monkeypatch, ["pat@example.com"])
+	doc = _audience(env, allowed=("read",))
+	for action in (env.audiences.check, env.audiences.fill):
+		with pytest.raises(PermissionError_):
+			action(doc.name)
+
+
+def test_a_campaign_refills_its_audiences_when_it_starts(env, monkeypatch):
+	_people(env.db)
+	_settings(env)
+	_recipe_finds(env, monkeypatch, ["pat@example.com"])
+	audience = _audience(env, email_group="Maintenance customers")
+	env.db.tables["Email Group"].append({"name": "Maintenance customers"})
+	_audience(env, name="Unused", email_group="Unused")
+	doc = _approved(env, email_group=[{"email_group": "Maintenance customers"}])
+	order = []
+	real_refill = env.audiences.refill_for
+	monkeypatch.setattr(env.audiences, "refill_for", lambda d: order.append("refill") or real_refill(d))
+	real_outstanding = env.sending.outstanding
+	monkeypatch.setattr(env.sending, "outstanding", lambda d: order.append("count") or real_outstanding(d))
+	env.sending.start(doc)
+	assert order[:2] == ["refill", "count"]
+	assert audience.last_filled_on and not env.frappe.docs["Unused"].get("last_filled_on")
+
+
+def test_a_campaigns_audiences_share_one_mail_check_budget(env, monkeypatch):
+	# Starting a campaign runs inside a web request: two audiences must not get 20 seconds each.
+	_recipe_finds(env, monkeypatch, ["pat@example.com"])
+	for name in ("Maintenance customers", "Builders"):
+		_audience(env, name=name, email_group=name)
+		env.db.tables["Email Group"].append({"name": name})
+	deadlines = []
+	real_build = env.audiences.build
+	monkeypatch.setattr(
+		env.audiences, "build", lambda recipe, **k: deadlines.append(k["deadline"]) or real_build(recipe, **k)
+	)
+	doc = FakeDoc(email_group=[{"email_group": "Maintenance customers"}, {"email_group": "Builders"}])
+	assert sorted(env.audiences.refill_for(doc)) == ["Builders", "Maintenance customers"]
+	assert len(deadlines) == 2 and all(d <= env.audiences.REFILL_MX_DEADLINE for d in deadlines)
+	assert deadlines[1] <= deadlines[0]
+
+
+def test_the_audience_form_offers_only_the_rules_choices(ar):
+	meta = json.loads(
+		(APP / "marketing/doctype/campaign_audience/campaign_audience.json").read_text(encoding="utf-8")
+	)
+	fields = {f["fieldname"]: f for f in meta["fields"]}
+	assert tuple(fields["relationship"]["options"].split("\n")) == ar.RELATIONSHIPS
+	assert tuple(fields["lead_scope"]["options"].split("\n")) == ar.LEAD_SCOPES
+	assert tuple(fields["business_size"]["options"].split("\n")) == tuple(ar.SIZE_CHOICES)
+	for field in ("relationship", "lead_scope", "business_size"):
+		assert fields[field]["default"] in fields[field]["options"].split("\n")
+	assert meta["autoname"] == "field:audience_name"
+	recipient = json.loads(
+		(APP / "marketing/doctype/campaign_recipient/campaign_recipient.json").read_text(encoding="utf-8")
+	)
+	names = {f["fieldname"] for f in recipient["fields"]}
+	assert {"opened_on", "open_count", "unsubscribed_on"} <= names
+
+
+def test_the_shell_carries_the_pixel_only_for_a_campaign():
+	shell = (APP / "templates/emails/_shell.html").read_text(encoding="utf-8")
+	assert "campaign.open_url|e" in shell
+	start = shell.index("campaign.open_url %}")
+	assert 'width="1" height="1" alt=""' in shell[start : start + 300]
+
+
+def test_the_panel_and_pixel_are_wired(env):
+	hooks = _hooks()
+	script = "public/js/email_campaigns/campaign_history.js"
+	for doctype in ("Contact", "Lead", "Customer"):
+		listed = hooks["doctype_js"][doctype]
+		assert script in (listed if isinstance(listed, list) else [listed]), doctype
+	register = json.loads((APP / "tests" / "data" / "guest_endpoints.json").read_text(encoding="utf-8"))
+	assert env.tracking.PIXEL_METHOD in register
+	js = (APP / script).read_text(encoding="utf-8")
+	assert js.lstrip().startswith("//") and "(function () {" in js
+	assert "recipients.history" in js and 'type: "GET"' in js
+	assert "frappe.__ee_campaign_history_bound" in js, "registered once, whichever form loads it first"

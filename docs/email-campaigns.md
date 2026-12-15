@@ -2,8 +2,9 @@
 
 Marketing email from ERPNext, on the newsletter app's **Newsletter**, with consent, one-click
 unsubscribe, paced sending and a second person's approval. Option M1 of
-[`email-templates-plan.md`](email-templates-plan.md), part 1 (v1.923.0), with audience (a): people
-the company already does business with, opt-out. Picked by the operations manager on 2026-12-15.
+[`email-templates-plan.md`](email-templates-plan.md), parts 1 (v1.923.0) and 2 (v1.924.0), with
+audience (a): people the company already does business with, opt-out. Picked by the operations
+manager on 2026-12-15.
 
 **Nothing sends until three things are true:** Marketing Email Settings has *Send campaigns* on
 (it ships off), a Marketing Manager who did not write the campaign has approved it, and someone
@@ -13,25 +14,21 @@ Code: [`marketing/email_campaigns/`](../erpnext_enhancements/marketing/email_cam
 Tests: `tests/test_email_campaigns.py` (bench-free, its own CI step) and the campaign footer test
 in `tests/test_email_design.py`.
 
-## What part 1 adds, and what part 2 will
+## What the two parts add
 
-| Part 1 (this) | Part 2 (next) |
+| Part 1 (v1.923.0) | Part 2 (v1.924.0) |
 |---|---|
-| A "Marketing emails" consent field on Contact and Lead, with its date, source and IP | Campaign Audience: saved recipes that fill an Email Group (Account type, maintenance contract, recent Project, open Opportunity...) |
-| One-click unsubscribe (`List-Unsubscribe`, RFC 8058) and a footer link to `/email-preferences` | A list check before the first send: syntax, the domain's mail servers, role addresses, duplicates |
+| A "Marketing emails" consent field on Contact and Lead, with its date, source and IP | Campaign Audience: saved recipes that fill an Email Group (Account type, business size, maintenance contract, finished Project, open Opportunity, Leads) |
+| One-click unsubscribe (`List-Unsubscribe`, RFC 8058) and a footer link to `/email-preferences` | A list check on every fill: staff, blocked domains, suppliers, disabled Contacts, refusals, broken addresses, domains with no mail server, role addresses |
 | One email per person, with merge fields, in the shell's campaign footer | A Campaigns panel on the Contact, Lead and Account, from the log |
 | A paced send: a set number an hour, inside a window, stopping itself on refusals | Opens through a signed pixel, shown as an indicator |
 | Approve, Start sending, Stop, and a test to yourself on the Newsletter form | Clicks per campaign through Tracked Link |
 | Marketing Email Settings | |
-| Campaign Recipient: one row per email, the campaign's record of who it has tried | The Campaigns panel that shows those rows on a Contact, Lead or Account |
+| Campaign Recipient: one row per email, the campaign's record of who it has tried | The row also records the first open, the open count and an unsubscribe through that email |
 
-Until part 2, the audience is whatever Email Groups the Newsletter names, filled by hand or with
-the Email Group's own *Import from*. Note that *Import from* reads `email_id` only, and most
-customer Contacts keep their address in `custom_email`.
-
-The Newsletter's own link tagging still runs: links to the company's own site get
-`utm_source=Newsletter`, `utm_medium=email` and the Newsletter's *Campaign*, so GA4 and the
-Marketing Performance page see visits from the email.
+A campaign still sends to Email Groups. An audience owns one Email Group and fills it; a group can
+also be filled by hand or with its own *Import from*, which reads `email_id` only and so misses most
+customer Contacts (they keep their address in `custom_email`).
 
 ## How a campaign goes out
 
@@ -104,7 +101,87 @@ The Email Queue cannot be that memory:
   `.invalid`, one it cannot read), and such an address would stay "to do" for ever and keep the
   campaign from finishing.
 
-The rows are read-only. System Manager and Marketing Manager can list and export them.
+The rows are read-only. System Manager can list and export them; Marketing Manager can list them.
+
+From v1.924.0 each row also holds *Opened on* and *Open count* (from the pixel, see below) and
+*Unsubscribed on*, when the person unsubscribed through that email's link. The Contact, Lead and
+Account forms show their rows in a **Campaigns** panel: a Contact's or Lead's rows are the ones
+naming it and the ones sent to any address it holds, so an email that went to the address before the
+record existed shows too; an Account's are the rows naming it. Anyone who can read the record sees
+its panel. The panel replaces the Communication per email frappe would otherwise put on each
+timeline.
+
+## Audiences
+
+A **Campaign Audience** is a saved recipe of who a campaign is for. It fills its own Email Group
+(named after the audience; an existing group of that name is never taken over), and a campaign picks
+it by that group. An audience fills only that group: one whose Email Group field points anywhere else
+(frappe lets an API update or a Data Import write a read-only field) is refused on save and on fill,
+because a fill deletes every member the recipe does not find and would empty, say, a website sign-up
+list. The group is filled again when the campaign starts, by hand or on its schedule, so the campaign
+goes to the people the recipe finds that day. If that refill fails on a scheduled send (a lock wait,
+Redis down), the campaign goes to its groups as last filled, with a note on its timeline and the
+reason in the Error Log, rather than raising into the newsletter app's hourly retry; consent is
+checked again for each address as it is queued either way. Newsletter Manager and System Manager
+make and fill audiences; Marketing Manager can read them. A recipe that can find nobody (no Account
+type ticked, neither Accounts nor Leads included) is refused when it is saved.
+
+| Choice | What it does |
+|---|---|
+| Include Account contacts | Contacts linked to an Account (Customer) that is not disabled |
+| Relationship | Any Account, an active maintenance contract, a finished Project (Completed, Invoiced or Paid), either of those, or an open Opportunity (not Lost or Closed Won, nor ERPNext's own Converted or Closed, which its Quotation flow can still write) |
+| Project finished within (years) | 0 = any time. A number counts only Projects with an end date (actual, else expected). On 2026-12-15, 100 of 581 finished Projects had one, so a number leaves most out |
+| Business size | Any (including never assessed), Small or larger, Medium or larger, Large. On 2026-12-15, 1,280 of 1,840 Accounts had no size, so any choice but Any leaves most out |
+| Account types | Commercial, Residential, Partnership; for Leads too, by their account type. All three ticked also takes in records with no type. On 2026-12-15, 209 of 226 Leads had no type, so unticking any type leaves most Leads out |
+| Include Leads | Open Leads (not Converted, Lost Quotation or Do Not Contact), or all but Do Not Contact |
+| Leave out role addresses | accounts@, billing@, info@ and the like (on by default) |
+
+Addresses come from every field that holds one: Contact `email_id`, `custom_email`,
+`custom_secondary_email_address` and the Contact Email table; Lead `email_id`,
+`custom_contact_email` and `custom_account_email`. The Email Group's own *Import from* reads
+`email_id` only and misses most customer Contacts.
+
+**Always left out**, in this order (an address is counted under the first that applies):
+1. staff: every enabled System User, and the internal domains in Email Capture Settings;
+2. the block list in Email Capture Settings;
+3. supplier contacts (a Contact linked to a Supplier);
+4. disabled Contacts (`custom_disabled`);
+5. anyone who refused campaigns, is on frappe's global unsubscribe list, or is marked unsubscribed in
+   the audience's own Email Group. A fill never deletes that member's row: it is what keeps the next
+   fill from adding them back, however they were unsubscribed;
+6. **the list check:** a broken address, a domain with no mail server, then role addresses.
+
+*Check list* shows the count, what was left out and why, and the first ten people, and changes no
+group. *Fill Email Group* does the same and makes the group hold exactly that list.
+
+### The mail-server check
+
+For each domain, ERPNext asks DNS from its own server: an MX record means yes; a null MX (the
+domain says it takes no mail) or no such domain means no; no MX but the domain resolves means yes
+(mail falls back to it). A domain that does not answer within 20 seconds in all is "not checked"
+and its addresses stay in. When a campaign starts, all its audiences share 8 seconds, because the
+start is a web request; past that a domain is answered from the cache or not checked. Answers are cached for a week (a "no" for a day). Only domain names
+are sent, to the server's own resolver, with no new Python package.
+
+## Opens and clicks
+
+- **Opens.** Each email carries a 1×1 image whose address names its Campaign Recipient row, signed
+  under the site secret. The first fetch sets *Opened on*; each fetch adds to *Open count*. **Opens
+  are an indicator, not a fact**: mail filters and privacy features fetch images on delivery (93%
+  of this site's tracked email reads as opened), and a reader who blocks images never fires it.
+  Judge campaigns by clicks and replies.
+- **Clicks, per campaign.** Every link in the content to the company's website gets
+  `utm_source=newsletter`, `utm_medium=email` and `utm_campaign`, through the Tracked Link code. The
+  campaign tag is the Newsletter's *Campaign* when set, else its subject without merge fields. GA4
+  and the Marketing Performance page count the visits, and `utm_medium=email` already makes a web
+  lead's source "Email Campaign". A link the author tagged is left as written, and links to this
+  ERPNext site are not tagged (GA4 never sees them). There is no per-person click tracking and no
+  redirect.
+- **The Campaigns panel.** The Contact, Lead and Account forms show the campaign emails the record
+  was sent: status, dates, opened (indicator) and unsubscribed (see *The recipient log*). The
+  Newsletter's status line counts opens and unsubscribes too.
+- **A test send carries no pixel** and writes no row.
+
 
 ## Consent
 
@@ -171,7 +248,8 @@ None of these is done by this change.
    ERPNext.
 3. **Check the postal address** in the shell's footer (`templates/emails/_shell.html`).
 4. **Google Postmaster Tools** for the domain, to watch the spam rate (keep it under 0.1%).
-5. **Fill an Email Group** with the first, small audience.
+5. **Make a Campaign Audience** for the first, small campaign, press *Check list* and read what it
+   leaves out and why, then *Fill Email Group*. Or fill an Email Group by hand.
 6. **Turn on** *Send campaigns* in Marketing Email Settings.
 7. **Approve and start** each campaign. Each real send needs the operations manager's explicit OK.
 
@@ -182,6 +260,10 @@ None of these is done by this change.
   is a test to yourself, read in Gmail with *Show original* for the two headers.
 - Gmail and Yahoo honour one-click only for authenticated mail (SPF and DKIM aligned with the From
   domain). That is the relay's and DNS's job, unchanged here.
+- Part 2 is not run on a bench either. Unchecked live: the audience SQL against prod's tables, the
+  DNS lookup from the VM (it reads `/etc/resolv.conf`; with no answer every domain is "not checked"
+  and stays in), the pixel through Gmail's image proxy, and the Campaigns panel on the three forms.
+  The first check on TEST is *Check list* on a small audience.
 
 ## Traps worth knowing
 
@@ -213,6 +295,18 @@ None of these is done by this change.
 - **An Email Account with an "always Bcc" address** gets a copy of every campaign email, with the
   recipient's own working unsubscribe link in it. Prod's account has none (checked 2026-12-15); keep
   it that way for the campaign From address. The one-click headers are added whatever the Bcc.
+- **A doctype JSON's `modified` must move forward when fields are added.** `bench migrate` skips a
+  doctype file that is not newer than the database's copy, so new fields with an older stamp never
+  arrive. Campaign Recipient's stamp went past part 1's for that reason.
+- **The link tagger replaces the newsletter app's `add_source`.** That one tags only links to this
+  ERPNext site, which GA4 never sees. A link the author already tagged is left as written, the rule
+  social posts follow (`publish/tracking.has_utm`).
+- **The mail-server check is hand-written DNS** (`mx.py`): dnspython is not a frappe dependency and
+  the deploy cannot install packages. A reply cut short, or flagged truncated with no MX in it,
+  counts as "not checked", never as "no mail server".
+- **`frm.dashboard.add_section` returns the section's body, not the section**, and frappe never resets
+  form handlers. The Campaigns panel finds its section by class to replace it, and registers its
+  handlers once for all three doctypes.
 - **`/email-preferences` passes its data as `ep`, not `boot`.** frappe's web pages put their own
   `boot` in the context before `get_context` runs, and `base.html` reads it for the page language,
   `frappe.boot` and `frappe.sys_defaults`.

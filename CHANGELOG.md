@@ -7,6 +7,89 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.924.0] - 2026-12-15
+
+Marketing email campaigns, part 2: who a campaign goes to, and what its emails did. A saved
+**Campaign Audience** fills an Email Group from a recipe and a list check, opens are counted through
+a signed pixel (as an indicator only), clicks are counted per campaign by UTM tags, and the Contact,
+Lead and Account forms show the campaign emails each was sent. MINOR: a new doctype, three new
+fields on the Campaign Recipient log, one guest endpoint, and a script on three forms. No patch, no
+new Python package. Not run on a bench, and no email of any kind was sent while building it. Guide:
+`docs/email-campaigns.md`, sections *Audiences* and *Opens and clicks*.
+
+### Added
+
+- **Campaign Audience** (`marketing/doctype/campaign_audience/`, `email_campaigns/audiences.py`,
+  `audience_rules.py`). A recipe in ticks and choices: Account types (Commercial, Residential,
+  Partnership; all three ticked also takes in records with no type), business size, the relationship
+  (any Account, an active maintenance contract, a finished Project, either, or an open Opportunity),
+  how recently the Project finished, and whether to include open Leads or all but Do Not Contact.
+  Every choice becomes a bound condition; no field value reaches the SQL text. Addresses come from
+  every field that holds one, so the Contacts that keep theirs in `custom_email` are found (the Email
+  Group's own *Import from* reads `email_id` only). *Check list* says how many it reaches, what it
+  left out and why, and the first ten people; *Fill Email Group* makes the audience's own group hold
+  exactly that list. The group is filled again when a campaign sending to it starts, by hand or on
+  its schedule, so the campaign goes to who the recipe finds that day. A recipe that can find nobody
+  is refused when saved. Newsletter Manager writes; Marketing Manager reads.
+- **An audience fills only its own Email Group.** A fill deletes every member the recipe does not
+  find, and frappe lets an API update or a Data Import write the read-only *Email Group* field, so an
+  audience pointed at any other group (a website sign-up list, another audience's) is refused on save
+  and on fill.
+- **A scheduled send whose refill fails still goes**, to its groups as last filled, with a timeline
+  note and an Error Log. Raising there would make the newsletter app reset the send and retry every
+  hour; consent is checked again for each address as it is queued either way. A send started by hand
+  still shows the error.
+- **The list check.** Always left out, counted under the first reason that applies: staff (every
+  enabled System User and Email Capture Settings' internal domains), its blocked domains, supplier
+  Contacts, disabled Contacts, anyone who refused campaigns or is on frappe's global unsubscribe list
+  or is marked unsubscribed in the audience's own group (a fill never deletes that row, so the next one
+  cannot add them back, however they were unsubscribed), a broken address, a domain with no mail server, and (on by default) role addresses such as
+  `accounts@`. The mail-server check (`mx.py`) asks the server's own resolver for each domain's MX
+  record over UDP, by hand, because dnspython is not a frappe dependency and the deploy cannot install
+  one. A null MX or a domain that does not exist means no; no MX but a domain that resolves means yes,
+  since mail falls back to it. A domain that does not answer in 20 seconds in all, or answers with a
+  reply cut short, is "not checked" and stays in. A campaign's start, a web request, gives all its
+  audiences 8 seconds together, then answers from the cache. Answers are cached in Redis for a week, a "no" for a
+  day.
+- **Opens, as an indicator** (`tracking.py`, `templates/emails/_shell.html`). Each campaign email
+  carries a 1x1 image whose address names its Campaign Recipient row, signed with HMAC-SHA256 under the
+  site secret. The guest GET endpoint always answers with the image and records an open only when the
+  signature holds, after the response, as frappe's own read tracker does. The row keeps the first open
+  and a count. Mail filters and privacy features fetch images on delivery, so opens are shown as an
+  indicator and never as proof anyone read it. A test send carries no pixel.
+- **Clicks per campaign, by UTM.** Every link in the content to the company's website gets
+  `utm_source=newsletter`, `utm_medium=email` and the campaign (the Newsletter's *Campaign*, else its
+  subject without merge fields), through the Tracked Link code, so GA4 and the Marketing Performance
+  page count the visits and a web lead's source reads "Email Campaign". This replaces the newsletter
+  app's `add_source`, which tags only links to this ERPNext site, which GA4 never sees. A link the
+  author already tagged is left as written, as for social posts. Only changed `<a>` tags are rebuilt,
+  from their parsed attributes with every value escaped; the rest of the HTML is kept byte for byte.
+  No per-person click tracking and no redirect, per the operations manager's pick.
+- **The Campaigns panel** on the Contact, Lead and Account forms
+  (`public/js/email_campaigns/campaign_history.js`, `recipients.history`). One line per campaign email:
+  status, dates, opened (indicator) and unsubscribed. A Contact's or Lead's lines are the rows naming
+  it and the rows sent to any address it holds; an Account's are the rows naming it. Anyone who can
+  read the record sees its panel, checked against the DocType, then the record's existence, then the
+  record. The Newsletter's status line now counts opens and unsubscribes too.
+- **Campaign Recipient** gains *Opened on*, *Open count* and *Unsubscribed on*. An unsubscribe through
+  a campaign's link stamps that campaign's row; the first date is kept.
+
+### Notes
+
+- **The log's JSON `modified` stamp moves past part 1's.** `bench migrate` skips a doctype file that is
+  not newer than the database's copy, so the new fields would otherwise never arrive on a site that
+  already has part 1.
+- **`frm.dashboard.add_section` returns the section's body**, not the section, so the panel finds its
+  section by a class of its own to replace it; and frappe never resets form handlers, so the one script
+  listed on three doctypes registers its handlers once.
+- The guard that nothing writes frappe's Email Unsubscribe now allows one read of it: an audience
+  leaves those addresses out.
+- *Open Opportunity* treats ERPNext's own Converted and Closed as closed too, beside Lost and Closed
+  Won: ERPNext's Quotation flow can still write them onto a deal (none on prod on 2026-12-15).
+- **The panel is open to anyone who can read the record**, though the Campaign Recipient log itself is
+  readable only by System Manager and Marketing Manager. That is deliberate (whoever works the account
+  sees what was sent to it) and is the operations manager's to reverse: one `has_permission` line.
+
 ## [1.923.0] - 2026-12-15
 
 Marketing email campaigns from ERPNext, part 1 of the operations manager's picks in

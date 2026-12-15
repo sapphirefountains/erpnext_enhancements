@@ -379,6 +379,10 @@ doctype_js = {
 		# completions with expiry computed against today. The endpoint answering it
 		# had no caller until v1.334.0.
 		"public/js/training/training_customer_view.js",
+		# Email campaigns (v1.924.0): the Campaigns panel, one line per campaign email the Account's
+		# Contacts were sent, from the Campaign Recipient log. The same file is listed on Contact
+		# and Lead and registers its handlers once (recipients.history answers it).
+		"public/js/email_campaigns/campaign_history.js",
 	],
 	"Timesheet": ["public/js/vue.global.js", "public/js/comments.js", "public/js/timesheet.js"],
 	"Sales Order": [
@@ -468,6 +472,8 @@ doctype_js = {
 		# primary_contact.js is not listed here since v1.799.1: Lead's primary_contact set
 		# (0 of 227 leads filled) is hidden by the UI field audit, so there is no field
 		# for it to fill.
+		# Email campaigns (v1.924.0): the Campaigns panel (see Customer).
+		"public/js/email_campaigns/campaign_history.js",
 	],
 	"Contact": [
 		"public/js/vue.global.js",
@@ -485,6 +491,8 @@ doctype_js = {
 		# portals S1: also "Invite to supplier portal" on a Contact linked to a Supplier (System,
 		# Purchase and Accounts Managers), and "Invite to portal" on one linked to both.
 		"public/js/portals/contact_portal_invite.js",
+		# Email campaigns (v1.924.0): the Campaigns panel (see Customer).
+		"public/js/email_campaigns/campaign_history.js",
 	],
 	"Address": [
 		"public/js/vue.global.js",

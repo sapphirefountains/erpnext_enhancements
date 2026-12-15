@@ -22,7 +22,7 @@ bootstrap) is skipped, never assumed.
 
 import frappe
 
-from erpnext_enhancements.marketing.email_campaigns import rules
+from erpnext_enhancements.marketing.email_campaigns import recipients, rules
 
 CONSENT_FIELD = "custom_marketing_email"
 ON_FIELD = "custom_marketing_email_on"
@@ -145,6 +145,32 @@ def records_for(emails):
 	return {address: list(records.values()) for address, records in found.items()}
 
 
+def addresses_of(doctype, name):
+	"""Every address one Contact or Lead holds, normalized: its address fields, and for a Contact
+	the Contact Email table too (v1.924.0, for the Campaigns panel)."""
+	if doctype not in ADDRESS_FIELDS or not name:
+		return set()
+	found = set()
+	columns = _address_columns(doctype)
+	if columns:
+		# Column names come from ADDRESS_FIELDS, never from a request.
+		select = ", ".join(f"`{c}`" for c in columns)
+		for row in frappe.db.sql(
+			f"select {select} from `tab{doctype}` where name = %s", (name,), as_dict=True
+		):
+			found.update(rules.normalize_email(row.get(column)) for column in columns)
+	if doctype == "Contact":
+		found.update(
+			rules.normalize_email(email)
+			for email in frappe.db.sql(
+				"select email_id from `tabContact Email` where parenttype = 'Contact' and parent = %s",
+				(name,),
+				pluck=True,
+			)
+		)
+	return found - {""}
+
+
 def refused(emails):
 	"""The addresses among ``emails`` that a Contact or Lead says must get no campaign."""
 	return {address for address, records in records_for(emails).items() if not rules.may_receive(records)}
@@ -182,6 +208,8 @@ def unsubscribe(email, source, ip=None, campaign=None):
 	):
 		frappe.db.set_value("Email Group Member", member, "unsubscribed", 1)
 		changed["members"] += 1
+	# The campaign's own row says which email the person left from (v1.924.0).
+	recipients.unsubscribed(email, campaign)
 	return changed
 
 
