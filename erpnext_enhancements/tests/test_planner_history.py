@@ -52,7 +52,7 @@ GANTT_API = APP / "api" / "planner_gantt.py"
 PP_JS = APP / "project_enhancements" / "page" / "project_planner" / "project_planner.js"
 PP_CSS = APP / "project_enhancements" / "page" / "project_planner" / "project_planner.css"
 MP_JS = APP / "sapphire_maintenance" / "page" / "maintenance_planner" / "maintenance_planner.js"
-CI = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+CI = REPO_ROOT / ".github" / "workflows" / "ci-suites.yml"
 
 D = datetime.date
 DT = datetime.datetime

@@ -32,7 +32,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[1]
 REPO = APP.parent
 HARNESS = REPO / "scripts" / "test_planner_gantt.js"
-CI = REPO / ".github" / "workflows" / "ci.yml"
+CI = REPO / ".github" / "workflows" / "ci-suites.yml"
 PP_JS = APP / "project_enhancements" / "page" / "project_planner" / "project_planner.js"
 WIDGET_JS = APP / "public" / "js" / "gantt_widget" / "gantt_widget.js"
 WIDGET_CSS = APP / "public" / "css" / "gantt_widget.bundle.css"

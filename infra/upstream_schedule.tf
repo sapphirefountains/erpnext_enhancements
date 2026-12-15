@@ -25,8 +25,11 @@
 #      var.upstream_auto_paused = true to keep it paused across applies.
 #   3. var.upstream_auto_schedule = "" removes the job, the topic and the trigger.
 #
-# The job never retries (retry_count = 0): a run that did not start is tried again on the next
-# scheduled night, not blindly a minute later.
+# The job never retries: a run that did not start is tried again on the next scheduled night, not
+# blindly a minute later. That is Cloud Scheduler's default (retryCount 0), so the job below sets
+# no retry_config, and no attempt_deadline either, which applies only to HTTP and App Engine
+# targets. The API returns neither for a Pub/Sub job, so writing them out made every later plan
+# show the job as changed although nothing was (found on the first shared apply, 2026-12-15).
 #
 # Shared state only, like the other triggers. The trigger is defined here rather than in the
 # cloud-build-v2-connection module, whose triggers are push or pull-request triggers only.
@@ -141,19 +144,14 @@ resource "google_cloudbuild_trigger" "upstream_auto" {
 }
 
 resource "google_cloud_scheduler_job" "upstream_auto" {
-  count            = local.upstream_auto_enabled ? 1 : 0
-  project          = module.project.project_id
-  region           = var.region
-  name             = "app-upstream-auto"
-  description      = "Starts the app-upstream-auto trigger (via Pub/Sub): the automatic Frappe/ERPNext update"
-  schedule         = var.upstream_auto_schedule
-  time_zone        = var.upstream_auto_time_zone
-  paused           = var.upstream_auto_paused
-  attempt_deadline = "60s"
-
-  retry_config {
-    retry_count = 0
-  }
+  count       = local.upstream_auto_enabled ? 1 : 0
+  project     = module.project.project_id
+  region      = var.region
+  name        = "app-upstream-auto"
+  description = "Starts the app-upstream-auto trigger (via Pub/Sub): the automatic Frappe/ERPNext update"
+  schedule    = var.upstream_auto_schedule
+  time_zone   = var.upstream_auto_time_zone
+  paused      = var.upstream_auto_paused
 
   pubsub_target {
     topic_name = google_pubsub_topic.upstream_auto[0].id
