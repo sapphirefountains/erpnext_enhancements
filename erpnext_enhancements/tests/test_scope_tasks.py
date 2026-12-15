@@ -46,7 +46,7 @@ TREE_CSS = APP / "public/css/project_enhancements/task_tree.css"
 FORM_JS = APP / "public/js/project_enhancements/project_form_script.js"
 REPO = APP.parent
 HARNESS = REPO / "scripts/test_task_tree_manager.js"
-CI = REPO / ".github/workflows/ci.yml"
+CI = REPO / ".github/workflows/ci-suites.yml"
 
 
 def _getdate(value=None):

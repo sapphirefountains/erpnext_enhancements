@@ -49,7 +49,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[1]
 REPO = APP.parent
 HARNESS = REPO / "scripts" / "test_planner_toolbar.js"
-CI = REPO / ".github" / "workflows" / "ci.yml"
+CI = REPO / ".github" / "workflows" / "ci-suites.yml"
 KIT = APP / "public" / "js" / "planner_kit"
 BUNDLE = APP / "public" / "js" / "planner_kit.bundle.js"
 KIT_CSS = APP / "public" / "css" / "planner_kit.bundle.css"

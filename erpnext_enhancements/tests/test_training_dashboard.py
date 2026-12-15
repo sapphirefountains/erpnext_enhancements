@@ -34,7 +34,7 @@ BLOCK_HTML = APP / "custom_html_blocks" / "training_my_dashboard.html"
 PERSON_JS = APP / "public" / "js" / "training" / "person_record.js"
 PERSON_CSS = APP / "public" / "css" / "training" / "person_record.css"
 SEEDER = APP / "setup" / "custom_html_blocks.py"
-CI = APP.parent / ".github" / "workflows" / "ci.yml"
+CI = APP.parent / ".github" / "workflows" / "ci-suites.yml"
 
 # Anything that would put a grade in front of somebody other than the person who
 # earned it. `score` alone is too broad -- it matches `pass_score`, a course
