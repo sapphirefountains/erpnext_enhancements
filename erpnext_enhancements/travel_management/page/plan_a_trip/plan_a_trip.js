@@ -386,6 +386,25 @@ const TP_LEG_COLORS = {
 // Geocoder; routes: DirectionsService.
 const TP_MAP_LIBRARIES = ["marker", "geocoding", "routes"];
 
+// The room card's hotel endpoints (travel_management/hotels.py): get_hotel, create_hotel and
+// save_hotel_address.
+const TP_HOTELS = "erpnext_enhancements.travel_management.hotels.";
+
+// The country a new hotel's address starts in: this site's own (Global Defaults), which the server
+// also falls back to when none is sent.
+function tp_home_country() {
+	const defaults = (frappe.boot && frappe.boot.sysdefaults) || {};
+	return String(defaults.country || "");
+}
+
+// A point worth keeping from a pick: finite, non-zero and in range, the rule of
+// address_autocomplete.usable_point and of the server's hotels.usable_point.
+function tp_usable_point(lat, lng) {
+	const a = typeof lat === "number" ? lat : parseFloat(lat);
+	const b = typeof lng === "number" ? lng : parseFloat(lng);
+	return isFinite(a) && isFinite(b) && !!a && !!b && Math.abs(a) <= 90 && Math.abs(b) <= 180;
+}
+
 function tp_esc(value) {
 	return frappe.utils.escape_html(value == null ? "" : String(value));
 }
@@ -1080,6 +1099,10 @@ class TripPlanner {
 		// The trip load() is fetching ({name, promise}), until it answers.
 		this.loading = null;
 		this.card_seq = 0;
+		// Each hotel's address line and what this person may do with it (hotels.get_hotel), keyed
+		// by Supplier name and shared by every room card that names it; and the asks still out.
+		this.hotel_info = {};
+		this.hotel_requests = {};
 		// Bumped by every move, so an answer for a screen already left (a slow load, a save
 		// that finishes after Back) is dropped instead of drawn.
 		this.nav_seq = 0;
@@ -3143,7 +3166,9 @@ class TripPlanner {
 		// fills in Google's wording, place name and address ("Hilton Las Vegas, Paradise
 		// Road, Las Vegas, NV, USA") and passes the point along; typing without picking
 		// is still plain text. With no Maps key, or no Places API on it, the component
-		// leaves an ordinary text box and says why in the console.
+		// leaves an ordinary text box and says why in the console. A pick also hands over the
+		// Address fields it maps to (street, city, state, ZIP, country), for a caller that
+		// fills an Address (the room card's hotel address); the others ignore them.
 		const $input = this.input($parent, "text", value, (text) => on_change(text.trim(), null), {
 			autocomplete: "off",
 			placeholder: placeholder || __("Start typing a place or an address"),
@@ -3151,10 +3176,10 @@ class TripPlanner {
 		const lib = window.erpnext_enhancements && window.erpnext_enhancements.address_autocomplete;
 		if (lib && lib.attach) {
 			const suggester = lib.attach($input[0], {
-				on_pick: (_values, meta) => {
+				on_pick: (values, meta) => {
 					const text = meta.label || meta.formatted_address || $input.val();
 					$input.val(text);
-					on_change(text, meta);
+					on_change(text, meta, values);
 				},
 			});
 			if (suggester) this.suggesters.push(suggester);
@@ -4669,16 +4694,37 @@ class TripPlanner {
 		const v = card.values;
 		const $card = this.card_shell($parent, card, `${__("Room")}: ${this.card_label(card)}`);
 		const $grid = $('<div class="tp-grid"></div>').appendTo($card);
-		this.link(
+		// Under the Hotel box: the hotel's address, and the forms that add a hotel, or a hotel's
+		// address, without leaving the page (hotel_area).
+		const $hotel = $('<div class="tp-wide tp-hotel"></div>');
+		const link = this.link(
 			this.field($grid, __("Hotel"), true, "tp-wide"),
 			"Supplier",
 			v.hotel_lodging,
-			(val) => this.set_value(card, "hotel_lodging", val),
+			(val) => {
+				if (val === v.hotel_lodging) return;
+				this.set_value(card, "hotel_lodging", val);
+				// The line under the box was the last hotel's; the next save fetches this one's.
+				card.address = "";
+				// A new-hotel form is not about the hotel in the box, so it stays as it is: picking
+				// the box's "Create a new Supplier" opens it and then clears what was typed in the
+				// box, which lands here, and a redraw would take the cursor out of the form.
+				if (card.hotel_form && card.hotel_form.mode === "new") return;
+				// A form for the last hotel's address is not this one's.
+				card.hotel_form = null;
+				this.hotel_area(card, $hotel);
+			},
 			__("e.g. Hilton Las Vegas")
 		);
-		if (card.address) {
-			$(`<div class="tp-muted tp-wide">${tp_esc(card.address)}</div>`).appendTo($grid);
-		}
+		// The box's own "Create a new Supplier" opens the new-hotel form below, with what was
+		// typed as its name, in place of the Supplier quick entry: that makes a hotel with no
+		// address and no group, and anything more means leaving the page. frappe's Link control
+		// builds the option with `action: this.new_doc` each time it draws the list (link.js,
+		// v16.63.2), so replacing the control's own method is enough.
+		link.new_doc = () =>
+			this.open_hotel_form(card, $hotel, "new", { hotel_name: String(link.$input.val() || "").trim() });
+		$hotel.appendTo($grid);
+		this.hotel_area(card, $hotel);
 		const redraw = () => this.draw_nights(this.body.find(".tp-matrix"));
 		this.input(this.field($grid, __("Check in"), true), "date", v.check_in_date, (val) => {
 			this.set_value(card, "check_in_date", val);
@@ -4700,6 +4746,449 @@ class TripPlanner {
 		this.paperwork_block($card, this.booking_target(card));
 		this.money_block($card, card, __("Total for the room, whole stay"));
 		this.card_gaps($card, card);
+	}
+
+	// ------------------------------------------------------------------ a room's hotel
+	//
+	// A hotel is a Supplier, and the address every trip prints under it is that Supplier's
+	// primary Address (travel_management/hotels.py says why, and what the server checks). The
+	// room card shows that address, and lets someone allowed to add one: a new hotel with its
+	// address, the address of a hotel that has none, or a correction, which changes the hotel's
+	// own record and so every trip at it. One address box finds the place through Google (the
+	// page's place()); the street, city, state, ZIP and country are boxes of their own as well,
+	// so with no Maps key, or no suggestions, the address is typed by hand.
+
+	can_add_hotels() {
+		// The same three rights hotels.create_hotel asks for: make the hotel and its address, and
+		// write the hotel's primary-address link.
+		return !!(
+			frappe.model.can_create("Supplier") &&
+			frappe.model.can_write("Supplier") &&
+			frappe.model.can_create("Address")
+		);
+	}
+
+	load_hotel(name) {
+		// One ask per hotel per visit, shared by every room that names it. A failed ask leaves
+		// the room's own line (card.address) and no buttons, rather than asking again on every
+		// redraw; silent, because a room card is no place for a dialog.
+		if (!this.hotel_requests[name]) {
+			this.hotel_requests[name] = frappe
+				.call({ method: `${TP_HOTELS}get_hotel`, type: "GET", args: { supplier: name }, silent: true })
+				.then(
+					(r) => {
+						this.hotel_info[name] = (r && r.message) || { name: name, failed: true };
+					},
+					() => {
+						this.hotel_info[name] = { name: name, failed: true };
+					}
+				);
+		}
+		return this.hotel_requests[name];
+	}
+
+	hotel_area(card, $area) {
+		$area.empty();
+		// A redraw of this corner leaves the last address box's suggester behind; let it go.
+		this.suggesters = (this.suggesters || []).filter((suggester) => {
+			if (suggester.input && !document.body.contains(suggester.input)) {
+				suggester.destroy();
+				return false;
+			}
+			return true;
+		});
+		if (card.hotel_form) {
+			this.hotel_form(card, $area);
+			return;
+		}
+		const hotel = card.values.hotel_lodging;
+		const writable = this.state.can_write !== false;
+		if (!hotel) {
+			if (writable && this.can_add_hotels()) {
+				const $line = $('<div class="tp-hotel-line"></div>').appendTo($area);
+				$(`<span class="tp-muted">${__("Not in the list?")}</span>`).appendTo($line);
+				$(`<button type="button" class="tp-btn-link">${__("Add a new hotel")}</button>`)
+					.appendTo($line)
+					.on("click", () => this.open_hotel_form(card, $area, "new", {}));
+			}
+			return;
+		}
+		const info = this.hotel_info[hotel];
+		if (!info) {
+			// The room's own line meanwhile (the address the trip was last saved with).
+			if (card.address) $(`<div class="tp-muted">${tp_esc(card.address)}</div>`).appendTo($area);
+			this.load_hotel(hotel).then(() => {
+				const shown = document.body.contains($area[0]);
+				if (shown && card.values.hotel_lodging === hotel && !card.hotel_form) this.hotel_area(card, $area);
+			});
+			return;
+		}
+		// The hotel's address as it is now, which the next save puts on the room; else the room's.
+		const text = info.text || card.address;
+		const $line = $('<div class="tp-hotel-line"></div>').appendTo($area);
+		if (text) {
+			$(`<span class="tp-muted">${tp_esc(text)}</span>`).appendTo($line);
+			if (writable && info.can_edit_address) {
+				$(`<button type="button" class="tp-btn-link">${__("Change address")}</button>`)
+					.appendTo($line)
+					.on("click", () => this.open_hotel_form(card, $area, "edit", info.address || {}));
+			}
+		} else if (!info.failed && !info.missing && info.readable !== false) {
+			const linked = info.linked_addresses || [];
+			if (linked.length) {
+				// Addresses linked to the hotel but never made its own (a QuickBooks import, say):
+				// offered first, so the hotel does not end up with the same address twice.
+				$(`<span class="tp-muted">${__("This hotel has no main address. On file:")}</span>`).appendTo($line);
+				linked.forEach((address) => {
+					const $row = $('<div class="tp-hotel-match"></div>').appendTo($area);
+					$(`<div class="tp-muted">${tp_esc(address.text || address.name)}</div>`).appendTo($row);
+					if (writable && info.can_use_address) {
+						$(`<button type="button" class="tp-btn">${__("Use this address")}</button>`)
+							.appendTo($row)
+							.on("click", (event) => this.use_linked_address(card, $area, hotel, address, event.currentTarget));
+					}
+				});
+			} else {
+				$(`<span class="tp-muted">${__("No address on file for this hotel.")}</span>`).appendTo($line);
+			}
+			if (writable && info.can_add_address) {
+				const $add = linked.length ? $('<div class="tp-hotel-line"></div>').appendTo($area) : $line;
+				$(`<button type="button" class="tp-btn-link">${
+					linked.length ? __("Add a different address") : __("Add its address")
+				}</button>`)
+					.appendTo($add)
+					.on("click", () => this.open_hotel_form(card, $area, "add", {}));
+			}
+		}
+	}
+
+	use_linked_address(card, $area, hotel, address, button) {
+		// hotels.use_hotel_address: that Address becomes the hotel's main one; nothing on it changes.
+		$(button).prop("disabled", true);
+		frappe
+			.call({ method: `${TP_HOTELS}use_hotel_address`, args: { supplier: hotel, address_name: address.name } })
+			.then(
+				(r) => {
+					const info = r && r.message && r.message.hotel;
+					if (!info || !info.name) return;
+					this.adopt_hotel_info(info);
+					if (card.values.hotel_lodging === info.name) card.address = info.text || "";
+					frappe.show_alert({
+						message: __("{0} now has its address.", [tp_esc(info.label || info.name)]),
+						indicator: "green",
+					});
+					this.render();
+				},
+				() => $(button).prop("disabled", false)
+			);
+	}
+
+	adopt_hotel_info(info) {
+		// The server's answer is the hotel as it now is: every room naming it redraws from it.
+		this.hotel_info[info.name] = info;
+		this.hotel_requests[info.name] = $.Deferred().resolve().promise();
+	}
+
+	open_hotel_form(card, $area, mode, preset) {
+		// mode: "new" (a hotel and its address), "add" (the first address of the room's hotel) or
+		// "edit" (that address, corrected). `pick` is the Google pick the address boxes still
+		// match ({latitude, longitude, place_id}); typing in any of them drops it, as on the
+		// Address form, because a point that outlives its address sends every map to the old place.
+		const values = { address_line1: "", address_line2: "", city: "", state: "", pincode: "", country: "", phone: "" };
+		Object.keys(values).forEach((field) => {
+			values[field] = String((preset && preset[field]) || "");
+		});
+		if (!values.country) values.country = tp_home_country();
+		const hotel = card.values.hotel_lodging;
+		card.hotel_form = {
+			mode: mode,
+			hotel: hotel,
+			hotel_name: (preset && preset.hotel_name) || "",
+			values: values,
+			pick: (preset && preset.pick) || null,
+			address_name: mode === "edit" ? (this.hotel_info[hotel] || {}).address_name || null : null,
+			matches: null,
+			exact: false,
+			busy: false,
+		};
+		this.hotel_area(card, $area);
+		const $first = $area.find("input").first();
+		if ($first.length) $first.trigger("focus");
+	}
+
+	hotel_form(card, $area) {
+		const form = card.hotel_form;
+		const info = this.hotel_info[form.hotel] || {};
+		const $box = $('<div class="tp-hotel-form"></div>').appendTo($area);
+		const title =
+			form.mode === "new"
+				? __("New hotel")
+				: form.mode === "add"
+				? __("Address of {0}", [form.hotel])
+				: __("Change the address of {0}", [form.hotel]);
+		$(`<div class="tp-hotel-form-head"><b>${tp_esc(title)}</b></div>`).appendTo($box);
+		if (form.mode === "edit") {
+			// The Address is the hotel's own, not this trip's: say so before anyone saves. One that
+			// also serves a customer, a lead or a job site is left alone (hotels.save_hotel_address).
+			const trips = Number(info.trips) || 0;
+			const note = info.shared
+				? __(
+						"This address is also used by another record, such as a customer or a job site, so it stays as it is for them: saving gives the hotel an address of its own. Trips already saved with the old address keep showing it until each one is saved again."
+				  )
+				: trips > 1
+				? __(
+						"This changes the hotel's own address, so it changes on all {0} trips with a room at this hotel, not only this one.",
+						[trips]
+				  )
+				: trips === 1
+				? __(
+						"This changes the hotel's own address, so it changes on the one trip with a room at this hotel and on every trip that books it later."
+				  )
+				: __("This changes the hotel's own address, so every trip that books a room here will show the new one.");
+			$(`<div class="tp-notice">${tp_esc(note)}</div>`).appendTo($box);
+		}
+		const $grid = $('<div class="tp-grid"></div>').appendTo($box);
+		if (form.mode === "new") {
+			this.input(
+				this.field($grid, __("Hotel name"), true, "tp-wide"),
+				"text",
+				form.hotel_name,
+				(val) => {
+					form.hotel_name = val;
+				},
+				{ placeholder: __("e.g. Hilton Las Vegas") }
+			);
+		}
+		this.place(
+			this.field($grid, __("Find the address"), false, "tp-wide"),
+			"",
+			(_text, meta, picked) => {
+				if (!meta) return; // typing here fills nothing until a suggestion is picked
+				const fill = picked || {};
+				// A pick replaces the address, blanks included, as on the Address form; but a place
+				// with no street (a whole town) keeps the street that was typed.
+				["address_line2", "city", "state", "pincode"].forEach((field) => {
+					form.values[field] = fill[field] || "";
+				});
+				if (fill.address_line1) form.values.address_line1 = fill.address_line1;
+				if (fill.country) form.values.country = fill.country;
+				// A suggestion with no street is a town or an area: its point is the town's, not the
+				// hotel's, so it is not kept, and the address is stored as typed, with no pin.
+				form.pick =
+					fill.address_line1 && tp_usable_point(meta.latitude, meta.longitude)
+						? { latitude: meta.latitude, longitude: meta.longitude, place_id: meta.place_id || "" }
+						: null;
+				// The suggestion's first part names the place, unless it is the street itself:
+				// "Hilton Las Vegas", but not "3000 Paradise Road".
+				const place_name = String(meta.name || "").trim();
+				if (
+					form.mode === "new" &&
+					!String(form.hotel_name || "").trim() &&
+					place_name &&
+					place_name !== form.values.address_line1 &&
+					!/^\d/.test(place_name)
+				) {
+					form.hotel_name = place_name;
+				}
+				form.matches = null;
+				this.hotel_area(card, $area);
+			},
+			form.mode === "new" ? __("Type the hotel's name or its street address") : __("Type the street address")
+		);
+		$(`<div class="tp-muted tp-wide">${__(
+			"Pick a suggestion to fill in the boxes below, or type the address into them yourself."
+		)}</div>`).appendTo($grid);
+		const box = (field, label, required, wide, attrs) =>
+			this.input(
+				this.field($grid, label, required, wide ? "tp-wide" : ""),
+				"text",
+				form.values[field],
+				(val) => {
+					form.values[field] = val;
+					if (field !== "phone") form.pick = null;
+				},
+				attrs
+			);
+		box("address_line1", __("Street address"), true, true, { autocomplete: "off" });
+		box("address_line2", __("Suite, building or floor (optional)"), false, true, { autocomplete: "off" });
+		box("city", __("City"), true, false, { autocomplete: "off" });
+		box("state", __("State"), false, false, { autocomplete: "off" });
+		box("pincode", __("ZIP code"), false, false, { autocomplete: "off", inputmode: "numeric" });
+		this.link(this.field($grid, __("Country"), true), "Country", form.values.country, (val) => {
+			form.values.country = val;
+			form.pick = null;
+		});
+		box("phone", __("Front desk phone (optional)"), false, false, { autocomplete: "off", inputmode: "tel" });
+
+		if (form.matches && form.matches.length) this.hotel_matches($box, card, $area);
+
+		const $actions = $('<div class="tp-add"></div>').appendTo($box);
+		// After "a hotel already has this name" the button only checks again, for a name typed
+		// since; it never adds. A name or street changed after the check is checked again too
+		// (save_hotel_form compares hotel_form_key), so "it's a different hotel" answers only
+		// for the hotel the person was shown.
+		const label =
+			form.mode !== "new"
+				? __("Save the address")
+				: form.exact
+				? __("Check again")
+				: form.matches && form.matches.length
+				? __("No, it's a different hotel: add it")
+				: __("Add the hotel");
+		$(`<button type="button" class="tp-btn tp-btn-primary">${tp_esc(label)}</button>`)
+			.prop("disabled", !!form.busy)
+			.appendTo($actions)
+			.on("click", () => this.save_hotel_form(card, $area));
+		$(`<button type="button" class="tp-btn">${__("Cancel")}</button>`)
+			.appendTo($actions)
+			.on("click", () => {
+				card.hotel_form = null;
+				this.hotel_area(card, $area);
+			});
+	}
+
+	hotel_matches($box, card, $area) {
+		// What the server found before making anything (hotels.find_matches): the same name, which
+		// cannot be made twice, the same address, or a similar name. Each can be used instead.
+		const form = card.hotel_form;
+		const $note = $('<div class="tp-notice"></div>').appendTo($box);
+		$(`<div>${tp_esc(
+			form.exact
+				? __(
+						"A hotel with this name is already in the system. Use it, or if yours is a different hotel, add to its name (the city, say) and check again:"
+				  )
+				: __("This hotel may already be in the system. Use it, or add yours if it's a different hotel:")
+		)}</div>`).appendTo($note);
+		const why = {
+			"same name": __("same name"),
+			"same address": __("same address"),
+			"similar name": __("similar name"),
+		};
+		form.matches.forEach((match) => {
+			const $row = $('<div class="tp-hotel-match"></div>').appendTo($note);
+			$(`<div><b>${tp_esc(match.label)}</b> <span class="tp-muted">(${tp_esc(why[match.why] || match.why)})</span>
+				<div class="tp-muted">${tp_esc(match.address || __("No address on file"))}</div></div>`).appendTo($row);
+			if (match.disabled) {
+				$(`<span class="tp-muted">${__("Switched off: ask purchasing to turn it back on.")}</span>`).appendTo($row);
+				return;
+			}
+			$(`<button type="button" class="tp-btn">${__("Use this one")}</button>`)
+				.appendTo($row)
+				.on("click", () => this.use_hotel_match(card, $area, match));
+		});
+	}
+
+	use_hotel_match(card, $area, match) {
+		const form = card.hotel_form;
+		this.set_value(card, "hotel_lodging", match.name);
+		card.address = match.address || "";
+		card.hotel_form = null;
+		// An address already typed for the new hotel is not thrown away: a hotel with none on file
+		// opens its address form with it, to save or not.
+		const typed = form && String(form.values.address_line1 || "").trim();
+		if (match.has_address || !typed) {
+			this.render();
+			return;
+		}
+		// Asked afresh: what this person may do with that hotel was never asked for.
+		delete this.hotel_info[match.name];
+		delete this.hotel_requests[match.name];
+		this.load_hotel(match.name).then(() => {
+			const info = this.hotel_info[match.name] || {};
+			if (card.values.hotel_lodging === match.name && info.can_add_address && !info.text) {
+				card.hotel_form = Object.assign({}, form, {
+					mode: "add",
+					hotel: match.name,
+					address_name: null,
+					matches: null,
+					exact: false,
+					busy: false,
+				});
+			}
+			this.render();
+		});
+	}
+
+	hotel_form_key(form) {
+		// What the duplicate check looked at: the name and where it is.
+		const v = form.values || {};
+		return [form.hotel_name, v.address_line1, v.city, v.pincode]
+			.map((part) => String(part || "").trim().toLowerCase())
+			.join("|");
+	}
+
+	save_hotel_form(card, $area) {
+		const form = card.hotel_form;
+		if (!form || form.busy) return;
+		const values = form.values;
+		const missing = [];
+		if (form.mode === "new" && !String(form.hotel_name || "").trim()) missing.push(__("the hotel's name"));
+		if (!String(values.address_line1 || "").trim()) missing.push(__("the street address"));
+		if (!String(values.city || "").trim()) missing.push(__("the city"));
+		if (missing.length) {
+			frappe.msgprint(__("Fill in {0}.", [missing.join(", ")]));
+			return;
+		}
+		const address = Object.assign({}, values, form.pick || {});
+		const args =
+			form.mode === "new"
+				? {
+						hotel_name: form.hotel_name,
+						address: address,
+						// Sent once the similar hotels have been shown, for this very name and street,
+						// and the person has said this is another one.
+						confirm_new:
+							form.matches && form.matches.length && !form.exact && form.checked === this.hotel_form_key(form)
+								? 1
+								: 0,
+				  }
+				: { supplier: form.hotel, address: address, address_name: form.mode === "edit" ? form.address_name : "" };
+		form.busy = true;
+		this.hotel_area(card, $area);
+		const settle = () => {
+			form.busy = false;
+			if (card.hotel_form === form && document.body.contains($area[0])) this.hotel_area(card, $area);
+		};
+		frappe
+			.call({ method: `${TP_HOTELS}${form.mode === "new" ? "create_hotel" : "save_hotel_address"}`, args: args })
+			.then(
+				(r) => {
+					const answer = (r && r.message) || {};
+					if (card.hotel_form !== form) return; // cancelled meanwhile
+					if (form.mode === "new" && !answer.created && answer.matches) {
+						form.matches = answer.matches;
+						form.exact = !!answer.exact;
+						form.checked = this.hotel_form_key(form);
+						settle();
+						return;
+					}
+					const hotel = answer.hotel;
+					if (!hotel || !hotel.name) {
+						settle();
+						return;
+					}
+					this.adopt_hotel_info(hotel);
+					card.hotel_form = null;
+					if (form.mode === "new") this.set_value(card, "hotel_lodging", hotel.name);
+					card.address = hotel.text || "";
+					// show_alert renders HTML, and a hotel's name is whatever was typed.
+					const label = tp_esc(hotel.label || hotel.name);
+					frappe.show_alert({
+						message:
+							form.mode === "new"
+								? __("Added {0} with its address.", [label])
+								: answer.adopted
+								? __("{0} already had this address on file: it is now its main address.", [label])
+								: answer.separated
+								? __("{0} now has an address of its own. The shared one is unchanged.", [label])
+								: __("Saved the address of {0}.", [label]),
+						indicator: "green",
+					});
+					// The Hotel box, the card's title, and every other room at this hotel show it.
+					this.render();
+				},
+				settle
+			);
 	}
 
 	// ------------------------------------------------------------------ freight

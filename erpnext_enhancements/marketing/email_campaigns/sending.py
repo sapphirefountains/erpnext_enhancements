@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""How a campaign goes out: one email per person, paced, stoppable (v1.923.0).
+"""How a campaign goes out: one email per person, paced, stoppable (v1.927.0).
 
 Sending a Newsletter here never queues the whole list. ``start`` checks the approval and marks
 the campaign Sending. ``queue_due_batches`` then runs every ten minutes (hooks.py, the
@@ -23,7 +23,7 @@ wrapped in the shell with the campaign footer (the advertisement line, the posta
 unsubscribe link), and carries ``List-Unsubscribe`` and ``List-Unsubscribe-Post`` headers for
 one-click unsubscribe.
 
-From v1.924.0 the links in the content to the company's website carry the campaign's UTM tags
+From v1.928.0 the links in the content to the company's website carry the campaign's UTM tags
 (``tracking.tag_campaign_links``), each email carries its own signed open pixel
 (``tracking.open_url``, naming its Campaign Recipient row, which is why the row is written before
 the email is rendered), and ``start`` fills every Campaign Audience the campaign sends to again

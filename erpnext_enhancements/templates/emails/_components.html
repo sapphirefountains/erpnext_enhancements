@@ -347,3 +347,32 @@
 {%- set t = TONES.get(tone) or TONES["info"] %}
 <span style="display:inline-block;padding:3px 10px;background:{{ t.bg }};border:1px solid {{ t.br }};border-radius:150px;font-family:{{ SANS }};font-size:12px;font-weight:700;color:{{ t.fg }}">{{ label|e }}</span>
 {%- endmacro %}
+
+
+{# A person's email signature (v1.923.0, email_library.py): their name, their
+   title and company, their phones and the web address, as lines of text.
+
+   Lines, not a table, and no logo, because of where it goes. A person pastes it
+   into Gmail's signature box, and may save it as their ERPNext email_signature,
+   which is a Text Editor field: both keep paragraphs, bold and links and drop
+   layout, and the Text Editor turns a table into loose paragraphs the first time
+   someone opens it. A logo in a signature is shown as an attachment or blocked by
+   most clients, so the brand is carried by the type and the colours.
+
+   `phones` is a list of short strings ("Mobile 801-555-0100"). Every text
+   argument is escaped; `url` is not, so the caller passes one that has been
+   through utils.url_safety (email_style.signature does). An empty argument drops
+   its line. The link carries class="btn" and LINK_RESET for the reason given at
+   button(): the signature also travels inside ERPNext's own email wrapper. #}
+{% macro signature(name, role, phones, url, url_label) -%}
+{%- set phone_line = (phones or [])|select|join(" · ") %}
+{%- set lines = [
+	('<strong style="font-weight:700;color:' ~ INK ~ '">' ~ (name|e) ~ '</strong>') if name else '',
+	(role|e) if role else '',
+	(phone_line|e) if phone_line else '',
+	('<a class="btn" href="' ~ url ~ '" style="' ~ LINK_RESET ~ ';color:' ~ ACCENT ~ ';text-decoration:none">' ~ (url_label|e) ~ '</a>') if (url and url_label) else ''
+]|select|list %}
+{%- if lines %}
+<div style="margin:0;font-family:{{ SANS }};font-size:14px;line-height:1.5;color:{{ BODY_INK }}">{{ lines|join("<br>") }}</div>
+{%- endif %}
+{%- endmacro %}

@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The two guest endpoints that take somebody off campaign emails (v1.923.0).
+"""The two guest endpoints that take somebody off campaign emails (v1.927.0).
 
 * ``one_click``: the ``List-Unsubscribe`` header's target. The mail provider (Gmail, Yahoo, Apple
   Mail) POSTs ``List-Unsubscribe=One-Click`` to it from its own servers when the person presses

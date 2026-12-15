@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Email campaigns (v1.923.0): consent, one-click unsubscribe, paced sending and approval.
+"""Email campaigns (v1.927.0): consent, one-click unsubscribe, paced sending and approval.
 
 Bench-free pytest, with its own frappe stub, so CI runs it in a ``python -m pytest`` step of its own
 (``python -m unittest`` would collect none of it).
@@ -17,7 +17,7 @@ What it holds the code to:
   one email per person with no frappe unsubscribe footer and no test counted as part of a campaign;
 * the Newsletter actions reading the saved document, never the form's copy;
 * the wiring: hooks, fixtures, the settings page, the www page and the form script;
-* from v1.924.0, audiences, the list check, opens and clicks: the recipe's bound conditions, the
+* from v1.928.0, audiences, the list check, opens and clicks: the recipe's bound conditions, the
   screening order, the DNS MX query parsed from raw bytes, the website's links tagged and nothing
   else, the signed open pixel, the Campaigns panel, and an audience's group filled to exactly its
   list when the campaign starts.
@@ -2111,7 +2111,7 @@ def test_nothing_writes_a_global_unsubscribe_or_a_single_value():
 		source = path.read_text(encoding="utf-8")
 		code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#"))
 		code = re.sub(r'"""[\s\S]*?"""', "", code)
-		# Reading it is allowed: an audience leaves those addresses out (audiences.py, v1.924.0).
+		# Reading it is allowed: an audience leaves those addresses out (audiences.py, v1.928.0).
 		code = re.sub(r'"select [^"]*from `tabEmail Unsubscribe` [^"]*"', "", code)
 		assert "set_single_value" not in code, path.name
 		if path.name != "consent.py":
@@ -2147,7 +2147,7 @@ def test_the_form_script_is_wrapped_and_calls_by_name():
 	assert "frm.call(" not in script
 
 
-# --- audiences, the list check and tracking (v1.924.0) -------------------------------------------
+# --- audiences, the list check and tracking (v1.928.0) -------------------------------------------
 
 
 @pytest.fixture()
@@ -2399,7 +2399,7 @@ def test_mail_lookups_use_the_cache_and_never_block_past_the_deadline(mx, monkey
 	assert got == {"cached.example": False, "new.example": None}
 
 
-# --- opens, clicks, the Campaigns panel and audiences, wired (v1.924.0) ---------------------------
+# --- opens, clicks, the Campaigns panel and audiences, wired (v1.928.0) ---------------------------
 
 
 def test_the_open_pixel_counts_a_signed_open_and_always_answers_with_the_image(env):

@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Campaign audiences: saved recipes that fill an Email Group (v1.924.0).
+"""Campaign audiences: saved recipes that fill an Email Group (v1.928.0).
 
 A Campaign Audience says who a campaign is for in ticks and choices: Account types, business size,
 the relationship (an active maintenance contract, a finished Project, an open Opportunity), and

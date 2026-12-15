@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Campaign Audience: who a campaign is for, as a saved recipe (v1.924.0).
+"""Campaign Audience: who a campaign is for, as a saved recipe (v1.928.0).
 
 The work is in ``marketing/email_campaigns/audiences.py`` (building the list, filling the Email
 Group) and ``audience_rules.py`` (the recipe's conditions, the list check). The controller only

@@ -39,7 +39,7 @@ REVIEWED_WRITERS = {
 	"GA4 Settings": {"System Manager"},
 	"Inventory Scanner Settings": {"Stock Manager", "System Manager"},
 	"Marketing Settings": {"System Manager"},
-	# Email campaigns (v1.923.0): the switch that lets campaign email go out at all. Marketing
+	# Email campaigns (v1.927.0): the switch that lets campaign email go out at all. Marketing
 	# Manager reads it and approves campaigns, but does not turn sending on.
 	"Marketing Email Settings": {"System Manager"},
 	"MDM Settings": {"System Manager"},
@@ -87,6 +87,10 @@ REVIEWED_WRITERS = {
 	# Google token may write Communications onto customer records, and the block list keeps payroll and
 	# benefits mail out, so System Manager only, and nobody else reads it.
 	"Email Capture Settings": {"System Manager"},
+	# v1.922.0 (payroll timesheet CSV): the payroll firm's identifiers, hours rounding, paid PTO types
+	# and the paid holiday list. Written by whoever runs payroll, the same set that may download the
+	# file (payroll_export._may_export): HR Manager and Accounts Manager.
+	"Payroll Export Settings": {"Accounts Manager", "HR Manager", "System Manager"},
 }
 
 SETTINGS_DIR = APP_DIR / "enhancements_core" / "doctype" / "erpnext_enhancements_settings"

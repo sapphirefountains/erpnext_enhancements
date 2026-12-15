@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Sapphire Fountains and contributors
 // For license information, please see license.txt
 
-// Email campaigns (v1.923.0) on the Newsletter form.
+// Email campaigns (v1.927.0) on the Newsletter form.
 //
 // Loaded after the newsletter app's own form script (hooks.doctype_js is appended to it), so this
 // refresh runs second and can take that script's buttons away:
@@ -51,7 +51,7 @@
 		} else if (s.status === "Stopped") {
 			parts.push(esc(s.stopped_reason));
 		}
-		// v1.924.0: what the emails did. Opens are an indicator only: mail filters fetch images on delivery.
+		// v1.928.0: what the emails did. Opens are an indicator only: mail filters fetch images on delivery.
 		if (s.sent && ["Sending", "Sent", "Stopped"].includes(s.status)) {
 			parts.push(
 				__("{0} opened (an indicator, not a fact); {1} unsubscribed through it.", [esc(s.opened || 0), esc(s.unsubscribed || 0)])

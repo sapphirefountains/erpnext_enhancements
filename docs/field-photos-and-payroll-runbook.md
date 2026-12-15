@@ -124,78 +124,86 @@ The local copy is never at risk in any of these paths.
 
 ### What it produces
 
-The **Shaw & Nielsen** semi-monthly workbook — firm code `SHAWA2530`, client code `5813` —
-reproduced from Job Interval data: six-line header block, three-row stacked column header,
-14 columns in fixed positions, trailing Totals row, sheet named
-`5813 7-16-2026 to 7-31-2026`. Transcribed from a real submitted file, not inferred.
+The payroll company's **employer timesheet CSV** for one semi-monthly period, named
+`EmployerTimeSheet 12-1-2026 to 12-15-2026.csv`. The layout is the firm's, kept byte for byte
+(CRLF line ends, a seven-row header block, a three-row column header, one row per employee
+sorted by last name, a `Totals` row of `=Sum(...)` formulas). The Workforce README's *Payroll
+hours export* section has it column by column.
 
-Open **Payroll Hours Export** (Workforce; System Manager / HR Manager / Accounts Manager),
-check the numbers on screen, then press **Download Workbook**. Leaving the dates blank gives
-you the *previous* period — the one actually being submitted.
+**The firm's name and codes are not in this repository**, which is public. They live in
+**Payroll Export Settings** and ship blank, and the file is refused until they are set.
+
+### Running a period
+
+1. Open **Payroll Hours Period** (System Manager / HR Manager / Accounts Manager) and make a
+   new one. Period From defaults to the 1st or 16th of the period being paid; the end date
+   and a default pay date follow. Change the pay date if the firm's differs.
+2. Save. The lines fill from the records: clocked Regular and Overtime, PTO from approved
+   Time Off Requests, holiday hours from the paid holiday list, S/H and the healthcare
+   stipend from each Employee record.
+3. Read the **Check Before Export** block and fix what it lists. A missing payroll number or
+   classification is fixed on the Employee record, then **Refresh from Records**.
+4. Type what ERPNext does not hold: Bonus, Commission, Additional Hourly hours, Services,
+   Per Diem. Correct any hours that are wrong; the line's **Keep Typed Hours** ticks itself,
+   and a later refresh leaves that line's figures alone.
+5. Press **Download Payroll File** and upload the file to the firm. Downloading it again
+   later asks why, and the reason is kept on the period.
+
+The **Payroll Hours Export** report shows the same figures read-only. Its **Open Payroll
+Hours Period** button goes to the period, and **Download Internal Workbook** gives the
+Internal Costing and Waiting for Approval sheets.
 
 ### Regular and overtime hours (v1.480.0)
 
-`Regular Hours` and `Overtime Hours` carry the weekly split: hours past
+`Reg` and `OT` carry the weekly split: hours past
 `Time Kiosk Settings → Overtime Weekly Hours` (default 40) inside an FLSA workweek starting on
 `Overtime Week Start` (default Sunday) are overtime, in chronological order, and only intervals
 that *start* inside the pay period count toward it even when their workweek straddles the
 period boundary. There is no daily overtime (Utah). The arithmetic is `workforce/overtime.py`
-and it is hours only.
+and it is hours only. **Hours Rounding** in Payroll Export Settings rounds each interval
+(exact, nearest quarter hour or nearest 6 minutes) before it is added up.
 
 ### What it will not do
 
-`Qualified OT`, `PTO`, `Holiday`, `Bonus`, `Commission`, `Reimbursement` and `Services` are
-still emitted **blank**, in position, for the provider to fill exactly as they do today.
+Nothing in this app multiplies an hour by a premium. **`hrms` is not installed on this
+site**: no Salary Structure doctype, no salary slips, no payroll module. Overtime pay is the
+firm's arithmetic. Reimbursements are paid through QuickBooks, so that column stays empty.
 
-This is a refusal, not an omission. **`hrms` is not installed on this site**: no Salary
-Structure doctype, no salary slips, no payroll module. `Qualified OT` is a federal tax figure;
-reimplementing FLSA premium arithmetic from scratch to save a payroll bureau a calculation
-they already perform correctly is the worst available trade. Nothing in this app multiplies
-an hour by 1.5.
+Salaried employees report a flat **86.67** hours (2080 / 24) and no overtime. By default PTO
+and holidays leave that figure alone; **Salaried PTO and Holidays** in the settings can take
+them out of it instead.
 
-Salaried employees report a flat **86.67** hours (2080 / 24), matching the submitted file.
+### The internal workbook: Internal Costing (v1.480.0)
 
-### The second sheet: Internal Costing (v1.480.0)
-
-The workbook now has a second worksheet, **Internal Costing**, with a header row saying it is
-not to be sent. Per employee: position, tier, pay type, hourly rate, regular and OT hours,
-straight-time gross ((regular + OT) × rate) and burdened labour cost. It exists so the
-accountant can reconcile the provider's return against what the clock and the pay-rate table
-say without opening a form per person. The rate comes from `Employee → Pay Rates` (permlevel
-1; HR Manager, Accounts Manager, System Manager) — see the Workforce README's "Pay rates and
-costing" section and ADR 0013. **Delete that sheet before the file leaves the company**; the
-provider's sheet is the first one and is unchanged in shape.
+**Internal Costing**, with a header row saying it is not to be sent. Per employee: position,
+tier, pay type, hourly rate, regular and OT hours, straight-time gross ((regular + OT) × rate)
+and burdened labour cost. It exists so the accountant can reconcile the firm's return against
+what the clock and the pay-rate table say without opening a form per person. The rate comes
+from `Employee → Pay Rates` (permlevel 1; HR Manager, Accounts Manager, System Manager); see
+the Workforce README's "Pay rates and costing" section and ADR 0013. It is never part of the
+payroll file.
 
 ### Employee numbers
 
-The provider keys on their own number (22, 7, 17 …), which is not the ERPNext employee id.
-It lives in core `Employee.employee_number` and was null for all 15 active employees;
-`patches.seed_payroll_employee_numbers` transcribes the 16 rows of the submitted file, along
-with the four salaried classifications and the three £/$125 healthcare stipends.
+The firm keys on its own employee number, which is not the ERPNext employee id. It lives in
+core `Employee.employee_number`. A new hire has no number until somebody sets it; they still
+get a line, and the file is refused until they have one. Silently dropping somebody from a
+payroll file is the worst failure mode this module has, so it does not do that.
 
-Matching is exact on first + last name and **ambiguity is a refusal** — two employees matching
-one entry means neither is touched and the collision is logged, because a payroll number on
-the wrong person is invisible whereas a missing one is flagged in red in the report.
+Someone the firm should not be paid through this file (for example, paid elsewhere) is
+marked **Leave Off the Payroll File** on their Employee record. The period's review lists them,
+so leaving somebody off is always on purpose.
 
-A new hire will have no number until somebody sets it. They still appear in the export, with
-a blank first column, flagged. Silently dropping somebody from a payroll file is the worst
-failure mode this module has, so it does not do that.
+### Before relying on it
 
-### Do not cut over yet
+The time clock has not been used for a whole period yet. Until it has, type hourly people's
+hours on the period; the review says when the clock recorded nothing. Once a full period has
+been clocked, compare the period's lines with the hand-made figures for the same period before
+trusting the clocked hours.
 
-The acceptance criterion is that this reconciles **exactly** against a manually produced
-spreadsheet for at least one complete pay period. That is currently impossible — there are 0
-Job Intervals in production. Sequence:
-
-1. Kiosk in genuine daily use by the whole crew.
-2. One complete semi-monthly period clocked.
-3. Export it; diff it line by line against the manual sheet for that period.
-4. Only then discuss cutover.
-
-Expect the first diff to be non-zero and to be about interval boundaries rather than
-arithmetic — an interval spanning midnight into the next period is credited whole to the
-period it *started* in, matching how the manual sheet has always handled an overnight
-callout. Splitting it would be defensible, but it would silently disagree with history.
+Expect the first comparison to differ on interval boundaries rather than arithmetic: an
+interval spanning midnight into the next period is credited whole to the period it *started*
+in, matching how the manual sheet has always handled an overnight callout.
 
 ---
 

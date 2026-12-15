@@ -2504,6 +2504,62 @@ class BenchSubcommandTests(backup_tests._ScratchBench):
 		busy = self.marker_lines(self.run_script("state", STUB_PGREP_EXIT="0").stdout)[0]["busy"]
 		self.assertEqual(busy, "a bench migrate process is running")
 
+	def stub_findmnt(self):
+		"""findmnt as the VM would answer for /proc: STUB_PROC_OPTIONS, or a failure when
+		STUB_FINDMNT_EXIT is set. The call is recorded, so a test can see what was asked."""
+		findmnt = self.stubs / "findmnt"
+		findmnt.write_text(
+			"#!/usr/bin/env bash\n"
+			'printf "findmnt %s\\n" "$*" >> "$STUB_CALLS"\n'
+			'[ -z "${STUB_FINDMNT_EXIT:-}" ] || exit "$STUB_FINDMNT_EXIT"\n'
+			'printf "%s\\n" "${STUB_PROC_OPTIONS:-rw,nosuid,nodev,noexec,relatime}"\n'
+		)
+		findmnt.chmod(findmnt.stat().st_mode | stat.S_IXUSR)
+
+	def proc(self, **env):
+		result = self.run_script("state", **env)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		return self.marker_lines(result.stdout)[0]["proc"]
+
+	def test_state_says_whether_other_accounts_processes_are_hidden(self):
+		"""v1.921.0: infra/configs/proc_hidepid.sh mounts /proc with hidepid=invisible and adds a bus
+		policy that keeps systemd's process lists to root. `state` says how much of that holds, and
+		only says it: a visible /proc refuses nothing."""
+		self.stub_findmnt()
+		policy = self.tmp / "procview-systemd1.conf"
+		hidden = "rw,nosuid,nodev,noexec,relatime,gid=997,hidepid=invisible"
+		self.assertEqual(self.proc(PROC_DBUS_POLICY=str(policy)), "visible")
+		self.assertEqual(
+			self.proc(STUB_PROC_OPTIONS="rw,nosuid,nodev,noexec,relatime,hidepid=off", PROC_DBUS_POLICY=str(policy)),
+			"visible",
+		)
+		# /proc hidden, but systemd still lists every process over D-Bus.
+		self.assertEqual(self.proc(STUB_PROC_OPTIONS=hidden, PROC_DBUS_POLICY=str(policy)), "partly")
+		policy.write_text("<busconfig/>\n")
+		self.assertEqual(self.proc(STUB_PROC_OPTIONS=hidden, PROC_DBUS_POLICY=str(policy)), "hidden")
+		# The kernel's older spelling of the same mode.
+		self.assertEqual(
+			self.proc(STUB_PROC_OPTIONS="rw,relatime,hidepid=2,gid=997", PROC_DBUS_POLICY=str(policy)), "hidden"
+		)
+		# A word that only contains the option is not the option.
+		self.assertEqual(
+			self.proc(STUB_PROC_OPTIONS="rw,xhidepid=invisible", PROC_DBUS_POLICY=str(policy)), "visible"
+		)
+		self.assertIn("findmnt -n -o OPTIONS /proc", Path(self.calls).read_text())
+
+	def test_the_policy_path_is_the_one_the_script_writes(self):
+		script = (REPO_ROOT / "infra" / "configs" / "proc_hidepid.sh").read_text(encoding="utf-8")
+		self.assertIn('DBUS_DIR=${DBUS_DIR:-/etc/dbus-1/system.d}', script)
+		self.assertIn("readonly DBUS_POLICY_NAME=procview-systemd1.conf", script)
+		self.assertIn(
+			"policy=${PROC_DBUS_POLICY:-/etc/dbus-1/system.d/procview-systemd1.conf}",
+			backup_tests.SCRIPT.read_text(encoding="utf-8"),
+		)
+
+	def test_state_says_unknown_when_findmnt_cannot_answer(self):
+		self.stub_findmnt()
+		self.assertEqual(self.proc(STUB_FINDMNT_EXIT="1"), "unknown")
+
 	def test_state_refuses_a_bench_with_two_sites(self):
 		(self.bench / "sites" / "second.example").mkdir()
 		(self.bench / "sites" / "second.example" / "site_config.json").write_text("{}")

@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Sapphire Fountains and contributors
 // For license information, please see license.txt
 
-// Email campaigns (v1.924.0): a Campaigns panel on the Contact, Lead and Account (Customer) forms.
+// Email campaigns (v1.928.0): a Campaigns panel on the Contact, Lead and Account (Customer) forms.
 // One line per campaign email the record was sent, from the Campaign Recipient log, instead of a
 // Communication per email on the timeline. Only for those who can read that log (System Manager,
 // Marketing Manager). "Opened" is an indicator, not a fact: mail filters and

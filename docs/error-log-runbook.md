@@ -609,10 +609,15 @@ lock is **stale** — held by a process that no longer exists.
 ```bash
 ls -la /data/frappe-sites/erp.sapphirefountains.com/locks/
 ls -la /home/frappe/frappe-bench/config/*.lock
-ps aux | grep -E 'bench|migrate' | grep -v grep
+sudo pgrep -lf '[b]ench|[m]igrate'
 ```
 
-**Fix (stale locks only — no matching process in `ps`):**
+`sudo` matters: a VM with hidden processes ([process-privacy.md](../infra/docs/process-privacy.md))
+shows a plain account only its own, so without it every lock would look stale. `-l` prints a
+process's ID and name, never its arguments, and the brackets keep the pattern from matching
+`sudo`'s own command line.
+
+**Fix (stale locks only — no matching process in `pgrep`):**
 
 ```bash
 sudo -u frappe rm -f /data/frappe-sites/erp.sapphirefountains.com/locks/bench_migrate.lock
@@ -623,11 +628,11 @@ sudo -u frappe rm -f /home/frappe/frappe-bench/config/helpdesk_corpus_download.l
 
 ```powershell
 gcloud compute ssh frappe-erp --zone us-central1-a --command `
-  "ps aux | grep -E 'bench|migrate' | grep -v grep; ls -la /data/frappe-sites/erp.sapphirefountains.com/locks/"
+  "sudo pgrep -lf '[b]ench|[m]igrate'; ls -la /data/frappe-sites/erp.sapphirefountains.com/locks/"
 ```
 
 Deleting a lock that a running process still holds will corrupt that process's
-work. Check `ps` first, every time.
+work. Check `pgrep` first, every time.
 
 To stop the deploy overlap recurring, serialise migrates in the Cloud Build
 pipeline rather than deleting locks after the fact.

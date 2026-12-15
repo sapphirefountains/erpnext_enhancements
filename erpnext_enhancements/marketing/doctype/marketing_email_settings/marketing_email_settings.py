@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Controller for the Marketing Email Settings Single doctype (v1.923.0).
+"""Controller for the Marketing Email Settings Single doctype (v1.927.0).
 
 How campaign emails go out: the master switch, the pace, the sending window and the automatic
 stop. The sending job reads it through ``marketing.email_campaigns.sending.settings``, which holds

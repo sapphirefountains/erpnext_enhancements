@@ -432,8 +432,8 @@ erpnext_enhancements.patches.remove_accountant_workspace_manager
 # change, inside a migration. Idempotent (filtered to blank values).
 erpnext_enhancements.patches.backfill_unknown_lead_source
 # v1.241.0 WP-8 payroll: transcribe the payroll provider's employee numbers onto
-# Employee.employee_number. The Shaw & Nielsen workbook keys every row on THEIR
-# number (22, 7, 17, ...), which is not the ERPNext employee id and was null for
+# Employee.employee_number. The payroll company's file keys every row on THEIR
+# number, which is not the ERPNext employee id and was null for
 # all 15 active employees -- without it the export produces a file with a blank
 # first column that the provider cannot import. Read directly off the submitted
 # 2026-07-16..07-31 file, along with the salaried/hourly flag and the three
@@ -1832,3 +1832,17 @@ erpnext_enhancements.patches.clear_blank_assign_json
 # each declared default only where tabSingles has no row (the v1.480.0 backfill's function, without its
 # one-time policy flips). Cannot raise; safe twice.
 erpnext_enhancements.patches.backfill_time_clock_notice_defaults
+# v1.923.0 -- the personal email library (email_library.py, option P1 of docs/email-templates-plan.md, the operations
+# manager 2026-12-15). Seeds 16 starter Email Templates the Desk composer's picker offers on the record each fits
+# ("Sales - Quote follow-up" on a Quotation, "Service - Your visit is scheduled" on a maintenance visit), each ONLY
+# when no template of that name exists, so an edited one is never put back. A template whose reference DocType the
+# site lacks is skipped and named. Nothing is sent by seeding them. Cannot raise, safe twice, prints what it did.
+erpnext_enhancements.patches.seed_starter_email_templates
+# v1.925.0 -- Plan a Trip makes a hotel on the room card: the Supplier Group "Lodging" it is filed under, a leaf
+# under "All Supplier Groups". Insert-only (an existing group of that name is left alone); moves no Supplier into it.
+# Writes one production record (the operations manager approved it, 2026-12-15). Wrapped; cannot raise; safe twice.
+erpnext_enhancements.patches.seed_lodging_supplier_group
+# v1.926.0 -- personal 1-on-1 Email Templates (email_library.PERSONAL_TEMPLATES, the operations manager 2026-12-15):
+# four "Personal - ..." templates that read as a note from the sender and sign off with their own name, title and
+# phone. Each ONLY when no template of that name exists. Nothing is sent by seeding them. Cannot raise, safe twice.
+erpnext_enhancements.patches.seed_personal_email_templates
