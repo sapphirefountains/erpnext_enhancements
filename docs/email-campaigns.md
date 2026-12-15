@@ -10,8 +10,10 @@ the company already does business with, opt-out. Picked by the operations manage
 has pressed *Start sending*. No email of any kind has been sent while building this.
 
 Code: [`marketing/email_campaigns/`](../erpnext_enhancements/marketing/email_campaigns/).
-Tests: `tests/test_email_campaigns.py` (bench-free, its own CI step) and the campaign footer test
-in `tests/test_email_design.py`.
+Tests: `tests/test_email_campaigns.py` (bench-free) and the campaign footer test in
+`tests/test_email_design.py`. The suite's CI step goes into `.github/workflows/ci-suites.yml` when
+that file is split out of `ci.yml`, which is at GitHub's 500 KB limit; until then
+`tests/test_suites_are_in_ci.py` lists it as allowed to be absent.
 
 ## What part 1 adds, and what part 2 will
 
@@ -239,6 +241,18 @@ None of these is done by this change.
   stops a sending campaign if it is set later (`sending.copied_to`, which asks frappe's own
   `EmailAccount.find_outgoing` for the campaign's sender). Prod's account has none (checked
   2026-12-15). *Send a test to me* still goes; its copy carries only the tester's own link.
+- **A subject or content that looks like a file name is refused on save.** frappe 16.63.2's
+  `render_template` asks `guess_is_path` before it looks at `is_path`: one line, with a dot, whose
+  last part is `html`, `txt`, `md`, `json` or one of five other template endings, is taken for the
+  name of a file in an app. "Our spring menu.txt" as a subject would fail every run. Save refuses it
+  (`rules.file_name_problems`); one stored before that rule is rendered as text, with a line break
+  added that the subject loses again (`sending._render`).
+- **Who wrote it is compared without case or surrounding spaces**, in the approval check as in the
+  rule that keeps the creator fixed (`rules._person`). The rule lets a save store the creator
+  re-spelled, so an exact comparison would have taken the author for someone else.
+- **Unsubscribing marks a group member row stored with spaces around the address**, as the consent
+  lookups match it (`lower(trim(email))`). SQL `TRIM` takes off spaces only; tabs and line breaks
+  around an address are not matched (prod has none, checked 2026-12-15).
 - **`/email-preferences` passes its data as `ep`, not `boot`.** frappe's web pages put their own
   `boot` in the context before `get_context` runs, and `base.html` reads it for the page language,
   `frappe.boot` and `frappe.sys_defaults`.

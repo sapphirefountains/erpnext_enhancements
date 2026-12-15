@@ -201,6 +201,15 @@ def test_approval_follows_the_social_post_rule(rules):
 	assert rules.approval_problems(doc, "approver@example.com", ["Marketing Manager"], True, False)
 	assert rules.approval_problems(doc, "author@example.com", ["Marketing Manager"], True, True)
 	assert rules.approval_problems(doc, "editor@example.com", ["Marketing Manager"], True, True)
+	# The owner rule lets a save store the owner re-spelled; the approver check reads it the same way.
+	for owner in (" Author@Example.com", "AUTHOR@EXAMPLE.COM "):
+		problems = rules.approval_problems(
+			dict(doc, owner=owner), "author@example.com", ["Marketing Manager"], True, True
+		)
+		assert any("you wrote it" in p for p in problems), owner
+	edited = dict(doc, modified_by=" Editor@Example.com")
+	problems = rules.approval_problems(edited, "editor@example.com", ["Marketing Manager"], True, True)
+	assert any("you made the latest change" in p for p in problems)
 	sent = _campaign(email_sent=1, modified_by="editor@example.com")
 	assert rules.approval_problems(sent, "approver@example.com", ["Marketing Manager"], True, True)
 	approved = _campaign(custom_campaign_status="Approved", modified_by="editor@example.com")
@@ -511,6 +520,13 @@ class FakeDB:
 				for r in self.tables["Contact Email"]
 				if _matches(q, "email_id", r["email_id"], wanted)
 			]
+		if q.startswith("select name from `tabEmail Group Member` where unsubscribed = 0 and"):
+			wanted = {_ci(values["email"])}
+			return [
+				r["name"]
+				for r in self.tables["Email Group Member"]
+				if r["unsubscribed"] == 0 and _matches(q, "email", r["email"], wanted)
+			]
 		if q.startswith("select email from `tabEmail Group Member` where unsubscribed = 1 and"):
 			wanted = {_ci(e) for e in values["emails"]}
 			return [
@@ -697,7 +713,14 @@ def install_frappe_stub():
 
 	def render_template(template, context=None, is_path=None, safe_render=True, **k):
 		assert is_path is False, "user-written content must never be taken for a template path"
-		return jenv.from_string(template or "").render(**(context or {}))
+		# frappe 16.63.2 reads a file whenever guess_is_path says so, whatever is_path is.
+		text = template or ""
+		assert not (
+			"\n" not in text
+			and "." in text
+			and text.rsplit(".")[-1] in ("html", "css", "scss", "py", "md", "json", "js", "xml", "txt")
+		), f"frappe would read this as a file name: {text!r}"
+		return jenv.from_string(text).render(**(context or {}))
 
 	def throw(message, exc=ValidationError, title=None):
 		raise exc(message)
@@ -935,6 +958,16 @@ def test_one_unsubscribed_record_refuses_the_address(env):
 	assert env.consent.consent_by_address(["lee@example.com"]) == {"lee@example.com": "Not asked"}
 
 
+def test_an_unsubscribe_marks_a_member_row_stored_with_spaces(env):
+	_people(env.db)
+	env.db.tables["Email Group Member"].append(
+		{"name": "EGM-4", "email": " Pat@Example.com ", "unsubscribed": 0}
+	)
+	changed = env.consent.unsubscribe("pat@example.com", "One-click unsubscribe", campaign="NEWS-1")
+	assert changed["members"] == 3
+	assert [m["unsubscribed"] for m in env.db.tables["Email Group Member"]] == [1, 1, 0, 1]
+
+
 def test_an_unsubscribe_sets_every_record_and_never_the_global_list(env):
 	_people(env.db)
 	changed = env.consent.unsubscribe(
@@ -950,6 +983,7 @@ def test_an_unsubscribe_sets_every_record_and_never_the_global_list(env):
 		assert row["custom_marketing_email_on"] == NOW
 	assert [m["unsubscribed"] for m in env.db.tables["Email Group Member"]] == [1, 1, 0]
 	assert env.db.tables["Email Unsubscribe"] == []
+	assert env.db.tables["Email Group Member"][0]["email"] == "pat@example.com"
 	assert not any(i.get("doctype") == "Email Unsubscribe" for i in env.frappe.inserted)
 	notes = [i for i in env.frappe.inserted if i["doctype"] == "Comment"]
 	assert len(notes) == 4 and "NEWS-1" in notes[0]["content"]
@@ -1788,6 +1822,57 @@ def test_the_hourly_run_never_starts_a_campaign_and_clears_its_schedule(env, mon
 		doc.queue_all()
 		assert (doc.schedule_sending, doc.schedule_send) == (0, None), status
 		assert "campaigns are not scheduled" in doc.comments[-1]
+
+
+@pytest.mark.parametrize(
+	"text,looks",
+	[
+		("menu.txt", True),
+		("Our spring menu.html", True),
+		("See you at the show. Bring a friend.md", True),
+		("Version 2.json", True),
+		("Spring news", False),
+		("Spring news.", False),
+		("Prices in 2026.5 are in", False),
+		("menu.txt\nmore", False),
+		("menu.pdf", False),
+		("", False),
+		(None, False),
+	],
+)
+def test_text_that_frappe_would_take_for_a_file_name(rules, text, looks):
+	# frappe 16.63.2 guess_is_path: one line, a dot, and a template ending after the last dot.
+	assert rules.looks_like_a_file_name(text) is looks
+
+
+def test_a_save_refuses_a_subject_or_content_that_looks_like_a_file_name(env):
+	for field, value in (("subject", "Our spring menu.txt"), ("message", "templates/emails/x.html")):
+		doc = _newsletter(env, **_campaign(**{field: value}))
+		doc.get_doc_before_save = lambda: FakeDoc(**_campaign())
+		with pytest.raises(ValidationError, match="looks like a file name"):
+			doc.validate()
+	doc = _newsletter(env, **_campaign(subject="Our spring menu.txt is here"))
+	doc.get_doc_before_save = lambda: FakeDoc(**_campaign())
+	doc.validate()
+	# Only the field the content type sends as written: Markdown becomes HTML first.
+	assert env.rules.file_name_problems({"content_type": "HTML", "message_html": "x.html"})
+	assert not env.rules.file_name_problems({"content_type": "HTML", "message": "x.html"})
+	assert not env.rules.file_name_problems({"content_type": "Markdown", "message_md": "menu.md"})
+
+
+def test_a_stored_file_name_subject_is_sent_as_written(env):
+	# One saved before the rule, or by a path that skipped validate: rendered as text, never as a file.
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env)
+	doc.subject = "News for {{ first_name }} in menu.txt"
+	doc.message = "<p>Hi {{ first_name }}, the menu is in menu.html"
+	person = env.consent.people(["pat@example.com"])["pat@example.com"]
+	subject, body = env.sending.render_for(
+		doc, "pat@example.com", person, "Not asked", env.sending.settings()
+	)
+	assert subject == "News for Pat in menu.txt"
+	assert "Hi Pat, the menu is in menu.html" in body
 
 
 def test_a_save_cannot_schedule_a_campaign(env):

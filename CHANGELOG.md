@@ -78,10 +78,12 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
   to it.
 - **`email_style.wrap(..., campaign=...)`** and the campaign footer in `templates/emails/_shell.html`.
   Every other email renders exactly as before.
-- `tests/test_email_campaigns.py`, a bench-free pytest suite with its own CI step. It covers the consent
+- `tests/test_email_campaigns.py`, a bench-free pytest suite. It covers the consent
   rules, signing, both endpoints, header folding, rendering and queueing, every Newsletter action, the
   settings, and the wiring in `hooks.py` and the fixtures. `tests/test_email_design.py` gains a footer
-  case.
+  case. Its CI step is added to `.github/workflows/ci-suites.yml` at merge, because `ci.yml` is at
+  GitHub's 500 KB workflow-file limit; `tests/test_suites_are_in_ci.py` allows it to be absent until
+  then.
 
 ### Notes
 
@@ -126,6 +128,14 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
     stopped or short campaign.
   - **`/email-preferences` passes its data as `ep`.** Using `boot` replaced frappe's own page boot,
     leaving `<html lang>` empty and `frappe.sys_defaults` undefined.
+  - **A subject or content that looks like a file name is refused on save, and rendered as text if
+    one is already stored.** frappe 16.63.2's `render_template` takes one line ending in `.html`,
+    `.txt` and seven other template endings for the name of a file, whatever `is_path` says, so such
+    a subject would have failed every sending run.
+  - **The approval check compares who wrote the campaign without case or surrounding spaces**, as
+    the rule that keeps the creator fixed does.
+  - **An unsubscribe marks a group member row stored with spaces around the address**, matched as
+    the consent lookups match it.
 - **No backfill patch, on purpose.** Custom Fields from fixtures sync after patches run, so a patch in
   the same migrate cannot see the new columns. A new Select column with a default on a normal doctype
   is filled for every existing row by the `ALTER` itself. The consent check also treats a ticked box as
