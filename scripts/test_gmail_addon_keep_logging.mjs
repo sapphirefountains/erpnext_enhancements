@@ -18,6 +18,7 @@
  *   asks ERPNext to `unwatch` it and says why; one whose destination the person can no longer open,
  *   or whose record now belongs to another Account (`reachable: false`), sends nothing;
  * - a closed destination is named as closed, and still caught up on open;
+ * - a kept-logged thread in Spam is never logged on open (no log, no body), and the card says why;
  * - no other redraw catches up (Find, picking an Account), and a thread with nothing new sends no log;
  * - when ERPNext ends the watch (a record the person can no longer open, an email that failed to
  *   land), or refuses, the card says so and still draws, and what did land is still uploaded;
@@ -34,6 +35,7 @@ import { buttons, cardOf, event, field, items, loadAddon, message, plain, texts,
 let answers = {};
 let sent = [];
 let thread = [message("m1"), message("m2")];
+let inSpam = false;
 
 const addon = loadAddon({
 	onFetch(body) {
@@ -42,6 +44,7 @@ const addon = loadAddon({
 		return typeof answer === "function" ? answer(body.payload) : answer;
 	},
 	messages: () => thread,
+	spam: () => inSpam,
 });
 
 const actions = () => sent.map((b) => b.action);
@@ -308,6 +311,35 @@ card = addon.onGmailMessageOpen(event())[0];
 assert.deepEqual(actions(), ["lookup", "log", "lookup"], "a closed record is caught up on open");
 assert.equal(payloadOf("log").messages[2].body_html, "<p>New</p>");
 assert.equal(payloadOf("log").hourly, undefined, "as a catch-up on open, not an hourly log");
+
+// A thread in Spam is never kept logged on open: Gmail flagged it, and nobody clicked. No log, no
+// body; the card says why, and Log is still there for the person to press.
+inSpam = true;
+thread = [message("m1"), message("m2"), message("m3", { getBody: () => "<p>Wire the deposit here</p>" })];
+answers = {
+	lookup: lookup({
+		mine_count: 2,
+		new_count: 1,
+		watch: WATCH,
+		messages: [
+			{ message_id: "m1@acme.example", state: "logged", mine: true },
+			{ message_id: "m2@acme.example", state: "logged", mine: true },
+			{ message_id: "m3@acme.example", state: "new", mine: false },
+		],
+	}),
+	log: () => assert.fail("a thread in Spam must not be logged on open"),
+};
+sent = [];
+card = addon.onGmailMessageOpen(event())[0];
+assert.deepEqual(actions(), ["lookup"], "nothing but the headers-only lookup");
+assert.equal(sent[0].payload.messages[2].body_html, undefined, "no body travels");
+assert.ok(texts(card).includes("This thread is in Spam, so its new emails are not kept logged. Press Log if they are real."));
+assert.ok(buttons(card).some((b) => b.fn === "onLog"), "Log is still offered");
+// Refresh is a catch-up too, and skips it the same way.
+sent = [];
+addon.onRefresh(event({}, { account: "ACME" }));
+assert.deepEqual(actions(), ["lookup"]);
+inSpam = false;
 
 // --- 6. Stop, from the thread and from home; Undo -----------------------------------------------------
 

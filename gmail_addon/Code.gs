@@ -430,7 +430,12 @@ function draftRecipients_(e) {
 function threadCard_(e, account, notice, browse, catchUp) {
   var thread = readThread_(e, false);
   var r = lookup_(thread, account);
-  if (catchUp && r.ok && r.watch) {
+  if (catchUp && r.ok && r.watch && thread.spam) {
+    // Keep logging logs without a click, so it never logs a thread in Spam: a spoofed reply Gmail
+    // flagged must not land on a customer's record because the thread was opened. Log stays a click.
+    var spam = "This thread is in Spam, so its new emails are not kept logged. Press Log if they are real.";
+    notice = notice ? spam + " " + notice : spam;
+  } else if (catchUp && r.ok && r.watch) {
     // Keep logging: the new emails go first, so the card below shows them as logged.
     var caught = catchUp_(thread, r, { hourly: false, uploadSeconds: CATCH_UP_UPLOAD_SECONDS });
     if (caught.notice) notice = notice ? caught.notice + " " + notice : caught.notice;
@@ -967,7 +972,8 @@ function readThread_(e, withBodies) {
   var gmail = thread.getMessages().filter(function (m) { return !m.isDraft() && !m.isInTrash(); });
   var messages = gmail.map(describeMessage_);
   if (withBodies) addBodies_(messages, gmail);
-  return { id: thread.getId(), subject: thread.getFirstMessageSubject(), messages: messages, gmail: gmail };
+  // A GmailMessage cannot say whether it is Spam; its thread can. Keep logging reads it (threadCard_).
+  return { id: thread.getId(), subject: thread.getFirstMessageSubject(), messages: messages, gmail: gmail, spam: thread.isInSpam() };
 }
 
 function describeMessage_(m) {

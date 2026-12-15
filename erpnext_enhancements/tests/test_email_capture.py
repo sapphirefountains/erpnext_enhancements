@@ -1497,6 +1497,65 @@ def test_the_error_log_never_gets_the_requests_email_text(env, monkeypatch):
 	assert logged[0]["message"] == "Email capture: the add-on's request failed"
 
 
+def test_a_message_that_fails_to_land_logs_no_email_text(env, world, monkeypatch):
+	"""The likelier failure than a refused request, and in the hourly check it runs unattended: an
+	email that raises while landing. Its frames hold ``m`` and ``messages``, the emails themselves."""
+	asked, logged = [], []
+	env.frappe.get_traceback = lambda with_context=False: asked.append(with_context) or "Traceback: KeyError"
+	env.frappe.log_error = lambda *a, **k: logged.append(k)
+
+	def crash(*a, **k):
+		raise KeyError("subject")
+
+	monkeypatch.setattr(env.capture, "_land_message", crash)
+	out = env.capture.log_thread(STAFF, _settings_cfg(env), "t1", _thread()[1:], "ACME")
+	assert out["results"][0]["state"] == "error"
+	assert asked == [False], "the traceback is asked for without its frames' variables"
+	assert logged == [
+		{"title": "Email capture: a message could not be logged", "message": "Traceback: KeyError"}
+	]
+	# And the disabled-user hook, which holds the User.
+	asked.clear()
+	logged.clear()
+	monkeypatch.setattr(env.capture, "stop_watching", lambda filters: crash())
+	env.capture.on_user_update(_Dict(name=STAFF, enabled=0))
+	assert asked == [False] and logged[0]["message"] == "Traceback: KeyError"
+
+
+def test_every_error_log_of_email_capture_goes_through_log_failure():
+	"""A ``log_error`` with no message logs every frame's variables in developer mode, and on the
+	capture path they are emails. So no capture file calls it but ``log_failure``."""
+	files = [
+		API_PY,
+		APP / "crm_enhancements" / "email_capture.py",
+		APP / "crm_enhancements" / "email_capture_rules.py",
+	]
+	files += sorted(
+		path
+		for name in (
+			"captured_email",
+			"email_capture_settings",
+			"email_capture_user",
+			"watched_email_thread",
+			"withdrawn_email",
+		)
+		for path in (APP / "crm_enhancements" / "doctype" / name).glob("*.py")
+	)
+	assert len(files) > 5
+	callers = []
+	for path in files:
+		tree = ast.parse(path.read_text(encoding="utf-8"))
+		for fn in ast.walk(tree):
+			if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+				continue
+			for node in ast.walk(fn):
+				if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "log_error":
+					callers.append((path.name, fn.name))
+	assert callers == [("email_capture.py", "log_failure")]
+	body = (APP / "crm_enhancements" / "email_capture.py").read_text(encoding="utf-8")
+	assert "frappe.log_error(title=title, message=frappe.get_traceback(with_context=False) or title)" in body
+
+
 # ------------------------------------------------------------------------------------- shape
 
 

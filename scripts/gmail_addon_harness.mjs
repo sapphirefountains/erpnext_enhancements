@@ -161,14 +161,16 @@ export function userProperties(store) {
 
 /**
  * Load Code.gs. `onFetch(body)` answers each ERPNext call; `messages()` is the open thread's
- * messages, asked for on every read so a test can add one; `threadId` is the open thread's Gmail ID;
- * `userProps` is the person's UserProperties; `globals` adds or replaces services.
+ * messages, asked for on every read so a test can add one; `spam()` says whether that thread is in
+ * Spam; `threadId` is the open thread's Gmail ID; `userProps` is the person's UserProperties;
+ * `globals` adds or replaces services.
  */
-export function loadAddon({ onFetch, messages = () => [message("m1"), message("m2")], threadId = "thread-1", userProps = {}, globals = {} }) {
+export function loadAddon({ onFetch, messages = () => [message("m1"), message("m2")], spam = () => false, threadId = "thread-1", userProps = {}, globals = {} }) {
 	const thread = {
 		getId: () => threadId,
 		getFirstMessageSubject: () => "Pump quote [PRJ-00010]",
 		getMessages: () => messages(),
+		isInSpam: () => spam(),
 	};
 	const respond = (req, url) => {
 		const value = onFetch(JSON.parse(req.payload), url);
