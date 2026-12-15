@@ -327,7 +327,7 @@ link to the report instead.
 
 ## Personal email: templates and signatures
 
-Everything above is mail **the app** sends. Since v1.921.0 there is also a small kit for mail a
+Everything above is mail **the app** sends. Since v1.923.0 there is also a small kit for mail a
 **person** writes to a customer themselves, which is most customer mail: staff write from Gmail
 (options P1, P2 and S1 of [`email-templates-plan.md`](email-templates-plan.md), picked on
 2026-12-15). It is deliberately *not* the shell: a person's email carries no letterhead, no stripe
@@ -352,7 +352,7 @@ supply what a record does not hold directly. Each returns text and never raises:
 | `ee_person(person, part="first")` | A member of staff on the record, a User (`technician`) or an Employee (`custom_project_owner`); empty when the field is |
 | `ee_date(value, with_time=False)` | `Wednesday, March 3`; the year when it is not this year; ` at 2:30 PM` with `with_time` |
 | `ee_project(project, number=None)` | (existing) `PRJ-00769 · Sample Plaza Fountain` |
-| `ee_sign_off()` | (v1.925.0) The personal templates' sign-off, inside `<p>`: the sender's full name, title and phone on separate lines, or their first name alone when the draft already carries their signature. Escaped |
+| `ee_sign_off()` | (v1.926.0) The personal templates' sign-off, after the closing word and a `<br>`: the sender's full name, title and phone on separate lines, or their first name alone when the draft already carries their signature. Escaped |
 
 **Rules for a personal template**, each checked by `tests/test_email_library.py`:
 
@@ -376,7 +376,7 @@ formatting; no logo, because most clients show an image in a signature as an att
 The server draws the HTML every time; the save endpoint takes only the typed values, and only for the
 caller's own User.
 
-**The templates in Gmail** (v1.922.0, option P2). The email capture add-on offers the same library
+**The templates in Gmail** (v1.924.0, option P2). The email capture add-on offers the same library
 where staff actually write: **Reply with a template** on an open thread opens a Gmail reply draft
 holding the template, and **Insert a template** in the compose window puts it at the cursor (and, if
 ticked, sets the subject). ERPNext renders it, as the person, against a record of the thread's
@@ -389,13 +389,16 @@ is sent; the person edits the draft and sends it, or does not. The code is
 `crm_enhancements/addon_templates.py`; the setup is in
 [`customer-email-capture.md`](customer-email-capture.md), section 7.
 
-**Personal 1-on-1 templates** (v1.925.0). Four more, grouped as **Personal** in both pickers
+**Personal 1-on-1 templates** (v1.926.0). Four more, grouped as **Personal** in both pickers
 (`email_library.PERSONAL_TEMPLATES`, seeded insert-only by `patches/seed_personal_email_templates.py`):
-after a visit or call, checking in on a quote, a thank-you when a job is done, and finding a time to
+after a visit or call, checking in on a quote, a thank-you for a job, and finding a time to
 visit. The operations manager asked for emails that read as a note from the person, not as a
 mailing, so beyond the rules above each one is held, by `tests/test_email_library.py`, to the shape
-of a letter: the greeting first; short paragraphs (45 words at most, 130 in all); a closing word on
-its own line; and last the sender's own sign-off, `<p>{{ ee_sign_off() }}</p>`. Never a team or
+of a letter: the greeting first; short paragraphs (45 words at most, 130 in all); and last the closing
+word with the sender's own sign-off under it, `<p>Thanks,<br>{{ ee_sign_off() }}</p>`. One paragraph,
+not two, so an empty sign-off (Administrator, or a user with no name) leaves no empty paragraph. The
+quote and thank-you wording claims nothing the record may not bear out: Gmail offers draft Quotations
+and Projects of any status, so neither says "the quote I sent" or "now that it is finished". Never a team or
 company sign-off, and no bold, link or button. The sign-off says the person's full name, title and
 phone, one per line, unless the draft will carry their signature anyway, so the two never say the
 same thing twice:
@@ -615,5 +618,5 @@ be reverted by the next migrate rather than persisting — see the note in
   want it.
 - **Stock ERPNext `Email Template` records** (7, e.g. Request For Quote, Leave Approval)
   are untouched framework defaults.
-- **The personal starter templates** (16, v1.921.0, and 4 personal 1-on-1 ones, v1.925.0) carry no
+- **The personal starter templates** (16, v1.923.0, and 4 personal 1-on-1 ones, v1.926.0) carry no
   chrome on purpose: a person's email is not a notification. See [Personal email](#personal-email-templates-and-signatures).

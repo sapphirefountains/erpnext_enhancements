@@ -1,14 +1,14 @@
 # Gmail add-on: ERPNext email capture
 
 The source of the Google Workspace add-on that logs a Gmail thread to ERPNext with one click, and
-(since v1.922.0) puts an ERPNext Email Template into a Gmail draft. It is
+(since v1.924.0) puts an ERPNext Email Template into a Gmail draft. It is
 not part of the Frappe app and is not deployed by this repository's pipeline: the operations manager
 pastes these two files into an Apps Script project, once, and again whenever they change.
 
 | File | What it is |
 |---|---|
 | `appsscript.json` | The manifest: the seven OAuth scopes, the two ERPNext sites Apps Script may call, and the Gmail triggers (the open-thread panel and the compose window's **Insert a template**). |
-| `Code.gs` | The panel: reads the open thread, asks ERPNext where it would land, logs it, uploads attachments, undo and move. **Reply with a template** and **Insert a template**: ERPNext renders a template against a record of the thread's Account, and the add-on writes it into a draft. A personal template (v1.925.0) signs in full on a reply draft; **Insert** asks, with a remembered tick, because the draft may already hold the person's Gmail signature. |
+| `Code.gs` | The panel: reads the open thread, asks ERPNext where it would land, logs it, uploads attachments, undo and move. **Reply with a template** and **Insert a template**: ERPNext renders a template against a record of the thread's Account, and the add-on writes it into a draft. A personal template (v1.926.0) signs in full on a reply draft; **Insert** asks, with a remembered tick, because the draft may already hold the person's Gmail signature. |
 
 - **Setup, step by step:** [`docs/customer-email-capture.md`](../docs/customer-email-capture.md),
   section 7.
@@ -39,4 +39,4 @@ Rules for changing these files:
 compose trigger, the absence of anything that looks like a secret, and that the code never sends.
 
 **Changing the scopes of an installed add-on** is a Google-side step as well as a paste: see
-`docs/customer-email-capture.md`, section 7, "Already installed before v1.922.0".
+`docs/customer-email-capture.md`, section 7, "Already installed before v1.924.0".

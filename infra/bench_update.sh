@@ -892,6 +892,33 @@ versions_json() {
 	printf '{%s}' "$out"
 }
 
+# Whether each account's processes are kept out of sight of the other accounts on this VM
+# (v1.921.0, infra/configs/proc_hidepid.sh, runbook infra/docs/process-privacy.md):
+#   hidden   /proc is mounted with hidepid, and the bus policy keeps systemd's process lists to root;
+#   partly   /proc is hidden, but the bus policy is missing, so systemd still lists them to anyone;
+#   visible  /proc is not hidden;
+#   unknown  findmnt cannot say.
+# Only reported: nothing refuses on it. PROC_DBUS_POLICY moves the policy's path for the tests.
+proc_privacy() {
+	local opts policy=${PROC_DBUS_POLICY:-/etc/dbus-1/system.d/procview-systemd1.conf}
+	opts=$(run findmnt -n -o OPTIONS /proc 2>/dev/null) || {
+		printf unknown
+		return 0
+	}
+	case ",$opts," in
+	*,hidepid=invisible,* | *,hidepid=2,*) ;;
+	*)
+		printf visible
+		return 0
+		;;
+	esac
+	if [ -f "$policy" ]; then
+		printf hidden
+	else
+		printf partly
+	fi
+}
+
 # Read-only. The bench's own state as one JSON line, then ERPNext's. The locks are only looked at:
 # each held for an instant and let go before anything else runs.
 state() {
@@ -913,12 +940,13 @@ state() {
 	# app_commit: the commit of this app the bench runs (v1.877.0). A prod deploy compares it with the
 	# commit that was approved (infra/cloudbuild-deploy.yaml), and the automatic update holds while it
 	# is not the commit the update's own pre-flight reads (infra/upstream_auto.py).
-	printf '%s{"kind":"bench","site":"%s","lock":"%s","busy":"%s","bench_run":"%s","app_commit":"%s","apps":{"frappe":{"version":"%s","commit":"%s"},"erpnext":{"version":"%s","commit":"%s"}},"dirty":{"frappe":%s,"erpnext":%s},"units":%s,"upstream":%s,"versions":%s}\n' \
+	# proc: whether other accounts' processes are hidden (proc_privacy, v1.921.0).
+	printf '%s{"kind":"bench","site":"%s","lock":"%s","busy":"%s","bench_run":"%s","app_commit":"%s","apps":{"frappe":{"version":"%s","commit":"%s"},"erpnext":{"version":"%s","commit":"%s"}},"dirty":{"frappe":%s,"erpnext":%s},"units":%s,"upstream":%s,"versions":%s,"proc":"%s"}\n' \
 		"$MARKER" "$site" "$lock" "$busy" "$run_version" "$(app_commit_or_blank erpnext_enhancements)" \
 		"$(app_version_or_blank frappe)" "$(app_commit_or_blank frappe)" \
 		"$(app_version_or_blank erpnext)" "$(app_commit_or_blank erpnext)" \
 		"$(dirty_json frappe)" "$(dirty_json erpnext)" \
-		"$(units_json)" "$(upstream_json)" "$(versions_json)"
+		"$(units_json)" "$(upstream_json)" "$(versions_json)" "$(proc_privacy)"
 	run bench --site "$site" execute "$AGENT.state"
 }
 

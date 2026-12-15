@@ -571,7 +571,7 @@ doctype_js = {
 	# link buttons, its reading indicator, and the line saying a source is reference material, not
 	# approved knowledge. The doctype folder holds no .js (the double-load note above).
 	"Knowledge Source": "public/js/knowledge_base/knowledge_source.js",
-	# v1.921.0 -- the staff email signature (email_library.py, option S1 of
+	# v1.923.0 -- the staff email signature (email_library.py, option S1 of
 	# docs/email-templates-plan.md): an Email signature button on the person's own User form that
 	# draws the house signature from their User and Employee records, lets them fill a missing phone
 	# or title, and copies it for Gmail or saves it as their ERPNext email_signature. Wrapped in an
@@ -3134,7 +3134,7 @@ jinja = {
 		# claimed a draft every time over a row that was always empty when it rendered
 		# (sapphire_maintenance/visit_billing.py says why). {% set billing = ee_visit_billing(doc) %}.
 		"erpnext_enhancements.email_style.ee_visit_billing",
-		# v1.921.0: the personal email library's merge helpers (email_library.py, option P1 of
+		# v1.923.0: the personal email library's merge helpers (email_library.py, option P1 of
 		# docs/email-templates-plan.md), for the starter Email Templates the composer's picker offers.
 		# A template renders with the record's fields as top-level names, so they take doctype and
 		# name: ee_greeting_name(doctype, name) is the contact's first name after a read check, else
@@ -3145,7 +3145,7 @@ jinja = {
 		"erpnext_enhancements.email_style.ee_sender_phone",
 		"erpnext_enhancements.email_style.ee_person",
 		"erpnext_enhancements.email_style.ee_date",
-		# v1.925.0: the personal 1-on-1 templates' sign-off, <p>{{ ee_sign_off() }}</p>: the sender's full
+		# v1.926.0: the personal 1-on-1 templates' sign-off, <p>Thanks,<br>{{ ee_sign_off() }}</p>: the sender's full
 		# name, title and phone, or their first name when the draft already carries their signature (the
 		# Gmail add-on's tick, else whether they have an ERPNext email signature). Escaped; never raises.
 		"erpnext_enhancements.email_style.ee_sign_off",

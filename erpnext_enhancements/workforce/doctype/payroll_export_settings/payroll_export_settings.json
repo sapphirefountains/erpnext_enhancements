@@ -1,0 +1,245 @@
+{
+ "actions": [],
+ "creation": "2026-12-15 12:00:00.000000",
+ "description": "What the payroll company's employer timesheet CSV needs that ERPNext does not otherwise hold: the firm and client codes, how hours are rounded, which time off is paid, which holidays are paid, and when the pay date falls.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "firm_section",
+  "firm_name",
+  "firm_code",
+  "column_break_firm",
+  "employer_name",
+  "client_code",
+  "pay_schedule",
+  "hours_section",
+  "hours_rounding",
+  "salaried_period_hours",
+  "column_break_hours",
+  "salaried_time_off",
+  "pay_date_offset_days",
+  "pto_section",
+  "pto_hours_per_day",
+  "pto_vacation",
+  "pto_sick",
+  "column_break_pto",
+  "pto_bereavement",
+  "pto_jury_duty",
+  "pto_other",
+  "holiday_section",
+  "paid_holiday_list",
+  "holiday_hours_per_day",
+  "column_break_holiday",
+  "holiday_hours_for",
+  "export_section",
+  "allow_export_with_problems"
+ ],
+ "fields": [
+  {
+   "description": "Exactly as the firm's template prints them. The file is refused while any of these is blank.",
+   "fieldname": "firm_section",
+   "fieldtype": "Section Break",
+   "label": "Payroll Company"
+  },
+  {
+   "description": "Row 1 of the file, after \"Firm:\".",
+   "fieldname": "firm_name",
+   "fieldtype": "Data",
+   "label": "Firm Name"
+  },
+  {
+   "description": "Letters and digits only. Written in double quotes, as the firm does.",
+   "fieldname": "firm_code",
+   "fieldtype": "Data",
+   "label": "Firm Code"
+  },
+  {
+   "fieldname": "column_break_firm",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Row 2 of the file, after \"Employer:\".",
+   "fieldname": "employer_name",
+   "fieldtype": "Data",
+   "label": "Employer Name"
+  },
+  {
+   "description": "Letters and digits only. Written in double quotes, as the firm does.",
+   "fieldname": "client_code",
+   "fieldtype": "Data",
+   "label": "Client Code"
+  },
+  {
+   "default": "Twice a Month (Semi-Monthly)",
+   "fieldname": "pay_schedule",
+   "fieldtype": "Data",
+   "label": "Pay Schedule"
+  },
+  {
+   "fieldname": "hours_section",
+   "fieldtype": "Section Break",
+   "label": "Hours"
+  },
+  {
+   "default": "Exact",
+   "description": "Exact keeps the clocked seconds and rounds each person's period total to 0.01 h. The other two round each clocked interval, half up.",
+   "fieldname": "hours_rounding",
+   "fieldtype": "Select",
+   "label": "Rounding",
+   "options": "Exact\nNearest quarter hour\nNearest 6 minutes"
+  },
+  {
+   "default": "86.67",
+   "description": "Regular hours for a salaried employee each period: 2080 a year over 24 periods.",
+   "fieldname": "salaried_period_hours",
+   "fieldtype": "Float",
+   "label": "Salaried Hours per Period",
+   "precision": "2"
+  },
+  {
+   "fieldname": "column_break_hours",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Leave Reg at the full period",
+   "description": "Leave Reg at the full period: a salaried row always shows the full hours, with PTO and Holiday blank. Take them out of Reg: PTO and holiday hours are filled in and Reg is reduced so the row still adds up to the full period.",
+   "fieldname": "salaried_time_off",
+   "fieldtype": "Select",
+   "label": "Salaried Time Off",
+   "options": "Leave Reg at the full period\nTake PTO and holiday hours out of Reg"
+  },
+  {
+   "default": "3",
+   "description": "A new period's pay date is this many days after its last day, moved back to the business day before when it falls on a weekend or a paid holiday. Editable on each period.",
+   "fieldname": "pay_date_offset_days",
+   "fieldtype": "Int",
+   "label": "Pay Date: Days After Period End"
+  },
+  {
+   "description": "PTO hours come from approved Time Off Requests: each weekday in the period that is not a paid holiday counts this many hours, a half day half of it. Unpaid time off never counts.",
+   "fieldname": "pto_section",
+   "fieldtype": "Section Break",
+   "label": "Paid Time Off"
+  },
+  {
+   "default": "8",
+   "fieldname": "pto_hours_per_day",
+   "fieldtype": "Float",
+   "label": "PTO Hours per Day",
+   "precision": "2"
+  },
+  {
+   "default": "1",
+   "fieldname": "pto_vacation",
+   "fieldtype": "Check",
+   "label": "Vacation Is Paid"
+  },
+  {
+   "default": "1",
+   "fieldname": "pto_sick",
+   "fieldtype": "Check",
+   "label": "Sick Is Paid"
+  },
+  {
+   "fieldname": "column_break_pto",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "fieldname": "pto_bereavement",
+   "fieldtype": "Check",
+   "label": "Bereavement Is Paid"
+  },
+  {
+   "default": "1",
+   "fieldname": "pto_jury_duty",
+   "fieldtype": "Check",
+   "label": "Jury Duty Is Paid"
+  },
+  {
+   "default": "1",
+   "fieldname": "pto_other",
+   "fieldtype": "Check",
+   "label": "Other Is Paid"
+  },
+  {
+   "fieldname": "holiday_section",
+   "fieldtype": "Section Break",
+   "label": "Paid Holidays"
+  },
+  {
+   "description": "The days the company pays as holidays. Blank: no holiday hours are filled in. A holiday on a Saturday or Sunday counts nothing, so list the observed weekday.",
+   "fieldname": "paid_holiday_list",
+   "fieldtype": "Link",
+   "label": "Paid Holiday List",
+   "options": "Holiday List"
+  },
+  {
+   "default": "8",
+   "fieldname": "holiday_hours_per_day",
+   "fieldtype": "Float",
+   "label": "Holiday Hours per Day",
+   "precision": "2"
+  },
+  {
+   "fieldname": "column_break_holiday",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Full-time hourly",
+   "description": "Who gets holiday hours. Full-time reads the Employee's Employment Type. Salaried rows get them only when Salaried Time Off takes them out of Reg.",
+   "fieldname": "holiday_hours_for",
+   "fieldtype": "Select",
+   "label": "Holiday Hours For",
+   "options": "Full-time hourly\nAll hourly"
+  },
+  {
+   "fieldname": "export_section",
+   "fieldtype": "Section Break",
+   "label": "Export"
+  },
+  {
+   "default": "0",
+   "description": "Off: the file cannot be downloaded while time in the period is still open or waiting for approval, or someone has no payroll number. On: those are listed as warnings and the download goes ahead.",
+   "fieldname": "allow_export_with_problems",
+   "fieldtype": "Check",
+   "label": "Allow Export With Problems"
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-15 13:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Workforce",
+ "name": "Payroll Export Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "print": 1,
+   "read": 1,
+   "role": "HR Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "print": 1,
+   "read": 1,
+   "role": "Accounts Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

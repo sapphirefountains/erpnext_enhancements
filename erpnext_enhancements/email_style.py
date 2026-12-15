@@ -567,7 +567,7 @@ def ee_project(project, number=None):
 	return project_label(project, number)
 
 
-# v1.921.0: the merge helpers of the personal email library (email_library.py, option P1 of
+# v1.923.0: the merge helpers of the personal email library (email_library.py, option P1 of
 # docs/email-templates-plan.md). An Email Template is rendered with the record's fields as top-level
 # names, so these take `doctype` and `name` rather than a doc. Each returns text and never raises:
 # a raise is an empty composer for the person who picked the template.
@@ -600,7 +600,8 @@ def ee_person(person, part="first"):
 
 
 def ee_sign_off():
-	"""``<p>{{ ee_sign_off() }}</p>``: how the person writing signs a personal template (v1.925.0).
+	"""``<p>Thanks,<br>{{ ee_sign_off() }}</p>``: how the person writing signs a personal template
+	(v1.926.0).
 	Their full name, title and phone on separate lines, or their first name alone when the draft
 	already carries their signature. Escaped HTML; never raises; never a company name."""
 	from erpnext_enhancements.email_library import sign_off
