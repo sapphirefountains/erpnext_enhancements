@@ -2021,7 +2021,15 @@ class WiringTests(unittest.TestCase):
 	def test_the_build_file_runs_the_script_with_settings_from_substitutions(self):
 		text = AUTO_YAML.read_text(encoding="utf-8")
 		block = backup_tests._script_block(AUTO_YAML)
-		self.assertIn("exec python3 infra/upstream_auto.py run", block)
+		# google/cloud-sdk:latest has no python3 on PATH (v1.927.2): the step falls back to the Python
+		# gcloud runs on, and never names a bare python3 it may not have.
+		self.assertIn(
+			"PY=$(command -v python3 || gcloud info --format='value(basic.python_location)')\n"
+			'test -n "$$PY"\n'
+			'exec "$$PY" infra/upstream_auto.py run\n',
+			block,
+		)
+		self.assertNotIn("exec python3", block)
 		self.assertNotIn("$_", block, "a substitution must reach the script as an environment variable")
 		for env in (
 			"PROJECT_ID=$PROJECT_ID",
@@ -2048,6 +2056,28 @@ class WiringTests(unittest.TestCase):
 			return
 		parsed = yaml.safe_load(text)
 		self.assertEqual(parsed["steps"][0]["secretEnv"], ["DEPLOY_SSH_KEY"])
+
+	def test_the_step_finds_a_python_in_an_image_with_no_python3(self):
+		"""The step's last three lines, run under bash with a PATH that holds only a stand-in gcloud
+		(so no python3, as in google/cloud-sdk:latest), reach the Python gcloud names (v1.927.2)."""
+		bash = shutil.which("bash")
+		if sys.platform == "win32" or not bash:
+			self.skipTest("needs bash")
+		block = backup_tests._script_block(AUTO_YAML)
+		tail = block[block.index("PY=$(") :].replace("$$", "$")
+		tail = tail.replace("infra/upstream_auto.py run", "-c 'import sys; print(\"ran\", sys.argv[1:])' run")
+		with tempfile.TemporaryDirectory() as tmp:
+			gcloud = Path(tmp) / "gcloud"
+			gcloud.write_text(
+				'#!/bin/sh\n[ "$*" = "info --format=value(basic.python_location)" ] || exit 1\n'
+				f"echo '{sys.executable}'\n"
+			)
+			gcloud.chmod(0o755)
+			result = subprocess.run(
+				[bash, "-c", "set -e\n" + tail], env={"PATH": tmp}, capture_output=True, text=True
+			)
+		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertEqual(result.stdout, "ran ['run']\n")
 
 	def test_the_update_budget_is_the_manual_triggers(self):
 		self.assertEqual(backup_tests._timeout_s(UPSTREAM_YAML), u.UPDATE_TIMEOUT_S)

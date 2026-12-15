@@ -693,7 +693,7 @@ printf '{"token": "%s", "expirationTime": "2026-12-10T00:00:00Z"}\n' "$STUB_READ
 #: Programs either half of the pin may run, wrapped so each call's arguments are logged before the
 #: real one runs. `printf` is among them: the shell's own printf never looks on PATH, so a logged
 #: printf call would mean a token passed as an argument of a program.
-LOGGED_TOOLS = ("base64", "tr", "cut", "grep", "python3", "printf")
+LOGGED_TOOLS = ("base64", "tr", "cut", "grep", "python3", "printf", "sed")
 
 
 def _stub_bin(testcase, tmp, stubs):
@@ -743,14 +743,17 @@ class ProdPinTests(unittest.TestCase):
 		self.assertIn('PIN="$COMMIT_SHA"', self.block)
 		self.assertIn('if [ "$_TARGET" = "prod" ]; then', self.block)
 
-	def run_pin(self, target, commit, tip, **stub_env):
-		"""(result, git's calls, every other program's calls) for one run of the pin."""
+	def run_pin(self, target, commit, tip, *, stubs=None, **stub_env):
+		"""(result, git's calls, every other program's calls) for one run of the pin. `stubs`
+		({name: script}) replaces or adds programs on PATH."""
 		_tool_or_skip(self, sys.platform != "win32" and shutil.which("sh"), "a POSIX sh")
 		block = self.block
 		check = block[block.index("# prod pin: begin") : block.index("# prod pin: end")]
 		with tempfile.TemporaryDirectory() as tmp:
 			bin_dir = _stub_bin(
-				self, tmp, {"git": STUB_CONTAINER_GIT, "gcloud": STUB_GCLOUD, "curl": STUB_CURL}
+				self,
+				tmp,
+				{"git": STUB_CONTAINER_GIT, "gcloud": STUB_GCLOUD, "curl": STUB_CURL, **(stubs or {})},
 			)
 			calls, argv = Path(tmp) / "calls", Path(tmp) / "argv"
 			env = {
@@ -801,6 +804,33 @@ class ProdPinTests(unittest.TestCase):
 		self.assertIn("gcloud auth print-access-token", argv)
 		(curl,) = [line for line in argv if line.startswith("curl ")]
 		self.assertTrue(curl.endswith(f"/v2/{REPO_RESOURCE}:accessReadToken"), curl)
+
+	def test_a_build_image_with_no_python3_still_reads_the_token(self):
+		"""google/cloud-sdk:latest has no python3 on PATH: gcloud runs on a Python of its own. The
+		first approved prod build (46fca47, v1.927.0) stopped on "python3: not found" reading the
+		token. Here python3 and python fail the way they do there, and the pin goes on (v1.927.2)."""
+		missing = '#!/bin/sh\necho "sh: 1: python3: not found" >&2\nexit 127\n'
+		result, called, _ = self.run_pin(
+			"prod", PIN_SHA, PIN_SHA, stubs={"python3": missing, "python": missing}
+		)
+		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertIn(f"PIN=[{PIN_SHA}] TOKEN=[held]", result.stdout)
+		self.assertEqual(called, [f"ls-remote {APP_REPO_URL} refs/heads/main"])
+
+	def test_the_token_is_read_from_an_answer_over_several_lines(self):
+		"""Google's APIs print their JSON over several lines; the token is read from either shape."""
+		answer = '{\n  "token": "%s",\n  "expirationTime": "2026-12-16T00:00:00Z"\n}' % READ_TOKEN
+		result, called, _ = self.run_pin("prod", PIN_SHA, PIN_SHA, STUB_ANSWER=answer)
+		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertIn(f"PIN=[{PIN_SHA}] TOKEN=[held]", result.stdout)
+		self.assertEqual(called, [f"ls-remote {APP_REPO_URL} refs/heads/main"])
+
+	def test_the_build_container_runs_no_python(self):
+		"""The deploy script runs in google/cloud-sdk:latest, which has no python3 on PATH (v1.927.2).
+		A Python step on the VM belongs inside the remote command, which this test would also catch:
+		say so here if one is ever needed."""
+		code = "\n".join(line for line in self.block.splitlines() if not line.lstrip().startswith("#"))
+		self.assertNotRegex(code, r"\bpython")
 
 	def test_no_token_is_ever_an_argument_or_printed(self):
 		"""The two tokens and the header built from the read token reach git, curl and the VM
@@ -867,9 +897,15 @@ class ProdPinTests(unittest.TestCase):
 				f"(accessReadToken for {REPO_RESOURCE}) failed",
 			),
 			(
+				# sed finds no "token" string in it (v1.927.2: read with sed, not python3).
 				"the answer is not JSON",
 				{"STUB_ANSWER": "<html>" + READ_TOKEN},
-				"reading the read token out of the connection's answer failed",
+				"the connection's answer held no token of the expected shape",
+			),
+			(
+				"the answer only mentions a token",
+				{"STUB_ANSWER": '{"error": {"message": "token expired"}}'},
+				"the connection's answer held no token of the expected shape",
 			),
 			(
 				"the answer holds no token",
