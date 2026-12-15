@@ -29,7 +29,7 @@ pytest file that ``python -m unittest`` silently collects nothing from all pass 
 behavioural test above.
 
 Plain pytest functions (``monkeypatch``), so this file needs its own ``python -m pytest`` step
-in ``ci.yml``.
+in ``ci-suites.yml``.
 
 Run: python -m pytest erpnext_enhancements/tests/test_quickbooks_link_only.py -q
 """
@@ -3846,7 +3846,7 @@ def test_the_changelog_and_readme_explain_the_third_review():
 
 
 def test_it_is_wired_into_ci_on_a_pytest_step():
-	ci = _read(REPO / ".github" / "workflows" / "ci.yml")
+	ci = _read(REPO / ".github" / "workflows" / "ci-suites.yml")
 	assert "python -m pytest erpnext_enhancements/tests/test_quickbooks_link_only.py" in ci
 
 

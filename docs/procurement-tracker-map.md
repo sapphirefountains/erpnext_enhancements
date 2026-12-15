@@ -788,4 +788,4 @@ Closed, and worth not reintroducing:
 
 Note the split is load-bearing: the pytest suite is bench-free and runs on every push; the
 unittest-style bench suite needs `bench --site <site> run-tests`. A new *pytest* suite must be
-added to a `python -m pytest` step in `ci.yml`, never appended to a unittest module list.
+added to a `python -m pytest` step in `ci-suites.yml`, never appended to a unittest module list.
