@@ -51,6 +51,8 @@ ACTIONS = (
 	"mine",
 	"set_opt_in",
 	"search_accounts",
+	# v1.927.0: the record picker. Read-only, like lookup: one Account's records of one type.
+	"records",
 	# v1.924.0: Email Templates in Gmail (crm_enhancements/addon_templates.py). Read-only: they
 	# render a template as the person and store nothing, so they need no capture opt-in.
 	"templates",
@@ -138,6 +140,10 @@ def _dispatch(action, user, cfg, p):
 		return capture.set_opt_in(user, p.get("enabled"))
 	if action == "search_accounts":
 		return capture.search_accounts(user, p.get("query"))
+	if action == "records":
+		return capture.list_records(
+			user, p.get("account"), p.get("kind"), p.get("query"), p.get("include_closed")
+		)
 	if action == "templates":
 		return addon_templates.templates(
 			user, cfg, messages=p.get("messages"), recipients=p.get("recipients"), account=p.get("account")

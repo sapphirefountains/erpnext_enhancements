@@ -2804,3 +2804,9 @@ jobs:
       # Suppliers have no address, so anything broader is wallpaper.
       - name: Customer/Supplier quick entry (dialog fields, industry rule, routing, banner)
         run: node scripts/test_party_quick_entry.js
+      # The add-on's record picker (v1.927.0), executed rather than grepped: the real Code.gs in a
+      # node VM against a recording CardService and a fake ERPNext. A closed proposal is still listed
+      # and picked; Find sends the type, search and closed tick and keeps the earlier pick when it is
+      # still listed; no Account matched or several did: the card offers the Account search.
+      - name: Gmail add-on record picker (executed, not grepped)
+        run: node scripts/test_gmail_addon_record_picker.mjs

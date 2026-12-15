@@ -78,6 +78,11 @@ MAX_MESSAGES = 100
 HEADER_LIMIT = 4000
 #: How many open records of one Account are offered.
 MAX_RECORDS = 50
+#: Most of one Account's records read per DocType for the record picker. The largest Account on prod
+#: had 31 Opportunities and 20 Projects on 2026-12-15.
+ACCOUNT_RECORD_CAP = 500
+#: Most records one answer of the record picker lists. Past that the person searches.
+PICKER_LIMIT = 25
 
 
 class CaptureRefused(Exception):
@@ -309,6 +314,70 @@ def accounts_at_domain(domain):
 	return [r[0] for r in rows]
 
 
+def account_projects(account):
+	"""``{Project: Opportunity or None}``: every Project that is the Account's.
+
+	A Project is the Account's when its ``customer`` is the Account, or when it was made from one of
+	the Account's Opportunities. The value names that Opportunity when the Project was reached only
+	through it, so the panel can say so. On 2026-12-15, 22 Projects on prod were reached that way
+	only: 21 named another Account as their customer (2 of them Active) and one named none.
+
+	The two links (the Opportunity's ``custom_created_project``, the Project's
+	``custom_opportunity``) are plain editable Link fields, so one alone proves little: anyone who can
+	write one of this Account's Opportunities could point it at another Account's Project. So a
+	Project with a ``customer`` of its own counts through an Opportunity only when **both** links
+	agree; a Project with no customer counts through either. On 2026-12-15, 20 of the 21 with
+	another customer had both links agreeing; the one dropped was an Active Service job named only by
+	its own ``custom_opportunity``.
+
+	An ownership answer, not a listing: it reads without the person's permissions, and every caller
+	shows or writes only what :func:`can_read` or ``frappe.get_list`` then allows."""
+	out = {}
+	if not account:
+		return out
+	for name in frappe.get_all(
+		"Project", filters={"customer": account}, pluck="name", limit=ACCOUNT_RECORD_CAP
+	):
+		out[name] = None
+	created = frappe.db.has_column("Opportunity", "custom_created_project")
+	linked = frappe.db.has_column("Project", "custom_opportunity")
+	opportunities = frappe.get_all(
+		"Opportunity",
+		filters={"opportunity_from": "Customer", "party_name": account},
+		fields=["name", "custom_created_project"] if created else ["name"],
+		limit=ACCOUNT_RECORD_CAP,
+	)
+	if not opportunities:
+		return out
+	# Project -> the Opportunity of this Account that names it.
+	forward = {}
+	for row in opportunities:
+		if created and row.get("custom_created_project"):
+			forward.setdefault(row.get("custom_created_project"), row.get("name"))
+	fields = ["name", "customer"] + (["custom_opportunity"] if linked else [])
+	rows = []
+	if forward:
+		rows += frappe.get_all(
+			"Project", filters={"name": ["in", list(forward)]}, fields=fields, limit=ACCOUNT_RECORD_CAP
+		)
+	if linked:
+		rows += frappe.get_all(
+			"Project",
+			filters={"custom_opportunity": ["in", [row.get("name") for row in opportunities]]},
+			fields=fields,
+			limit=ACCOUNT_RECORD_CAP,
+		)
+	for row in rows:
+		name, back = row.get("name"), row.get("custom_opportunity") if linked else None
+		if not name or name in out:
+			continue
+		if not row.get("customer"):
+			out[name] = forward.get(name) or back
+		elif forward.get(name) and forward.get(name) == back:
+			out[name] = back
+	return out
+
+
 def account_records(account):
 	"""The Account's Opportunities and Projects that count as open, as candidate dicts."""
 	out = []
@@ -332,9 +401,12 @@ def account_records(account):
 				"title": row.title or row.name,
 			}
 		)
+	projects = account_projects(account)
+	if not projects:
+		return out
 	for row in frappe.get_all(
 		"Project",
-		filters={"customer": account, "status": ["in", list(rules.OPEN_PROJECT_STATUSES)]},
+		filters={"name": ["in", list(projects)], "status": ["in", list(rules.OPEN_PROJECT_STATUSES)]},
 		fields=["name", "status", "project_name"],
 		order_by="modified desc",
 		limit=MAX_RECORDS,
@@ -346,19 +418,152 @@ def account_records(account):
 				"status": row.status,
 				"contact_person": None,
 				"title": row.project_name or row.name,
+				"via": projects.get(row.name),
 			}
 		)
 	return out
 
 
+def _readable_via(records, user):
+	"""Blank each record's ``via`` (the Opportunity a Project was reached through) that ``user``
+	cannot read, so the panel never shows an Opportunity's name to someone who may not open it."""
+	allowed = {}
+	for record in records:
+		via = record.get("via")
+		if via:
+			if via not in allowed:
+				allowed[via] = can_read("Opportunity", via, user)
+			if not allowed[via]:
+				record["via"] = None
+	return records
+
+
 def target_belongs(doctype, name, account):
-	"""Whether the Opportunity or Project is the Account's."""
+	"""Whether the Opportunity or Project is the Account's (:func:`account_projects` for a Project)."""
+	if not name or not account:
+		return False
 	if doctype == "Opportunity":
 		row = frappe.db.get_value("Opportunity", name, ["opportunity_from", "party_name"], as_dict=True)
 		return bool(row) and row.opportunity_from == "Customer" and row.party_name == account
 	if doctype == "Project":
-		return frappe.db.get_value("Project", name, "customer") == account
+		if frappe.db.get_value("Project", name, "customer") == account:
+			return True
+		return name in account_projects(account)
 	return False
+
+
+def _picker_opportunities(account):
+	"""The Account's Opportunities the person may read, for the record picker. ``frappe.get_list``
+	applies their permissions (it runs as the add-on's person)."""
+	return [
+		{
+			"doctype": "Opportunity",
+			"name": row.get("name"),
+			"status": row.get("status"),
+			"title": row.get("title") or row.get("name"),
+			"modified": str(row.get("modified") or ""),
+		}
+		for row in frappe.get_list(
+			"Opportunity",
+			filters={"opportunity_from": "Customer", "party_name": account},
+			fields=["name", "status", "title", "modified"],
+			order_by="modified desc",
+			limit_page_length=ACCOUNT_RECORD_CAP,
+		)
+	]
+
+
+def _picker_projects(account):
+	"""The Account's Projects (:func:`account_projects`) the person may read, for the record picker.
+	The former number (``custom_former_name``, kept by the SRV-/EVT- rename) is searchable too, so
+	a PRJ- number someone remembers still finds the job."""
+	projects = account_projects(account)
+	if not projects:
+		return []
+	fields = ["name", "status", "project_name", "project_type", "modified"]
+	former = frappe.db.has_column("Project", "custom_former_name")
+	if former:
+		fields.append("custom_former_name")
+	return [
+		{
+			"doctype": "Project",
+			"name": row.get("name"),
+			"status": row.get("status"),
+			"title": row.get("project_name") or row.get("name"),
+			"project_type": row.get("project_type"),
+			"former_name": row.get("custom_former_name") if former else None,
+			"via": projects.get(row.get("name")),
+			"modified": str(row.get("modified") or ""),
+		}
+		for row in frappe.get_list(
+			"Project",
+			filters={"name": ["in", list(projects)]},
+			fields=fields,
+			order_by="modified desc",
+			limit_page_length=ACCOUNT_RECORD_CAP,
+		)
+	]
+
+
+def list_records(user, account, kind, query=None, include_closed=False):
+	"""The add-on's ``records``: one Account's Opportunities, Projects, Service jobs or Events for the
+	record picker, open ones first, closed ones only when asked, at most :data:`PICKER_LIMIT`.
+
+	Read-only, like ``lookup``. The Account must be one the person can read. The records are read
+	with ``frappe.get_list`` as the person, so one they cannot read is never listed or counted, and
+	each record on the page is checked once more with :func:`can_read`, which also runs the
+	DocTypes' ``has_permission`` hooks. A DocType the person cannot read at all is left out rather
+	than refused, so "Any type" still lists the other."""
+	if not is_opted_in(user):
+		raise CaptureRefused("opt_in", _("Turn on email capture for yourself first."))
+	if not account or not isinstance(account, str):
+		raise CaptureRefused("bad_request", _("Pick an Account first."))
+	if not isinstance(kind, str) or kind not in rules.RECORD_KINDS:
+		raise CaptureRefused("bad_request", _("Pick a type of record."))
+	if not can_read("Customer", account, user):
+		raise CaptureRefused("permission", _("You cannot open that Account."))
+	query = rules.clean_search(query)
+	include_closed = bool(cint(include_closed))
+	records = []
+	if kind in ("all", "opportunity") and frappe.has_permission("Opportunity", "read", user=user):
+		records += _picker_opportunities(account)
+	if kind != "opportunity" and frappe.has_permission("Project", "read", user=user):
+		records += _picker_projects(account)
+	listing = rules.picker_listing(records, kind, query, include_closed, PICKER_LIMIT)
+	return {
+		"ok": True,
+		"kind": kind,
+		"query": query,
+		"include_closed": include_closed,
+		"items": _readable_via(
+			[
+				{
+					"doctype": r["doctype"],
+					"name": r["name"],
+					"status": r.get("status"),
+					"title": r.get("title"),
+					"via": r.get("via"),
+					"open": rules.is_open(r),
+				}
+				for r in listing["items"]
+				if can_read(r["doctype"], r["name"], user)
+			],
+			user,
+		),
+		"more": listing["more"],
+		"open_count": listing["open_count"],
+		"closed_count": listing["closed_count"],
+	}
+
+
+def record_summary(doctype, name):
+	"""``{"title", "status"}`` of one Opportunity or Project, for a proposal that is not open (a
+	subject tag or an earlier capture can name a closed record). Read only after :func:`can_read`."""
+	field = {"Opportunity": "title", "Project": "project_name"}.get(doctype)
+	if not field:
+		return {}
+	row = frappe.db.get_value(doctype, name, ["status", field], as_dict=True) or {}
+	return {"title": row.get(field) or name, "status": row.get("status")}
 
 
 def titles(doctype, names):
@@ -648,14 +853,41 @@ def describe(user, cfg, thread_id, messages, account=None):
 		if a.suggestion
 		else None,
 		contacts=[{"name": n, "title": t} for n, t in titles("Contact", a.contacts).items()],
-		targets=[{k: c[k] for k in ("doctype", "name", "status", "title")} for c in a.candidates],
-		proposed=(
-			{"doctype": a.proposal["target"][0], "name": a.proposal["target"][1], "how": a.proposal["how"]}
-			if a.proposal["target"]
-			else None
+		targets=_readable_via(
+			[
+				{
+					"doctype": c["doctype"],
+					"name": c["name"],
+					"status": c["status"],
+					"title": c["title"],
+					"via": c.get("via"),
+				}
+				for c in a.candidates
+			],
+			user,
 		),
+		proposed=_proposed(a),
 	)
 	return out
+
+
+def _proposed(a):
+	"""The proposal for the panel, with its title and status. A subject tag or an earlier capture can
+	name a closed record, which is not among the open candidates, so the panel would otherwise have
+	nothing to show for it (before v1.927.0 it fell back to "The Account only" without a word)."""
+	if not a.proposal["target"]:
+		return None
+	doctype, name = a.proposal["target"]
+	known = next((c for c in a.candidates if c["doctype"] == doctype and c["name"] == name), None)
+	if known is None:
+		known = record_summary(doctype, name)
+	return {
+		"doctype": doctype,
+		"name": name,
+		"how": a.proposal["how"],
+		"title": known.get("title") or name,
+		"status": known.get("status"),
+	}
 
 
 # --- landing ---------------------------------------------------------------------------------

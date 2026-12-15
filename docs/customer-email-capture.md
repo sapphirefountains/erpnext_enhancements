@@ -143,8 +143,24 @@ without a bench). `crm_enhancements/email_capture.py` does the lookups and the w
    - **Otherwise:** the Account alone is proposed.
 
    The person sees the proposal, with the reason, and can pick another open record or the Account
-   alone before logging. Today 85 Accounts have an open record: **59 have exactly one** and 26 have
-   several.
+   alone before logging, or find any other record of the Account (4.5). Today 85 Accounts have an
+   open record: **59 have exactly one** and 26 have several.
+4. **Which Projects are the Account's** (v1.927.0): those whose customer is the Account, and those
+   made from one of the Account's Opportunities, even when the Project names another customer. On
+   2026-12-15 that second group was 22 Projects: 21 billed to a different Account, such as a
+   contractor on the owner's job (2 of them Active), and one with no customer. The card shows them
+   with "via CRM-OPP-…", and names the Opportunity only to someone who may open it. Subject tags,
+   Log and Move all use the same rule. **Both links must agree** for a Project that has a customer
+   of its own: the Opportunity's `custom_created_project` names the Project *and* the Project's
+   `custom_opportunity` names the Opportunity. Both are plain editable Link fields, so one alone
+   would let anyone who can edit an Account's Opportunity make another Account's Project count as
+   that Account's. A Project with no customer counts through either link. On 2026-12-15, 20 of the
+   21 had both links agreeing. The one the rule drops is an Active Service job (SRV-00773) whose own
+   `custom_opportunity` names the Opportunity while the Opportunity names a different Project; it is
+   still offered under its own customer's Account.
+5. **A proposal that is not open is still shown.** A subject tag or an earlier capture can name a
+   Completed Project. Log always accepted one; before v1.927.0 the card did not list it and picked
+   **The Account only** instead, silently.
 
 ### 4.4 Landing
 
@@ -170,6 +186,38 @@ without a bench). `crm_enhancements/email_capture.py` does the lookups and the w
 - **Nothing is queued.** Every log runs inside the click's own request, so the deploy's Redis FLUSHDB
   cannot lose one. An upload cut short (an add-on click has about 30 seconds) shows "Upload N
   attachments" on the panel until it is finished.
+
+### 4.5 Picking any record of the Account (v1.927.0)
+
+Asked for by the operations manager on 2026-12-15: when the proposal is wrong, or nothing matched,
+the person can still log to the right Opportunity or Project.
+
+- **Once the Account is set** (matched, picked from several, or found with **Search Accounts by
+  name** and **Use**), the **Log to** section shows the **Record** dropdown (the open records, the
+  proposal picked) and under it **Find another record of this Account**:
+  - **Type of record:** Any type, Opportunity, Project, Service job or Event. Service jobs and Events
+    are Projects told apart by their **Project Type**, never by the SRV-/EVT- prefix.
+  - **Name or number:** every word must be in the record's number, its title, a Project's former
+    number (so **PRJ-00566** still finds **SRV-00566**) or the Opportunity it came through.
+  - **Include closed and finished ones:** off by default. When it is off and closed records match,
+    the card says how many.
+- Changing the type or the tick, or pressing **Find**, redraws the card. Gmail cards have no
+  search-as-you-type, so the search is a button. At most 25 records are listed, open ones first
+  and newest first; with more, the card asks for a narrower search. The record picked before stays
+  picked when it is still listed, and a search that leaves one record picks it. Otherwise **The
+  Account only** stays picked until the person picks.
+- **Nothing matched:** Search Accounts by name → **Use** → the same card, with the picker. The
+  several-Accounts card offers the search too, and a matched Account can be swapped in the folded
+  **Not this Account?** section.
+- **Server side:** the add-on's `records` action (`email_capture.list_records`). It changes nothing
+  and needs capture turned on. It refuses an Account the person cannot open before it reads
+  anything. It reads the Account's records with `frappe.get_list` as the person, so a record they
+  cannot read is neither listed nor counted, and it checks each listed record again with `can_read`.
+  A DocType the person cannot read is left out of **Any type**. It reads at most 500 records per
+  DocType and returns 25. **Log refuses any record that is not the Account's** (`wrong_account`),
+  whatever the add-on sends.
+- **Not offered:** Quotations (capture has never logged to one), and the 227 Projects with no
+  customer and no Opportunity (86 of them closed Service jobs and Events), which belong to no Account.
 
 ## 5. Authentication: how ERPNext knows who is clicking
 
@@ -366,6 +414,18 @@ or Admin console step. After the release reaches prod:
 Until step 22, everyone else's add-on asks for no sign-off, and ERPNext signs personal templates by
 the Desk's rule: first name alone for a person with an ERPNext email signature, in full otherwise.
 
+### Updating the add-on for the record picker (v1.927.0)
+
+v1.927.0 changes `Code.gs` and adds one read-only action on the ERPNext side. No new scope, so no
+consent-screen, Marketplace SDK or Admin console step. After the release reaches prod:
+
+23. **Apps Script project**: paste the new `Code.gs`. Try it from your test deployment on a customer
+    thread: **Find another record of this Account** → **Type of record: Project**, tick **Include
+    closed and finished ones**.
+24. **Deploy → Manage deployments → the add-on deployment → Edit → Version: New version → Deploy.**
+
+Until step 24, everyone else's add-on works as before.
+
 **If the panel says "This add-on's client ID (…) is not in Email Capture Settings"**, paste that ID
 into the settings: it means the token came from a different OAuth client than the one configured,
 for example after the project in step 6 was changed.
@@ -386,6 +446,12 @@ for example after the project in step 6 was changed.
   signature. Then **Insert** it into a new email whose Gmail signature is on: with the tick off,
   it signs with your first name above the signature, and the tick stays off the next time. That a
   draft the add-on makes carries no Gmail signature is the Google behaviour this assumes.
+- **The record picker (v1.927.0) is not clicked through.** Check on TEST: on a thread whose Account
+  has a Completed Project, pick **Project**, tick **Include closed and finished ones**, pick it and
+  **Log**; it lands there. A search that finds nothing says so. On a thread with no matching
+  Account, **Search Accounts by name** → **Use** → the picker. Changing the type redraws the card at
+  once (`setOnChangeAction`); the code assumes the Gmail phone apps do the same, and **Find** does
+  the same job if they do not.
 - **The `hd` claim.** Google includes `hd` in ID tokens for Workspace accounts; capture refuses a token
   without it. Step 9–10 proves it for Apps Script's tokens.
 
@@ -419,3 +485,44 @@ for example after the project in step 6 was changed.
 | `crm_enhancements/doctype/captured_email/` | One row per logged message; delete it to delete the email; Move button. |
 | `gmail_addon/` | The add-on: `appsscript.json` and `Code.gs`. |
 | `tests/test_email_capture.py` | The bench-free suite. |
+| `scripts/test_gmail_addon_record_picker.mjs` | Runs the real `Code.gs` against a recording CardService: the record picker (v1.927.0). |
+
+## 11. Watching a thread: options (researched 2026-12-15, not built)
+
+The operations manager asked whether new emails on a thread already logged could be added to ERPNext
+automatically. Nothing is built until they pick. Facts from Google's documentation, read
+2026-12-15:
+
+- A Workspace add-on has **no trigger for new mail** or for a message added to a thread. Its Gmail
+  triggers are the homepage, the compose window, and the contextual trigger. The contextual trigger
+  runs only when the add-on panel is open on a message, or is opened on one; this also works in the
+  Gmail phone apps.
+- An add-on may create an Apps Script **time-driven trigger, at most once an hour**, with a
+  randomized start. Limits: 20 triggers per user per script and 6 hours of trigger time a day.
+- Reading a thread that is not open in Gmail needs a **restricted** Gmail scope (`gmail.readonly`
+  through the Gmail API, or `https://mail.google.com/` through `GmailApp`). The consent screen is
+  Internal, so Google needs no verification. Whether `ScriptApp.getIdentityToken()` works in a
+  trigger run is **not documented**.
+- **Gmail labels belong to messages: a new reply does not inherit its thread's label.**
+- Gmail's `users.watch` sends only "this mailbox changed" to Pub/Sub. The server then needs
+  credentials for each mailbox (domain-wide delegation, which reaches every mailbox, or a token per
+  person) to read what changed. The watch must be renewed at least every 7 days.
+
+| | W1 Catch up on open | W2 Hourly trigger in the add-on | W3 Label + server job | W4 `users.watch` + Pub/Sub | W5 Frappe IMAP Email Account |
+|---|---|---|---|---|---|
+| **How** | The person ticks **Keep logging this thread**. Each time they open the thread with the panel open, new messages are logged without pressing Log. | The tick also starts one hourly trigger for that person. It reads only the watched threads and sends new messages with the person's own ID token. | The server polls each mailbox for an "ERPNext" label. | Gmail tells Pub/Sub, Pub/Sub tells ERPNext, and ERPNext reads the change. | ERPNext reads a mailbox or label over IMAP. Replies thread onto captured emails by In-Reply-To (2.2). |
+| **New Google setup** | **None** | `gmail.readonly` and `script.scriptapp` scopes; Gmail API enabled in the add-on's project; Marketplace SDK scopes; admin accepts the new scopes | Domain-wide delegation (super admin) or a token per person on the server | Cloud project, topic, IAM grant, domain-wide delegation or tokens per person, a public endpoint and a daily renewal | An OAuth client and a Connected App per mailbox, IMAP on |
+| **Runs with Gmail closed** | No | Yes | Yes | Yes | Yes |
+| **Delay** | Until the thread is next opened | Up to 1–2 hours | The poll interval | Seconds to minutes | Minutes |
+| **Cost, quotas** | None | Free, far inside the quotas | Free | About free | Free |
+| **Privacy** | Unchanged | Google lets the add-on read the person's whole mailbox; the code reads only the watched threads; the ERPNext server still holds no mail access | The server can read mailboxes (with domain-wide delegation, all of them) | Same as W3 | The server holds a full-mailbox token |
+
+Every option logs new messages through the same `log_thread` path, so the blocked, internal-only
+and automated rules apply to each one. Each must also respect the person's opt-in and the System
+Manager off switches, keep **Undo** per message, and offer **Stop watching** per thread, on the
+thread card and on the home card.
+
+**Recommendation:** build W1 now; it needs no Google setup. Add W2 once the operations manager
+approves the two scopes and TEST shows the ID token works in an hourly trigger. Not W3, W4 or W5:
+each puts mailbox access on the server, which option (d) was chosen to avoid after the August 2026
+compromise (section 6).

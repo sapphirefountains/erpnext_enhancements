@@ -20,6 +20,12 @@
  * - Personal templates (v1.926.0) sign with the person's own name, title and phone. A reply draft
  *   made here carries no Gmail signature, so it signs in full; Insert asks, because the draft may
  *   already hold the person's signature, and remembers the answer in their user properties.
+ * - The record picker (v1.927.0): once the Account is known (matched, picked from several, or found
+ *   by "Search Accounts by name"), "Find another record" lists that Account's Opportunities,
+ *   Projects, Service jobs or Events, open ones first, closed ones on a tick, with a search box.
+ *   Gmail cards have no search-as-you-type, so a search is a button (or a change of the type) that
+ *   redraws the card. ERPNext lists only records the person can read, and Log refuses one that is
+ *   not the Account's.
  * - The ERPNext site is https://erp.sapphirefountains.com unless the script property ERP_URL
  *   names another (the TEST site, for a test deployment). Both are in appsscript.json's
  *   urlFetchWhitelist; any other address is refused by Apps Script itself.
@@ -55,6 +61,16 @@ var UPLOAD_REASON = {
   message_cap: "over the per-message limit",
 };
 
+/** The record picker's types, in the order shown. ERPNext checks the value. */
+var KINDS = [
+  ["all", "Any type"],
+  ["opportunity", "Opportunity"],
+  ["project", "Project"],
+  ["service", "Service job"],
+  ["event", "Event"],
+];
+var KIND_PLURAL = { all: "records", opportunity: "Opportunities", project: "Projects", service: "Service jobs", event: "Events" };
+
 var TURNED_OFF = "A System Manager turned email capture off for you. Ask them to turn it back on.";
 
 // --- triggers ------------------------------------------------------------------------------
@@ -79,6 +95,20 @@ function onComposeTemplates(e) {
 
 function onRefresh(e) {
   return update_(threadCard_(e, param_(e, "account"), ""));
+}
+
+/**
+ * "Find", or a change of the record type or the closed tick: redraw the card with that Account's
+ * records of that type. The record picked so far stays picked when it is still listed.
+ */
+function onFindRecords(e) {
+  var browse = {
+    kind: input_(e, "record_kind") || "all",
+    query: input_(e, "record_query"),
+    closed: input_(e, "record_closed") === "1",
+    keep: input_(e, "target"),
+  };
+  return update_(threadCard_(e, param_(e, "account"), "", browse));
 }
 
 function onHomeRefresh(e) {
@@ -276,7 +306,8 @@ function draftRecipients_(e) {
 
 // --- cards ---------------------------------------------------------------------------------
 
-function threadCard_(e, account, notice) {
+/** ``browse`` is the record picker's state after "Find"; without it the card offers the open records. */
+function threadCard_(e, account, notice, browse) {
   var thread = readThread_(e, false);
   var r = lookup_(thread, account);
   if (!r.ok) return errorCard_(r);
@@ -321,21 +352,10 @@ function threadCard_(e, account, notice) {
     accountSection.addWidget(switcher).addWidget(button_("Use this Account", "onPickAccount", {}));
   }
   card.addSection(accountSection);
-
-  var targetSection = CardService.newCardSection().setHeader("Log to");
-  var proposed = r.proposed ? r.proposed.doctype + "::" + r.proposed.name : "";
-  var dropdown = CardService.newSelectionInput()
-    .setType(CardService.SelectionInputType.DROPDOWN)
-    .setFieldName("target")
-    .addItem("The Account only", "", proposed === "");
-  r.targets.forEach(function (t) {
-    var value = t.doctype + "::" + t.name;
-    dropdown.addItem(t.name + ": " + (t.title || "") + " (" + t.status + ")", value, value === proposed);
-  });
-  targetSection.addWidget(dropdown);
-  targetSection.addWidget(text_("<i>" + esc_(HOW[r.proposed ? r.proposed.how : "none"]) + "</i>"));
-  card.addSection(targetSection);
-
+  card.addSection(
+    accountSearchSection_(CardService.newCardSection().setHeader("Not this Account?").setCollapsible(true))
+  );
+  card.addSection(targetSection_(r, browse));
   card.addSection(logStateSection_(r, r.account.name));
   card.addSection(templateSection_(r.account.name));
   return card.build();
@@ -352,9 +372,10 @@ function pickAccountSection_(r) {
       dropdown.addItem(a.title || a.name, a.name, i === 0);
     });
     section.addWidget(dropdown).addWidget(button_("Use this Account", "onPickAccount", {}));
-    return section;
+    section.addWidget(text_("<i>Or another one:</i>"));
+    return accountSearchSection_(section);
   }
-  section.addWidget(text_("No Account matches the people on this thread."));
+  section.addWidget(text_("No Account matches the people on this thread. Find it, then pick the record to log to."));
   if (r.suggestion) {
     section.addWidget(
       CardService.newDecoratedText()
@@ -364,12 +385,123 @@ function pickAccountSection_(r) {
         .setButton(button_("Use", "onPickAccount", { account: r.suggestion.name }))
     );
   }
+  return accountSearchSection_(section);
+}
+
+/** "Search Accounts by name": the way to an Account when none matched, or the wrong one did. */
+function accountSearchSection_(section) {
   section.addWidget(CardService.newTextInput().setFieldName("query").setTitle("Search Accounts by name"));
   section.addWidget(button_("Search", "onSearch", {}));
   section.addWidget(
     text_("<i>Picking an Account by hand creates no Contact. Add the person as a Contact in ERPNext if they should be one.</i>")
   );
   return section;
+}
+
+/**
+ * "Log to": the record the thread lands on, and the finder for any other record of the Account.
+ * Without ``browse`` the list is the Account's open records, with the proposal picked (even a closed
+ * one a subject tag named). With it, the list is what ERPNext found for that type and search.
+ */
+function targetSection_(r, browse) {
+  var account = r.account.name;
+  var section = CardService.newCardSection().setHeader("Log to");
+  var items = [];
+  var note = "";
+  var selected = r.proposed ? recordValue_(r.proposed) : "";
+  if (browse) {
+    var found = call_("records", { account: account, kind: browse.kind, query: browse.query, include_closed: browse.closed });
+    if (found.ok) {
+      items = found.items;
+      note = listingNote_(found);
+    } else {
+      note = found.message || "ERPNext could not list the records.";
+    }
+    selected = pickAfterFind_(items, browse.keep);
+  } else {
+    items = r.targets.slice();
+    if (r.proposed && !items.some(function (t) { return recordValue_(t) === selected; })) items.unshift(r.proposed);
+    note = HOW[r.proposed ? r.proposed.how : "none"];
+  }
+  var dropdown = CardService.newSelectionInput()
+    .setType(CardService.SelectionInputType.DROPDOWN)
+    .setTitle("Record")
+    .setFieldName("target")
+    .addItem("The Account only", "", selected === "");
+  items.forEach(function (t) {
+    dropdown.addItem(recordLabel_(t), recordValue_(t), recordValue_(t) === selected);
+  });
+  section.addWidget(dropdown);
+  section.addWidget(text_("<i>" + esc_(note) + "</i>"));
+
+  section.addWidget(CardService.newDivider());
+  section.addWidget(text_("<b>Find another record of this Account</b>"));
+  var find = action_("onFindRecords", { account: account });
+  var kind = browse ? browse.kind : "all";
+  var kinds = CardService.newSelectionInput()
+    .setType(CardService.SelectionInputType.DROPDOWN)
+    .setTitle("Type of record")
+    .setFieldName("record_kind")
+    .setOnChangeAction(find);
+  KINDS.forEach(function (k) {
+    kinds.addItem(k[1], k[0], k[0] === kind);
+  });
+  section.addWidget(kinds);
+  section.addWidget(
+    CardService.newTextInput()
+      .setFieldName("record_query")
+      .setTitle("Name or number (optional)")
+      .setValue(browse ? browse.query || "" : "")
+  );
+  section.addWidget(
+    CardService.newSelectionInput()
+      .setType(CardService.SelectionInputType.CHECK_BOX)
+      .setFieldName("record_closed")
+      .addItem("Include closed and finished ones", "1", !!(browse && browse.closed))
+      .setOnChangeAction(find)
+  );
+  section.addWidget(button_("Find", "onFindRecords", { account: account }));
+  return section;
+}
+
+/**
+ * After a Find: the record picked before stays picked when it is still listed; a search that left
+ * exactly one record picks it; otherwise "The Account only", until the person picks one.
+ */
+function pickAfterFind_(items, keep) {
+  var values = items.map(recordValue_);
+  if (keep && values.indexOf(keep) >= 0) return keep;
+  if (values.length === 1) return values[0];
+  return "";
+}
+
+/** What the finder says under the Record dropdown. */
+function listingNote_(found) {
+  var what = KIND_PLURAL[found.kind] || "records";
+  var matching = found.query ? " match \u201c" + found.query + "\u201d" : "";
+  if (!found.items.length) {
+    if (found.closed_count && !found.include_closed) {
+      return "No open " + what + matching + ". " + plural_(found.closed_count, "closed one") + ": tick Include closed.";
+    }
+    return "No " + what + " of this Account" + (matching ? " that" + matching : " you can open") + ".";
+  }
+  var out = found.items.length === 1
+    ? "Found 1 record. It is picked in Record above."
+    : "Found " + found.items.length + " records, open first. Pick one in Record above.";
+  if (found.more) out += " There are more: narrow the search.";
+  else if (!found.include_closed && found.closed_count) out += " " + plural_(found.closed_count, "closed one") + " not shown: tick Include closed.";
+  return out;
+}
+
+function recordValue_(t) {
+  return t.doctype + "::" + t.name;
+}
+
+/** "PRJ-00580: Lobby fountain (Active)", and the Opportunity a Project was reached through. */
+function recordLabel_(t) {
+  var label = t.name + (t.title && t.title !== t.name ? ": " + t.title : "") + " (" + (t.status || "no status") + ")";
+  if (t.via) label += " via " + t.via;
+  return label;
 }
 
 function logStateSection_(r, account) {
@@ -774,10 +906,14 @@ function text_(html) {
   return CardService.newTextParagraph().setText(html);
 }
 
+function action_(fn, params) {
+  return CardService.newAction().setFunctionName(fn).setParameters(params || {});
+}
+
 function button_(label, fn, params, filled) {
   var b = CardService.newTextButton()
     .setText(label)
-    .setOnClickAction(CardService.newAction().setFunctionName(fn).setParameters(params || {}));
+    .setOnClickAction(action_(fn, params));
   if (filled) b.setTextButtonStyle(CardService.TextButtonStyle.FILLED);
   return b;
 }
