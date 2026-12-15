@@ -557,6 +557,12 @@ doctype_js = {
 	# link buttons, its reading indicator, and the line saying a source is reference material, not
 	# approved knowledge. The doctype folder holds no .js (the double-load note above).
 	"Knowledge Source": "public/js/knowledge_base/knowledge_source.js",
+	# v1.921.0 -- the staff email signature (email_library.py, option S1 of
+	# docs/email-templates-plan.md): an Email signature button on the person's own User form that
+	# draws the house signature from their User and Employee records, lets them fill a missing phone
+	# or title, and copies it for Gmail or saves it as their ERPNext email_signature. Wrapped in an
+	# IIFE with no top-level const, because doctype_js concatenates every app's User script.
+	"User": "public/js/user_email_signature.js",
 }
 
 doctype_list_js = {
@@ -3087,6 +3093,17 @@ jinja = {
 		# claimed a draft every time over a row that was always empty when it rendered
 		# (sapphire_maintenance/visit_billing.py says why). {% set billing = ee_visit_billing(doc) %}.
 		"erpnext_enhancements.email_style.ee_visit_billing",
+		# v1.921.0: the personal email library's merge helpers (email_library.py, option P1 of
+		# docs/email-templates-plan.md), for the starter Email Templates the composer's picker offers.
+		# A template renders with the record's fields as top-level names, so they take doctype and
+		# name: ee_greeting_name(doctype, name) is the contact's first name after a read check, else
+		# "there"; ee_sender() and ee_sender_phone() are the person writing; ee_person(user or
+		# employee) a member of staff on the record; ee_date(value) "Wednesday, March 3". Never raise.
+		"erpnext_enhancements.email_style.ee_greeting_name",
+		"erpnext_enhancements.email_style.ee_sender",
+		"erpnext_enhancements.email_style.ee_sender_phone",
+		"erpnext_enhancements.email_style.ee_person",
+		"erpnext_enhancements.email_style.ee_date",
 		# The letterhead logo URL. Computed in Python because it must be
 		# absolute (an email client has no site origin) and cache-busted with
 		# the deploy token, which is www/ page context, not a Jinja global.

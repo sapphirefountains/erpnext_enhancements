@@ -259,6 +259,7 @@ All in `_components.html`, all available as `email_style.<name>()` in Python and
 | `item(title, detail, url, label)` | A list row with its own compact button: a bold title, a line under it, the button at the right. For a list where each entry is its own destination (the My Work summary's assignments), not for one CTA. An empty `url` drops the button |
 | `button_fallback(url)` | "If the button does not work…" — use it on anything a customer must reach |
 | `pill(label, tone)` | A short status word |
+| `signature(name, role, phones, url, url_label)` | A person's email signature: lines of text, no table and no logo (see [Personal email](#personal-email-templates-and-signatures)) |
 
 Tones: `primary`, `success`, `warning`, `danger`, `info`. A tone is a rule along the top
 of a callout or KPI and the edge of a pill, on the off-white ground; the ground itself
@@ -312,6 +313,58 @@ itself with an inline `font-family:inherit` override on its `<pre>`.
 **Tables are four columns or fewer.** Five does not fit a phone even stacked. Three
 digests were trimmed to fit when they moved onto the system; if you need more columns,
 link to the report instead.
+
+---
+
+## Personal email: templates and signatures
+
+Everything above is mail **the app** sends. Since v1.921.0 there is also a small kit for mail a
+**person** writes to a customer themselves, which is most customer mail: staff write from Gmail
+(options P1, P2 and S1 of [`email-templates-plan.md`](email-templates-plan.md), picked on
+2026-12-15). It is deliberately *not* the shell: a person's email carries no letterhead, no stripe
+and no footer, because it is a letter from them, not a notification. It lives in
+`email_library.py`.
+
+**The template library.** Sixteen starter Email Templates (`email_library.STARTER_TEMPLATES`, seeded
+once by `patches/seed_starter_email_templates.py`, insert-only), named by team ("Sales - Quote
+follow-up", "Service - Your visit is scheduled") and scoped by `reference_doctype`, so the Desk
+composer's **Email Template** picker offers only the ones that fit the open record. After the seed
+they belong to whoever edits them in the Desk; only System Manager can, every Desk user can use them.
+
+A template is rendered by frappe's `get_email_template` with **the record's fields as top-level
+names**, so a template writes `{{ name }}` and `{{ valid_till }}`, not `doc.name`. These globals
+supply what a record does not hold directly. Each returns text and never raises:
+
+| Global | Gives |
+|---|---|
+| `ee_greeting_name(doctype, name)` | The first name of the record's contact (its Contact, else its Lead or Customer's primary contact, else its Project's), after a read check on the saved record; `there` otherwise |
+| `ee_sender()` / `ee_sender("full")` | The person writing |
+| `ee_sender_phone()` | Their Employee cell number, else their User mobile or phone, else empty |
+| `ee_person(person, part="first")` | A member of staff on the record, a User (`technician`) or an Employee (`custom_project_owner`); empty when the field is |
+| `ee_date(value, with_time=False)` | `Wednesday, March 3`; the year when it is not this year; ` at 2:30 PM` with `with_time` |
+| `ee_project(project, number=None)` | (existing) `PRJ-00769 · Sample Plaza Fountain` |
+
+**Rules for a personal template**, each checked by `tests/test_email_library.py`:
+
+- **`use_html` off, plain markup in `response`**: paragraphs, lists, bold. With `use_html` on the
+  composer turns its message box into an HTML code editor, and Gmail's composer drops layout anyway.
+- **No `<`, `>` or `&` inside a Jinja tag, and never two spaces in a row.** `response` is a Text
+  Editor. The Desk editor writes those three characters back as entities and every pair of spaces as
+  ` &nbsp;` (`text_editor.js` `get_input_value`), so `{% if a > b %}` stops rendering the first time
+  anyone edits the template. Quotes survive.
+- **Escape free text from the record** (`{{ visit_notes|e }}`); the environment does not autoescape.
+- **No price, phone number, address or person's name in the wording.** The repository is public; a
+  gap only the sender can fill is written in square brackets, `[First time]`.
+
+**The signature.** `signature()` draws a person's name, title and company, phones and the web
+address as lines of text, from their User and Employee records. The **Email signature** button on a
+person's own User form (`public/js/user_email_signature.js`) lets them fill what is missing, then
+**Copy for Gmail** (rich text to the clipboard, pasted once into Gmail's signature box) or **Use in
+ERPNext** (saves it as their own `email_signature`, which the Desk composer appends). Lines and no
+table, because the Text Editor flattens a table and Gmail's signature box keeps only simple
+formatting; no logo, because most clients show an image in a signature as an attachment or block it.
+The server draws the HTML every time; the save endpoint takes only the typed values, and only for the
+caller's own User.
 
 ---
 
@@ -513,3 +566,5 @@ be reverted by the next migrate rather than persisting — see the note in
   want it.
 - **Stock ERPNext `Email Template` records** (7, e.g. Request For Quote, Leave Approval)
   are untouched framework defaults.
+- **The personal starter templates** (16, v1.921.0) carry no chrome on purpose: a person's email
+  is not a notification. See [Personal email](#personal-email-templates-and-signatures).
