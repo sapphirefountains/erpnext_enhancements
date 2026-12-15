@@ -49,7 +49,7 @@ TEST proves it. MINOR: two new DocTypes, two add-on actions and a mode of `log`.
   addresses match none today.
 - `scripts/gmail_addon_harness.mjs` holds the node VM loader both add-on tests now share;
   `scripts/test_gmail_addon_keep_logging.mjs` runs the real `Code.gs` through it, in its own CI step.
-  The pytest suite gains 34 tests.
+  The pytest suite gains 36 tests.
 
 ### Changed
 
@@ -81,11 +81,20 @@ TEST proves it. MINOR: two new DocTypes, two add-on actions and a mode of `log`.
   body, and the card says new emails can no longer be logged where the thread was logged, with
   **Stop**. The first version checked only the Account, so a record the person lost access to, or
   one moved to another Account, still had the new emails' bodies sent before ERPNext refused them.
-- **The Error Log gets no email text from a failed add-on request.** `_refused` logs the traceback
-  without its frames' variables (`get_traceback(with_context=False)`). With no message, frappe's
-  `log_error` logs `get_traceback(with_context=True)`, which in developer mode (frappe 16.63.2)
-  includes every frame's variables, and this endpoint's are the request's `payload`: each email's
-  subject, addresses and body. True since v1.911.0; found in review of #1635.
+- **The Error Log gets no email text from email capture.** Every Error Log it writes goes through
+  the new `email_capture.log_failure`, which logs the traceback without its frames' variables
+  (`get_traceback(with_context=False)`): a failed add-on request (`_refused`), an email that fails to
+  land (`log_thread`, the likelier path, and unattended in the hourly check), and the disabled-user
+  hook. With no message, frappe's `log_error` logs `get_traceback(with_context=True)`, which in
+  developer mode (frappe 16.63.2) includes every frame's variables, and here those are the emails:
+  `payload`, `messages`, `m`, each with its subject, addresses and body. True since v1.911.0; found
+  in review of #1635. A test fails the build on any other `log_error` call in the capture files.
+- **A kept-logged thread in Spam is never logged on open.** The catch-up logs without a click, so a
+  spoofed reply Gmail flagged would otherwise land on a customer's record because the thread was
+  opened. The add-on reads the thread's own Spam state (`GmailThread.isInSpam()`; a `GmailMessage`
+  has none), sends nothing but the usual headers-only lookup, and the card says "This thread is in
+  Spam, so its new emails are not kept logged. Press Log if they are real." Log stays the person's
+  click. Found in review of #1635.
 - **Disabling a User ends their watches** (a User `on_update` hook, `email_capture.on_user_update`,
   which never raises). Enabling the User again does not restart them, the same as turning capture
   back on.

@@ -148,13 +148,15 @@ export function message(id, over = {}) {
 
 /**
  * Load Code.gs. `onFetch(body)` answers each ERPNext call; `messages()` is the open thread's
- * messages, asked for on every read so a test can add one; `globals` adds or replaces services.
+ * messages, asked for on every read so a test can add one; `spam()` says whether that thread is in
+ * Spam; `globals` adds or replaces services.
  */
-export function loadAddon({ onFetch, messages = () => [message("m1"), message("m2")], globals = {} }) {
+export function loadAddon({ onFetch, messages = () => [message("m1"), message("m2")], spam = () => false, globals = {} }) {
 	const thread = {
 		getId: () => "thread-1",
 		getFirstMessageSubject: () => "Pump quote [PRJ-00010]",
 		getMessages: () => messages(),
+		isInSpam: () => spam(),
 	};
 	const respond = (req) => {
 		const value = onFetch(JSON.parse(req.payload));

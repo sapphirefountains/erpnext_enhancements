@@ -68,13 +68,12 @@ def _refused(reason, message, log_title=None):
 
 	With ``log_title`` the current exception goes to the Error Log, after the rollback so the log
 	itself is kept. Its text never goes to the add-on: a ValidationError can name a record the person
-	cannot open. The traceback is logged without its frames' variables: ``log_error`` adds them in
-	developer mode (frappe 16.63.2, ``get_traceback(with_context=True)``), and here they hold the
-	request's ``payload``, every email's subject, addresses and body."""
+	cannot open. The traceback is logged without its frames' variables (``capture.log_failure``): here
+	they hold the request's ``payload``, every email's subject, addresses and body."""
 	frappe.db.rollback()
 	frappe.clear_messages()
 	if log_title:
-		frappe.log_error(title=log_title, message=frappe.get_traceback(with_context=False) or log_title)
+		capture.log_failure(log_title)
 	return {"ok": False, "error": reason, "message": message}
 
 

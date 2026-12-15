@@ -98,6 +98,15 @@ ACCOUNT_RECORD_CAP = 500
 PICKER_LIMIT = 25
 
 
+def log_failure(title):
+	"""Log the exception being handled, without its frames' variables. Given no message, frappe's
+	``log_error`` logs ``get_traceback(with_context=True)`` (16.63.2), which in developer mode adds every
+	frame's variables; on the capture path those are the emails themselves (``m``, ``messages``,
+	``payload``: subjects, addresses, bodies). Every Error Log written by email capture goes through
+	here; a test fails the build on a ``log_error`` call that does not."""
+	frappe.log_error(title=title, message=frappe.get_traceback(with_context=False) or title)
+
+
 class CaptureRefused(Exception):
 	"""A request the add-on made cannot be done. ``reason`` is a stable code for the panel."""
 
@@ -981,7 +990,7 @@ def log_thread(user, cfg, thread_id, messages, account, target=None, watched=Fal
 			continue
 		except Exception:
 			frappe.db.rollback(save_point="email_capture_message")
-			frappe.log_error(title="Email capture: a message could not be logged")
+			log_failure("Email capture: a message could not be logged")
 			results.append({"message_id": m["message_id"], "state": "error", "reason": "failed"})
 			continue
 		results.append(landed)
@@ -1640,7 +1649,7 @@ def on_user_update(doc, method=None):
 		if not cint(doc.get("enabled")) and doc.get("name"):
 			stop_watching({"user": doc.get("name")})
 	except Exception:
-		frappe.log_error(title="Email capture: ending a disabled user's watches failed")
+		log_failure("Email capture: ending a disabled user's watches failed")
 
 
 # --- hooks -----------------------------------------------------------------------------------

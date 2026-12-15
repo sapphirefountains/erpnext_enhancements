@@ -239,7 +239,10 @@ logged follow it into ERPNext when the person opens the thread.
   still be logged. When the lookup says the thread is now skipped (a blocked address joined it, say),
   the add-on ends the watch and sends nothing more. When you can no longer open the Account or the
   record, or the record now belongs to another Account, ERPNext would refuse the log, so the add-on
-  sends nothing at all: the card says so and offers **Stop**, and the watch waits for you.
+  sends nothing at all: the card says so and offers **Stop**, and the watch waits for you. A thread
+  in **Spam** is never kept logged on open either: the catch-up logs without a click, and a spoofed
+  reply Gmail flagged must not land on a customer's record because someone opened it. The card says
+  so; **Log** still works, as your own decision.
 - **An email taken out of ERPNext stays out.** Undo, or deleting the email in ERPNext, records its
   Message-ID in **Withdrawn Email**. A watch never logs that email again, including a colleague's
   watch on the same conversation from their own mailbox, where it would otherwise look new. The card
