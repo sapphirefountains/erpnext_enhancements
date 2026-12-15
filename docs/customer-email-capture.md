@@ -234,6 +234,19 @@ logged follow it into ERPNext when the person opens the thread.
   to where **your newest capture on the thread** went. So **Move mine here** moves where new emails go
   as well. The add-on sends no Account or record for it: ERPNext decides. Attachments get 8 seconds
   of uploading; what is left is offered by **Upload N attachments**, as after Log.
+- **What it sends.** Opening the thread sends its headers, as for any thread (section 6). The add-on
+  sends bodies only for the emails ERPNext then marks new, and only when ERPNext says the thread can
+  still be logged. When the lookup says the thread is now skipped (a blocked address joined it, say),
+  the add-on ends the watch and sends nothing more.
+- **An email taken out of ERPNext stays out.** Undo, or deleting the email in ERPNext, records its
+  Message-ID in **Withdrawn Email**. A watch never logs that email again, including a colleague's
+  watch on the same conversation from their own mailbox, where it would otherwise look new. The card
+  says "1 of them was taken out of ERPNext earlier". Only someone pressing **Log** brings it back,
+  and that clears the record.
+- **A closed record keeps receiving.** A watch on an Opportunity that is Lost or Closed Won, or a
+  Project that is Completed or Cancelled, keeps logging there. The card shows the record's status and
+  says the record is closed, so the person can stop keeping the thread logged if it should not follow
+  it there.
 - **Nothing happens while Gmail is closed**, or on a thread you do not open. A Workspace add-on has no
   trigger for new mail (section 11). Checking every hour is W2, a later release.
 - **It ends**, and the row is deleted, when:
@@ -244,6 +257,10 @@ logged follow it into ERPNext when the person opens the thread.
     thread, so it would otherwise be logged straight back;
   - you turn capture off for yourself, a System Manager unticks your **Email Capture User** row, or the
     row is deleted. Turning capture back on does not restart them;
+  - your ERPNext User is disabled (a User `on_update` hook). Enabling it again does not restart them;
+  - one of the thread's new emails fails to land (an error, not a refusal). The emails before it stay
+    logged, and the card says to press **Log** to try it by hand, so one stuck email does not write an
+    Error Log on every open;
   - a new email can no longer be logged there: the thread is now skipped (4.1, for example a blocked
     address joined it), you can no longer open the Account or the record, or the record now belongs to
     another Account. The card says why.
@@ -253,7 +270,8 @@ logged follow it into ERPNext when the person opens the thread.
   a colleague logged offers no **Keep logging**: ask them to turn it on, or log one email yourself.
 - **Server side:** the add-on's `watch` and `unwatch` actions, and `log` with `watched`
   (`email_capture.watch`, `unwatch` and `log_watched`). `log_watched` reads where to log from the
-  person's own Captured Email rows and calls `log_thread`. A refusal about the thread or the record
+  person's own Captured Email rows and calls `log_thread` with `watched`, which skips withdrawn
+  emails; a Log that is not a watch's clears the Withdrawn Email rows of what it lands. A refusal about the thread or the record
   deletes the watch and answers ok with the reason, because a refusal would roll the request back, the
   delete with it. `lookup` returns the watch, and where it goes when the person can still open it.
   When the thread's addresses match no Account today, the card is drawn for the watch's Account.
@@ -304,7 +322,12 @@ An OAuth client ID is not a secret: Google prints it in every token it issues fo
   dates, Message-IDs, attachment names and sizes) to ERPNext to ask where it would land; ERPNext stores
   nothing for that. Only pressing **Log** stores anything, and on a thread the person chose to keep
   logged (4.6), opening it logs its new emails. That stays the person's own choice, per thread, and
-  **Stop** ends it.
+  **Stop** ends it. Even then the add-on sends bodies only for the emails ERPNext marks new, and none
+  when the thread is now skipped.
+- **Withdrawn Email keeps a Message-ID, nothing else.** It records that an email was taken out of
+  ERPNext, so that no watch logs it again (4.6): the Message-ID, who took it out and when. No subject,
+  address or text. Only a System Manager can read or delete one; deleting one lets watches log that
+  email again.
 - **Only customer threads.** The guards in 4.1 skip internal-only mail, blocked domains and automated
   mail.
 - **See and undo.** The panel's home card lists what the person logged, with **Undo** on each; a thread
@@ -508,7 +531,9 @@ for example after the project in step 6 was changed.
 - **Keep logging (v1.927.0) is not clicked through.** Check on TEST: log a customer thread with the
   tick on; the card says **Keep logging is on** and where. Reply to it from a second address, open the
   thread with the panel open: the reply is logged before the card draws, with a notice, and lands on
-  the same record. **Undo** one email: the notice says keep logging is off. On the home card, **Threads
+  the same record. **Undo** one email: the notice says keep logging is off. With a second account
+  keeping the same conversation logged, undo an email from the first: the second account's next open
+  does not log it back, and its card says one was taken out. On the home card, **Threads
   you keep logged** lists the others with **Stop**. That the contextual trigger runs on opening a
   thread in the Gmail phone apps too is Google's documented behaviour, not yet seen here.
 - **The `hd` claim.** Google includes `hd` in ID tokens for Workspace accounts; capture refuses a token
@@ -543,6 +568,7 @@ for example after the project in step 6 was changed.
 | `crm_enhancements/doctype/email_capture_user/` | Who turned capture on, and who turned it off. |
 | `crm_enhancements/doctype/captured_email/` | One row per logged message; delete it to delete the email; Move button. |
 | `crm_enhancements/doctype/watched_email_thread/` | One row per person and thread kept logged (v1.927.0); delete it to stop. |
+| `crm_enhancements/doctype/withdrawn_email/` | The Message-ID of each email taken out of ERPNext, so that no watch logs it again (v1.927.0). |
 | `gmail_addon/` | The add-on: `appsscript.json` and `Code.gs`. |
 | `tests/test_email_capture.py` | The bench-free suite. |
 | `scripts/gmail_addon_harness.mjs` | Loads the real `Code.gs` in a node VM with a recording CardService, a fake Gmail thread and a fake ERPNext, for the two tests below. |

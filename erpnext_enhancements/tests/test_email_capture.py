@@ -2579,6 +2579,8 @@ def kept(env, world, monkeypatch):
 		)
 	]
 	state.deleted = []
+	state.withdrawn = {}  # Withdrawn Email rows, by Message-ID
+	state.statuses = {}  # a destination record's status, Active unless named here
 	frappe = env.frappe
 
 	def add_watch(user, thread_id, **over):
@@ -2602,18 +2604,26 @@ def kept(env, world, monkeypatch):
 			rows = [r for r in state.captures if _matches(r, filters)]
 		elif doctype == "Watched Email Thread":
 			rows = [r for r in state.watches.values() if _matches(r, filters)]
+		elif doctype == "Withdrawn Email":
+			rows = [r for r in state.withdrawn.values() if _matches(r, filters)]
 		else:
 			return []
 		rows = rows[:limit] if limit else rows
 		return [r[pluck] for r in rows] if pluck else rows
 
 	def get_value(doctype, filters=None, fields=None, as_dict=False, **k):
+		if doctype in ("Project", "Opportunity") and isinstance(filters, str):
+			return _Dict(status=state.statuses.get(filters, "Active"), project_name=filters, title=filters)
 		if doctype != "Watched Email Thread":
 			return None
 		found = [r for r in state.watches.values() if _matches(r, filters)]
 		return _Dict(found[0]) if found else None
 
 	def delete(doctype, filters):
+		if doctype == "Withdrawn Email":
+			for row in [r for r in state.withdrawn.values() if _matches(r, filters)]:
+				del state.withdrawn[row.message_id]
+			return
 		assert doctype == "Watched Email Thread"
 		for row in [r for r in state.watches.values() if _matches(r, filters)]:
 			del state.watches[row.name]
@@ -2638,11 +2648,16 @@ def kept(env, world, monkeypatch):
 			add_watch(self.data["user"], self.data["gmail_thread_id"], subject=self.data.get("subject"))
 			return self
 
-	frappe.get_doc = lambda data, *a, **k: (
-		WatchDoc(data, state.log)
-		if data.get("doctype") == "Watched Email Thread"
-		else FakeDoc(data, state.log)
-	)
+	class WithdrawnDoc(FakeDoc):
+		def insert(self, ignore_permissions=False):
+			if self.data["message_id"] in state.withdrawn:
+				raise DuplicateEntryError(self.data["message_id"])
+			state.log.append(("insert", "Withdrawn Email", dict(self.data), None, ignore_permissions))
+			state.withdrawn[self.data["message_id"]] = _Dict(self.data)
+			return self
+
+	docs = {"Watched Email Thread": WatchDoc, "Withdrawn Email": WithdrawnDoc}
+	frappe.get_doc = lambda data, *a, **k: docs.get(data.get("doctype"), FakeDoc)(data, state.log)
 	return state
 
 
@@ -2838,8 +2853,13 @@ def test_lookup_shows_the_watch_and_where_its_new_emails_go(env, kept, monkeypat
 		"logged_count": 2,
 		"last_logged": "2026-12-15 09:00:00",
 		"account": {"name": "ACME", "title": "ACME"},
-		"target": {"doctype": "Project", "name": "PRJ-00001"},
+		"target": {"doctype": "Project", "name": "PRJ-00001", "status": "Active", "open": True},
 	}
+	# A closed destination still takes new emails; the card is told it is closed.
+	kept.statuses["PRJ-00001"] = "Completed"
+	target = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())["watch"]["target"]
+	assert target == {"doctype": "Project", "name": "PRJ-00001", "status": "Completed", "open": False}
+	del kept.statuses["PRJ-00001"]
 	# The addresses match nothing today: the card is drawn for where the thread is kept logged.
 	monkeypatch.setattr(env.capture, "find_contacts", lambda addresses: {})
 	monkeypatch.setattr(env.capture, "accounts_of_contacts", lambda contacts: {})
@@ -2967,3 +2987,135 @@ def test_the_add_on_catches_up_only_where_it_should():
 	# The open trigger and Refresh catch up; nothing else passes the flag.
 	assert code.count(", null, true)") == 2
 	assert 'call_("log", { thread_id: thread.id, messages: thread.messages, watched: 1 })' in code
+
+
+# ------------------------------------------- what review asked of keep logging (v1.927.0, review)
+
+
+def test_withdrawn_email_keeps_only_the_message_id_and_is_made_by_code():
+	meta = _doctype("withdrawn_email")
+	assert meta["module"] == "CRM Enhancements" and meta["in_create"] == 1
+	fields = {f["fieldname"]: f for f in meta["fields"]}
+	assert fields["message_id"]["unique"] == 1 and fields["message_id"]["length"] == 255
+	assert {"message_id", "withdrawn_by", "withdrawn_on"} <= set(fields)
+	assert not {"subject", "sender", "content", "account"} & set(fields), "the Message-ID, nothing more"
+	(perm,) = meta["permissions"]
+	assert perm["role"] == "System Manager" and perm["delete"] == 1
+	assert not perm.get("create") and not perm.get("write")
+
+
+def test_an_email_taken_out_of_erpnext_is_recorded_once_by_message_id(env, kept):
+	env.frappe.session.user = STAFF
+	assert env.capture.withdraw(["m2@acme.example", "m2@acme.example", "", None]) == 1
+	assert env.capture.withdraw(["m2@acme.example"]) == 0, "a second removal adds nothing"
+	(entry,) = _inserts(kept, "Withdrawn Email")
+	assert entry[2]["message_id"] == "m2@acme.example" and entry[2]["withdrawn_by"] == STAFF
+	assert entry[4] is True
+	assert env.capture.withdrawn_ids(["m2@acme.example", "m1@sapphirefountains.com", ""]) == {
+		"m2@acme.example"
+	}
+
+
+def test_withdrawn_emails_are_safe_before_the_table_exists(env):
+	env.frappe.db.table_exists = lambda doctype: False
+	env.frappe.get_all = lambda *a, **k: pytest.fail("read a table that is not there")
+	env.frappe.db.delete = lambda *a, **k: pytest.fail("wrote a table that is not there")
+	assert env.capture.withdraw(["m2@acme.example"]) == 0
+	assert env.capture.withdrawn_ids(["m2@acme.example"]) == set()
+	env.capture._unwithdraw(["m2@acme.example"])
+
+
+def test_a_colleagues_watch_never_brings_back_an_email_someone_took_out(env, kept):
+	"""One person logged m2 and undid it. Another keeps the same conversation logged from their own
+	mailbox, so their Gmail thread ID differs and their undo-time watch check never saw them. To
+	their watch m2 is simply new; the Withdrawn Email keeps it out. Only a person's Log brings it
+	back, and that clears the record."""
+	kept.add_watch(STAFF, "t1")
+	kept.withdrawn["m2@acme.example"] = _Dict(message_id="m2@acme.example")
+	kept.existing = {"m1@sapphirefountains.com": {"captured_by": STAFF}}
+	out = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())
+	assert (out["new_count"], out["withdrawn_count"]) == (1, 1)
+	assert [s.get("withdrawn") for s in out["messages"]] == [None, True]
+	out = env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["logged"] == 0
+	assert out["results"][1] == {
+		"message_id": "m2@acme.example",
+		"state": "skip",
+		"reason": "withdrawn",
+		"withdrawn": True,
+	}
+	assert _inserts(kept, "Communication") == [] and "m2@acme.example" in kept.withdrawn
+	assert len(kept.watches) == 1, "the watch carries on for the emails after it"
+	target = {"doctype": "Project", "name": "PRJ-00001"}
+	out = env.capture.log_thread(STAFF, _settings_cfg(env), "t1", _thread(), "ACME", target)
+	assert out["logged"] == 1 and kept.withdrawn == {}
+
+
+def test_every_way_a_captured_email_leaves_erpnext_records_it_withdrawn(env, monkeypatch):
+	module = importlib.import_module(
+		"erpnext_enhancements.crm_enhancements.doctype.captured_email.captured_email"
+	)
+	withdrawn = []
+	monkeypatch.setattr(env.capture, "stop_watching", lambda filters: 1)
+	monkeypatch.setattr(env.capture, "withdraw", lambda ids: withdrawn.append(list(ids)) or 1)
+	env.frappe.db.exists = lambda doctype, name: False
+	# Undo and a Desk delete both delete the Captured Email row.
+	module.CapturedEmail(
+		communication="COMM-1", message_id="m2@acme.example", captured_by=STAFF
+	).after_delete()
+	# Deleting the Communication deletes its rows directly, without their hooks.
+	env.frappe.get_all = lambda doctype, filters=None, fields=None, **k: (
+		[_Dict(captured_by=STAFF, gmail_thread_id="t1", message_id="m3@acme.example")]
+		if doctype == "Captured Email" and filters == {"communication": "COMM-2"}
+		else []
+	)
+	env.capture.on_communication_trash(_comm([], name="COMM-2"))
+	assert withdrawn == [["m2@acme.example"], ["m3@acme.example"]]
+
+
+def test_an_email_that_fails_to_land_ends_the_watch_and_keeps_what_landed(env, kept, monkeypatch):
+	kept.add_watch(STAFF, "t1")
+	kept.add_watch(STAFF, "t9")
+	real = env.capture._land_message
+
+	def land(user, cfg, thread_id, m, *rest):
+		if m["message_id"] == "m2@acme.example":
+			raise RuntimeError("the database said no")
+		return real(user, cfg, thread_id, m, *rest)
+
+	monkeypatch.setattr(env.capture, "_land_message", land)
+	out = env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["ok"] is True and out["stopped"] == "failed" and out["logged"] == 1
+	assert out["message"].startswith("Stopped keeping this thread logged. An email of it could not")
+	assert [r["state"] for r in out["results"]] == ["landed", "error"]
+	assert list(kept.watches) == [env.rules.watch_name(STAFF, "t9")], "only that thread's watch ends"
+
+
+def test_disabling_a_user_ends_their_kept_logged_threads(env, monkeypatch):
+	stopped = []
+	monkeypatch.setattr(env.capture, "stop_watching", lambda filters: stopped.append(filters) or 1)
+	env.capture.on_user_update(_Dict(name=STAFF, enabled=1))
+	assert stopped == []
+	env.capture.on_user_update(_Dict(name=STAFF, enabled=0))
+	assert stopped == [{"user": STAFF}]
+
+	def boom(filters):
+		raise RuntimeError("no database")
+
+	monkeypatch.setattr(env.capture, "stop_watching", boom)
+	logged = []
+	env.frappe.log_error = lambda *a, **k: logged.append(k.get("title"))
+	env.capture.on_user_update(_Dict(name=STAFF, enabled=0))  # never raises: it runs on every User save
+	assert logged == ["Email capture: ending a disabled user's watches failed"]
+	assert '"erpnext_enhancements.crm_enhancements.email_capture.on_user_update"' in HOOKS.read_text(
+		encoding="utf-8"
+	)
+
+
+def test_the_catch_up_sends_bodies_only_for_what_erpnext_marks_new():
+	code = (ADDON / "Code.gs").read_text(encoding="utf-8")
+	body = code.split("function catchUp_(", 1)[1].split("\nfunction ", 1)[0]
+	assert "readThread_(e, true)" not in body, "never every body of the thread"
+	assert "addBodies_(thread.messages, thread.gmail, fresh)" in body
+	assert 'r.status === "skip"' in body and 'call_("unwatch"' in body
+	assert 's.state === "new" && !s.withdrawn' in code

@@ -30,9 +30,12 @@
  *   once something is logged) makes ERPNext remember the thread for this person. Each time they open
  *   it, or press Refresh, its new emails are logged before the card draws, through the same Log, to
  *   where their newest capture on the thread went. ERPNext decides that place; the add-on sends no
- *   Account or record for it. Stop is on the thread card and on the home card, and Undo, turning
- *   capture off, or a refusal (a blocked address, a record the person can no longer open) ends it
- *   too. Nothing runs while Gmail is closed: an add-on has no "new email" trigger.
+ *   Account or record for it. It asks first, with headers only, and sends bodies only for the emails
+ *   ERPNext marks new; a thread ERPNext now skips (a blocked address joined it) sends nothing and
+ *   ends the watch. An email taken out of ERPNext earlier is never logged again this way, only by
+ *   Log. Stop is on the thread card and on the home card, and Undo, turning capture off, or a
+ *   refusal (a record the person can no longer open) ends it too. Nothing runs while Gmail is
+ *   closed: an add-on has no "new email" trigger.
  * - The ERPNext site is https://erp.sapphirefountains.com unless the script property ERP_URL
  *   names another (the TEST site, for a test deployment). Both are in appsscript.json's
  *   urlFetchWhitelist; any other address is refused by Apps Script itself.
@@ -343,12 +346,14 @@ function draftRecipients_(e) {
 function threadCard_(e, account, notice, browse, catchUp) {
   var thread = readThread_(e, false);
   var r = lookup_(thread, account);
-  if (catchUp && r.ok && r.watch && r.new_count > 0) {
+  if (catchUp && r.ok && r.watch) {
     // Keep logging: the new emails go first, so the card below shows them as logged.
-    var caught = catchUp_(e);
-    if (caught) notice = notice ? caught + " " + notice : caught;
-    thread = readThread_(e, false);
-    r = lookup_(thread, account);
+    var caught = catchUp_(thread, r);
+    if (caught.notice) notice = notice ? caught.notice + " " + notice : caught.notice;
+    if (caught.changed) {
+      thread = readThread_(e, false);
+      r = lookup_(thread, account);
+    }
   }
   if (!r.ok) return errorCard_(r);
   if (!r.opted_in) return optInCard_(false, r.can_opt_in !== false);
@@ -402,19 +407,43 @@ function threadCard_(e, account, notice, browse, catchUp) {
 }
 
 /**
- * Keep logging: log a kept-logged thread's new emails, where ERPNext says they go, and say what
- * happened in one sentence ("" when there was nothing to say). Attachments get a shorter budget than
- * Log's; what is left is offered by the card's Upload button, as after Log.
+ * Keep logging: log a kept-logged thread's new emails, where ERPNext says they go. ``r`` is the
+ * card's own lookup, made from headers only. Bodies go only with the emails it marks new, never with
+ * one taken out of ERPNext earlier; a thread it now skips (a blocked address joined it) sends nothing
+ * and ends the watch. Returns ``{notice, changed}``: the sentence to show ("" when there is nothing to
+ * say), and whether the card must be looked up again. Attachments get a shorter budget than Log's;
+ * what is left is offered by the card's Upload button, as after Log.
  */
-function catchUp_(e) {
-  var thread = readThread_(e, true);
-  var r = call_("log", { thread_id: thread.id, messages: thread.messages, watched: 1 });
-  if (!r.ok) return r.message || "New emails could not be logged. Press Refresh to try again.";
-  if (r.stopped) return r.message || "Stopped keeping this thread logged.";
-  var landed = r.results.filter(function (x) { return x.state === "landed"; });
-  if (!landed.length) return "";
-  var up = uploadPlanned_(thread, landed, CATCH_UP_UPLOAD_SECONDS);
-  return "Kept logged: " + plural_(landed.length, "new email") + " to " + r.landed_on.name + "." + uploadSentence_(up);
+function catchUp_(thread, r) {
+  if (r.status === "skip") {
+    var stop = call_("unwatch", { thread_id: thread.id });
+    if (!stop.ok) return { notice: stop.message || "", changed: false };
+    return { notice: "Stopped keeping this thread logged. " + (SKIP[r.reason] || "It is not logged any more."), changed: true };
+  }
+  // Where it goes is out of reach (the card says so): send nothing until the person decides.
+  if (!r.watch.account) return { notice: "", changed: false };
+  var fresh = freshIds_(r);
+  if (!Object.keys(fresh).length) return { notice: "", changed: false };
+  addBodies_(thread.messages, thread.gmail, fresh);
+  var out = call_("log", { thread_id: thread.id, messages: thread.messages, watched: 1 });
+  if (!out.ok) return { notice: out.message || "New emails could not be logged. Press Refresh to try again.", changed: false };
+  var notice = "";
+  var landed = (out.results || []).filter(function (x) { return x.state === "landed"; });
+  if (landed.length) {
+    var up = uploadPlanned_(thread, landed, CATCH_UP_UPLOAD_SECONDS);
+    notice = "Kept logged: " + plural_(landed.length, "new email") + " to " + out.landed_on.name + "." + uploadSentence_(up);
+  }
+  if (out.stopped) notice = (notice ? notice + " " : "") + (out.message || "Stopped keeping this thread logged.");
+  return { notice: notice, changed: true };
+}
+
+/** The Message-IDs a lookup marks new and not taken out of ERPNext earlier, as a set. */
+function freshIds_(r) {
+  var fresh = {};
+  (r.messages || []).forEach(function (s) {
+    if (s.state === "new" && !s.withdrawn) fresh[s.message_id] = true;
+  });
+  return fresh;
 }
 
 function pickAccountSection_(r) {
@@ -567,6 +596,16 @@ function logStateSection_(r, account) {
   if (r.logged_count) parts.push(plural_(r.logged_count, "email") + " already in ERPNext");
   if (r.mine_count) parts.push(r.mine_count + " logged by you");
   section.addWidget(text_(esc_(parts.join(", ") || "Nothing to log.")));
+  if (r.withdrawn_count) {
+    var one = r.withdrawn_count === 1;
+    section.addWidget(
+      text_(
+        (one ? "1 of them was" : r.withdrawn_count + " of them were") +
+          " taken out of ERPNext earlier. Log adds " + (one ? "it" : "them") +
+          " back; keeping the thread logged never does."
+      )
+    );
+  }
   if (r.watch) section.addWidget(text_(esc_(watchSentence_(r.watch))));
   else if (account && r.new_count) {
     section.addWidget(
@@ -606,7 +645,11 @@ function logStateSection_(r, account) {
 function watchSentence_(w) {
   var where = w.target ? w.target.name : w.account ? w.account.title || w.account.name : "";
   if (!where) return "Keep logging is on, but you can no longer open where this thread was logged. Stop it, or log it again.";
-  return "Keep logging is on: new emails on this thread are logged to " + where + " each time you open it.";
+  var closed = w.target && w.target.open === false;
+  var sentence = "Keep logging is on: new emails on this thread are logged to " + where +
+    (closed ? " (" + (w.target.status || "closed") + ")" : "") + " each time you open it.";
+  if (closed) sentence += " That record is closed; stop keeping the thread logged if it should not follow it there.";
+  return sentence;
 }
 
 function optInCard_(home, canOptIn) {
@@ -831,10 +874,15 @@ function header_value_(m, name) {
   }
 }
 
-/** HTML when it fits this message's share of the budget, else the plain text cut to fit. */
-function addBodies_(messages, gmail) {
-  var share = Math.max(20000, Math.min(BODY_LIMIT, Math.floor(BODY_BUDGET / Math.max(1, gmail.length))));
+/**
+ * HTML when it fits this message's share of the budget, else the plain text cut to fit. ``only``,
+ * when given, is a set of Message-IDs: the other messages get no body at all.
+ */
+function addBodies_(messages, gmail, only) {
+  var count = only ? messages.filter(function (m) { return only[m.message_id]; }).length : gmail.length;
+  var share = Math.max(20000, Math.min(BODY_LIMIT, Math.floor(BODY_BUDGET / Math.max(1, count))));
   gmail.forEach(function (m, i) {
+    if (only && !only[messages[i].message_id]) return;
     var html = m.getBody() || "";
     if (html.length <= share) {
       messages[i].body_html = html;
