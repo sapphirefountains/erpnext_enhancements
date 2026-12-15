@@ -14,7 +14,7 @@ What is actually guarded here:
 
 * **Payroll figures, not payroll arithmetic.** Overtime is hours; nothing here
   multiplies an hour by a premium. The payroll company's file itself is pinned byte
-  for byte by ``test_payroll_timesheet_csv.py`` (v1.921.0).
+  for byte by ``test_payroll_timesheet_csv.py`` (v1.922.0).
 * **No payroll firm identifier in this public repository.** The firm's name and codes
   live in Payroll Export Settings and ship blank.
 * **The capture gate counts a pending upload as captured.** This is the whole
@@ -289,7 +289,7 @@ def test_skip_reason_is_only_kept_on_a_skip():
 
 
 def test_no_payroll_firm_identifier_is_hard_coded():
-	"""Until v1.921.0 the firm's name, firm code and client code were constants in
+	"""Until v1.922.0 the firm's name, firm code and client code were constants in
 	``payroll_export.py``. This repository is public, so they moved to Payroll Export
 	Settings, which ships them blank; nothing may put them back."""
 	for name in ("FIRM_NAME", "FIRM_CODE", "CLIENT_CODE", "EMPLOYER_NAME", "HEADER_ROWS"):

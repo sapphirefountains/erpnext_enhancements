@@ -12,7 +12,7 @@ This module reads; it writes nothing. Two things consume it:
 * the **Payroll Hours Export** report, a read-only view of the same figures, and the
   internal workbook it downloads (Internal Costing and Waiting for Approval sheets).
 
-Until v1.921.0 this module also wrote the firm's file itself, as an XLSX in the firm's
+Until v1.922.0 this module also wrote the firm's file itself, as an XLSX in the firm's
 older workbook layout, with the firm's name and codes hard-coded here. The firm now
 takes a CSV with different columns (no Qualified OT, a Per Diem column), and its
 identifiers live in **Payroll Export Settings**, because this repository is public.

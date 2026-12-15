@@ -46,10 +46,10 @@ The kiosk **PWA shell** lives in [`../www/`](../www/README.md); the backend endp
 | `photo_routing.py` | Photo fan-out onto Project/Task + Drive hand-off (WP-3) |
 | `kiosk_files.py` | The kiosk's uploaded files (v1.753.1): `why_not_movable`, the rule both kiosk privacy flips and the cleanup patch apply (making a File private moves every row sharing its bytes, so it may only happen when every such row is the uploader's own Job Interval / Project / Task row at the same URL; never a website asset frappe reused the URL of), and `link_stuck_photo_rows`, which links the Pending photo rows a cached kiosk page registers by display name and routes them. Safe to re-run: `bench --site <site> execute erpnext_enhancements.workforce.kiosk_files.link_stuck_photo_rows` |
 | `payroll_export.py` | Per-employee figures for a semi-monthly payroll period, read from the records (WP-8): Regular/Overtime, PTO, holiday hours, S/H, stipend, who is on the file. Also the internal workbook (Internal Costing + Waiting for Approval). Writes nothing. See *Payroll hours export* |
-| `payroll_timesheet.py` | **The payroll company's employer timesheet CSV** (v1.921.0), frappe-free: the byte layout, period and pay-date rules, interval rounding, PTO and holiday hours, and the refusals. `tests/test_payroll_timesheet_csv.py` pins it byte for byte |
-| `doctype/payroll_hours_period/` | **Payroll Hours Period** (v1.921.0): one per period. Fills its lines from `payroll_export`, keeps typed corrections across a refresh, lists what to fix, and downloads the CSV (POST `export_csv`, stamped and reasoned) |
+| `payroll_timesheet.py` | **The payroll company's employer timesheet CSV** (v1.922.0), frappe-free: the byte layout, period and pay-date rules, interval rounding, PTO and holiday hours, and the refusals. `tests/test_payroll_timesheet_csv.py` pins it byte for byte |
+| `doctype/payroll_hours_period/` | **Payroll Hours Period** (v1.922.0): one per period. Fills its lines from `payroll_export`, keeps typed corrections across a refresh, lists what to fix, and downloads the CSV (POST `export_csv`, stamped and reasoned) |
 | `doctype/payroll_hours_line/` | Its child: one employee's row of the file |
-| `doctype/payroll_export_settings/` | **Payroll Export Settings** (Single, v1.921.0): the firm's name and codes (never in this repository), rounding, salaried hours, paid PTO types, paid holiday list |
+| `doctype/payroll_export_settings/` | **Payroll Export Settings** (Single, v1.922.0): the firm's name and codes (never in this repository), rounding, salaried hours, paid PTO types, paid holiday list |
 | `report/job_photo_compliance/` | Which closed jobs have photos, and which do not |
 | `report/job_photo_library/` | Marketing-facing browse view over field photography |
 | `report/payroll_hours_export/` | Read-only Desk view of the period's figures; opens the Payroll Hours Period and downloads the internal workbook |
@@ -636,7 +636,7 @@ Nothing sends it anywhere.
 
 **The firm's identifiers are not in this repository.** The firm's name, firm code, employer
 name and client code live in **Payroll Export Settings**, because the repository is public.
-They ship blank, and the file is refused while any is blank. Until v1.921.0 they were
+They ship blank, and the file is refused while any is blank. Until v1.922.0 they were
 hard-coded in `payroll_export.py`, which wrote an XLSX in the firm's older layout; the firm now
 takes a CSV with different columns.
 

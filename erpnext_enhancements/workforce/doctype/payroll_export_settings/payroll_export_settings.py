@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Payroll Export Settings (Single, v1.921.0): what the payroll company's employer
+"""Payroll Export Settings (Single, v1.922.0): what the payroll company's employer
 timesheet CSV needs that ERPNext does not otherwise hold.
 
 **The firm's identifiers live here and never in the repository.** The firm name, firm code,

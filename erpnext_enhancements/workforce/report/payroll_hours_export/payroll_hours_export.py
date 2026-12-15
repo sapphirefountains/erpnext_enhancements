@@ -21,7 +21,7 @@ Two columns exist only for review and are not in the firm's file:
 * **Project:** indented sub-rows under each employee when switched on, for job costing.
 
 **Regular / Overtime** carry the weekly split since v1.480.0 (``workforce/overtime.py``).
-There is no Qualified OT column: the firm's CSV has none (v1.921.0).
+There is no Qualified OT column: the firm's CSV has none (v1.922.0).
 """
 
 import frappe

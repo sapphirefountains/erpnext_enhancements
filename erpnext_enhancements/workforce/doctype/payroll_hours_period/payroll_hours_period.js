@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Sapphire Fountains and contributors
 // For license information, please see license.txt
 //
-// Payroll Hours Period form (v1.921.0): the review block, "Refresh from Records" and
+// Payroll Hours Period form (v1.922.0): the review block, "Refresh from Records" and
 // "Download Payroll File".
 //
 // The download is a POST (workforce/doctype/payroll_hours_period: export_csv), because it

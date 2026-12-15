@@ -70223,7 +70223,7 @@ export (WP-8). Everything ships **off by default** behind settings toggles.
   upcoming work first so photography can be arranged *before* the crew leaves.
 
 - **Payroll hours export (WP-8).** `workforce/payroll_export.py` reproduces the payroll
-  provider's semi-monthly workbook (firm and client codes redacted in v1.921.0) from Job Interval data —
+  provider's semi-monthly workbook (firm and client codes redacted in v1.922.0) from Job Interval data —
   header block, three-row stacked column header, 14 fixed-position columns, Totals row,
   sheet name — transcribed from a real submitted file rather than inferred. Salaried
   employees report a flat 86.67 hours (2080 / 24). Adds a `Payroll Hours Export` report with

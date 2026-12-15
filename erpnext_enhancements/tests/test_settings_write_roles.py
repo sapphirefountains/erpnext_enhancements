@@ -84,7 +84,7 @@ REVIEWED_WRITERS = {
 	# Google token may write Communications onto customer records, and the block list keeps payroll and
 	# benefits mail out, so System Manager only, and nobody else reads it.
 	"Email Capture Settings": {"System Manager"},
-	# v1.921.0 (payroll timesheet CSV): the payroll firm's identifiers, hours rounding, paid PTO types
+	# v1.922.0 (payroll timesheet CSV): the payroll firm's identifiers, hours rounding, paid PTO types
 	# and the paid holiday list. Written by whoever runs payroll, the same set that may download the
 	# file (payroll_export._may_export): HR Manager and Accounts Manager.
 	"Payroll Export Settings": {"Accounts Manager", "HR Manager", "System Manager"},

@@ -2,7 +2,7 @@
 // For license information, please see license.txt
 //
 // The payroll company's file is the CSV a Payroll Hours Period downloads, not anything on
-// this report (v1.921.0). "Open Payroll Hours Period" goes to the period these filters
+// this report (v1.922.0). "Open Payroll Hours Period" goes to the period these filters
 // show, or starts it; "Download Internal Workbook" gives the Internal Costing and Waiting
 // for Approval sheets, which are never sent to the firm.
 

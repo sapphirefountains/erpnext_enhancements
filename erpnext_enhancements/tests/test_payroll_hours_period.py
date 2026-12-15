@@ -1,4 +1,4 @@
-"""Payroll Hours Period and Payroll Export Settings, run over a stand-in ``frappe`` (v1.921.0).
+"""Payroll Hours Period and Payroll Export Settings, run over a stand-in ``frappe`` (v1.922.0).
 
 Run: python -m pytest erpnext_enhancements/tests/test_payroll_hours_period.py -q
 

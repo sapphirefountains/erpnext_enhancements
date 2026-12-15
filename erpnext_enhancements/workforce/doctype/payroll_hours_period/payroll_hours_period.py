@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Payroll Hours Period (v1.921.0): one semi-monthly payroll period, checked here and
+"""Payroll Hours Period (v1.922.0): one semi-monthly payroll period, checked here and
 downloaded as the payroll company's employer timesheet CSV.
 
 The lifecycle:
