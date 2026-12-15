@@ -30,7 +30,7 @@ REPO = APP.parent
 JS = APP / "public" / "js"
 MODULE = JS / "global_enhancements" / "page_search.js"
 BUNDLE = JS / "erpnext_enhancements.bundle.js"
-CI = REPO / ".github" / "workflows" / "ci.yml"
+CI = REPO / ".github" / "workflows" / "ci-suites.yml"
 SCAN_RULES = APP / "inventory_enhancements" / "stock_scan_rules.py"
 
 EXPECTED_SHORTCUTS = {

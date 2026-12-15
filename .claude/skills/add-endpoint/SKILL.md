@@ -71,7 +71,7 @@ contract test — see `tests/test_assistant_tools_schema.py` and the `run-tests`
 
 1. Register anything hook-driven in `hooks.py` (annotated — keep it that way).
 2. Add your row to `api/README.md` (or `assistant_tools/README.md`).
-3. Add a bench-free test if the logic allows it, and wire it into `ci.yml` on the right
+3. Add a bench-free test if the logic allows it, and wire it into `ci-suites.yml` on the right
    step — see the `run-tests` skill, especially the unittest-vs-pytest trap.
 4. Bump the version and write the changelog entry — see `release-prep`. A new endpoint is a
    **MINOR**.

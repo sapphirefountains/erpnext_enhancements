@@ -45,7 +45,7 @@ from erpnext_enhancements.tests import test_project_shelf as shelf_base
 
 APP = Path(__file__).resolve().parents[1]
 REPO = APP.parent
-CI = REPO / ".github" / "workflows" / "ci.yml"
+CI = REPO / ".github" / "workflows" / "ci-suites.yml"
 
 FIELD = rules.FLAG_FIELD
 SHELF = shelf_base.SHELF

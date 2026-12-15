@@ -41,7 +41,7 @@ signs in.
 | A VM built from scratch (`bench get-app`) | anonymous clone | Needs the deploy key | **Owner step**, when it happens: [below](#a-vm-built-from-scratch) |
 | TEST rebuilt from prod's snapshots | carries prod's `frappe` home, so prod's deploy key | Works, but with prod's key | **Owner step** after each rebuild: [below](#test-rebuilt-from-prods-snapshots) |
 | `deploy-sudo.md`, "Get the files" | `curl` from `raw.githubusercontent.com` | 404 | **Handled (v1.878.0, bench-run 2):** a second way reads the files from the VM's own checkout, which needs the deploy key |
-| CI (`ci.yml`) and Release (`release.yml`) | the job's `GITHUB_TOKEN` | Works | Unaffected. **Minutes become billed: owner step** ([below](#actions-minutes-and-billing)) |
+| CI (`ci.yml`, `ci-suites.yml`) and Release (`release.yml`) | the job's `GITHUB_TOKEN` | Works | Unaffected. **Minutes become billed: owner step** ([below](#actions-minutes-and-billing)) |
 | Approvers checking main's tip ([`../WORKFLOW.md`](../WORKFLOW.md)) | `git ls-remote` over HTTPS | Works for members signed in to GitHub | Unaffected for members |
 | People's own clones, `gh`, agents | their own GitHub sign-in | Works for members | Unaffected for members; gone for anyone else |
 | The running app | reads nothing from GitHub (`design_review/bundle.schema.json`'s `$id` is a name, never fetched) | Unchanged | Unaffected |

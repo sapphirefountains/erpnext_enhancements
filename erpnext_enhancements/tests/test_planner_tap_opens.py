@@ -59,7 +59,7 @@ OPEN_API = APP / "api" / "planner_open.py"
 WIDGET = APP / "public" / "js" / "gantt_widget" / "gantt_widget.js"
 WIDGET_CSS = APP / "public" / "css" / "gantt_widget.bundle.css"
 HARNESS = REPO_ROOT / "scripts" / "test_planner_tap_opens.js"
-CI = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+CI = REPO_ROOT / ".github" / "workflows" / "ci-suites.yml"
 
 _saved = {}
 planner_open = None

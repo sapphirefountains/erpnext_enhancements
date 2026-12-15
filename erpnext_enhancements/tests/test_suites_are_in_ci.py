@@ -1,4 +1,9 @@
-"""Every bench-free test suite must be named in ``.github/workflows/ci.yml``.
+"""Every bench-free test suite must be named in ``.github/workflows/ci.yml`` or ``ci-suites.yml``.
+
+**Two files since v1.926.1.** GitHub will not start a run from a workflow file over 500 KB, and
+ci.yml had reached 511,926 bytes, nearly all of it bench-free suite steps. The first part stayed
+in ci.yml's ``unit-tests`` job; the rest moved to ``ci-suites.yml``'s ``unit-tests-2``, where new
+suite steps go. "Named in ci.yml" below means named in either.
 
 A suite this repo never runs is not "skipped", it is **invisible**: it stays green
 in the reviewer's head, it is counted in "175 test files", and it asserts nothing.
@@ -35,7 +40,9 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
 TESTS = APP / "tests"
-CI = APP.parent / ".github" / "workflows" / "ci.yml"
+WORKFLOWS = APP.parent / ".github" / "workflows"
+CI = WORKFLOWS / "ci.yml"
+CI_FILES = (CI, WORKFLOWS / "ci-suites.yml")
 
 # Suites that import cleanly without a bench and still, deliberately, are not run
 # in CI. Each needs a reason, and the reason has to survive being read aloud.
@@ -49,9 +56,8 @@ ALLOWED_ABSENT = {
         "Same shape: nine tests, all self-skipping without a bench."
     ),
     "test_email_campaigns": (
-        "ci.yml is at GitHub's 500 KB workflow-file limit, and one more step there stops CI "
-        "running at all. The step (python -m pytest on this file) goes into "
-        ".github/workflows/ci-suites.yml when that split is merged; remove this entry then."
+        "Its step (python -m pytest on this file) is added to ci-suites.yml when its PR is "
+        "merged, as that PR's description says; remove this entry then."
     ),
     "test_email_editor": (
         "Same reason as test_email_campaigns: its step (pip install of Pillow and nh3 at "
@@ -66,11 +72,12 @@ def suites():
 
 
 def ci_text():
-    return CI.read_text(encoding="utf-8")
+    return "\n".join(path.read_text(encoding="utf-8") for path in CI_FILES)
 
 
 def ci_lines():
-    return ci_text().splitlines()
+    """One list of lines per workflow file, so a walk back never crosses from one into the other."""
+    return [path.read_text(encoding="utf-8").splitlines() for path in CI_FILES]
 
 
 def runner_for(module):
@@ -80,18 +87,18 @@ def runner_for(module):
     command may span several lines, so the mention and the runner are rarely on
     the same one.
     """
-    lines = ci_lines()
     found = set()
-    for index, line in enumerate(lines):
-        if module not in line:
-            continue
-        for back in range(index, max(index - 20, -1), -1):
-            if "python -m pytest" in lines[back]:
-                found.add("pytest")
-                break
-            if "python -m unittest" in lines[back]:
-                found.add("unittest")
-                break
+    for lines in ci_lines():
+        for index, line in enumerate(lines):
+            if module not in line:
+                continue
+            for back in range(index, max(index - 20, -1), -1):
+                if "python -m pytest" in lines[back]:
+                    found.add("pytest")
+                    break
+                if "python -m unittest" in lines[back]:
+                    found.add("unittest")
+                    break
     if "pytest" in found:
         return "pytest"
     if "unittest" in found:
@@ -136,8 +143,16 @@ class TestTheScanWorks(unittest.TestCase):
         self.assertGreater(len(suites()), 100, f"only {len(suites())} suites found under {TESTS}")
 
     def test_the_workflow_is_found(self):
-        self.assertTrue(CI.is_file(), f"no workflow at {CI}")
-        self.assertGreater(len(ci_text()), 5000)
+        for path in CI_FILES:
+            self.assertTrue(path.is_file(), f"no workflow at {path}")
+            self.assertGreater(len(path.read_text(encoding="utf-8")), 5000, path.name)
+
+    def test_each_workflow_names_suites(self):
+        """Both files are read. If one were not, every suite it runs would look unwired."""
+        for path in CI_FILES:
+            text = path.read_text(encoding="utf-8")
+            wired = [name for name in suites() if name in text]
+            self.assertGreater(len(wired), 20, f"only {len(wired)} suites named in {path.name}")
 
     def test_most_suites_are_wired(self):
         """If the substring match broke, everything would look unwired and the
@@ -159,9 +174,10 @@ class TestEveryBenchFreeSuiteRuns(unittest.TestCase):
         self.assertEqual(
             stowaways,
             [],
-            f"{stowaways} import without a bench and are named nowhere in ci.yml, "
-            "so they run nowhere. Add a step for each (a pytest step if its tests "
-            "are plain functions), or add it to ALLOWED_ABSENT with a reason.",
+            f"{stowaways} import without a bench and are named in neither ci.yml nor "
+            "ci-suites.yml, so they run nowhere. Add a step for each to ci-suites.yml (a "
+            "pytest step if its tests are plain functions), or add it to ALLOWED_ABSENT "
+            "with a reason.",
         )
 
     def test_the_exceptions_still_exist(self):
@@ -176,7 +192,7 @@ class TestEveryBenchFreeSuiteRuns(unittest.TestCase):
     def test_an_exception_is_not_also_wired(self):
         """Being run is the opposite of the claim being made."""
         both = sorted(name for name in ALLOWED_ABSENT if name in ci_text())
-        self.assertEqual(both, [], f"{both} are in ci.yml AND in ALLOWED_ABSENT")
+        self.assertEqual(both, [], f"{both} are in a CI workflow AND in ALLOWED_ABSENT")
 
 
 class TestPytestSuitesAreRunByPytest(unittest.TestCase):
@@ -202,7 +218,7 @@ class TestPytestSuitesAreRunByPytest(unittest.TestCase):
         self.assertEqual(
             wrong,
             [],
-            f"{wrong} are plain pytest functions but ci.yml runs them with "
+            f"{wrong} are plain pytest functions but CI runs them with "
             "unittest, which collects nothing from them and still exits 0.",
         )
 

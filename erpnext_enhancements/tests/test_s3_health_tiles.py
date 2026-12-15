@@ -33,7 +33,7 @@ LOADER = APP / "public/js/sf_kit_loader.js"
 DESK_ADDONS = APP / "public/css/desk_addons.bundle.scss"
 QBO_DIR = APP / "quickbooks_online/page/quickbooks_online_dashboard"
 QBO_CSS = QBO_DIR / "quickbooks_online_dashboard.css"
-CI = REPO / ".github/workflows/ci.yml"
+CI = REPO / ".github/workflows/ci-suites.yml"
 
 PAGES = {
 	"integrations-health": APP / "integration_hub/page/integrations_health/integrations_health.js",

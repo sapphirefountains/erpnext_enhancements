@@ -53,7 +53,7 @@ RECEIVE = APP / "api" / "procurement.py"
 REORDER = APP / "inventory_enhancements" / "reorder_board.py"
 PATCHES_TXT = APP / "patches.txt"
 HOOKS = APP / "hooks.py"
-CI = APP.parent / ".github" / "workflows" / "ci.yml"
+CI = APP.parent / ".github" / "workflows" / "ci-suites.yml"
 
 BIN_A, BIN_B, STORES, BONEYARD = base.BIN_A, base.BIN_B, base.STORES, base.BONEYARD
 STATE = base.STATE

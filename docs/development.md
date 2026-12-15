@@ -59,7 +59,10 @@ that never runs.
 **`python -m unittest` silently cannot collect pytest-style function tests.** It does not
 error — it collects nothing and reports success. The QuickBooks Online suite was listed on a
 unittest step, ran nowhere, and stayed broken for weeks. A new bench-free *pytest* suite must
-get its own `python -m pytest` step in [`ci.yml`](../.github/workflows/ci.yml).
+get its own `python -m pytest` step, at the end of `unit-tests-2` in
+[`ci-suites.yml`](../.github/workflows/ci-suites.yml). The suites span two workflow files because
+GitHub will not start a run from one over 500 KB: `ci.yml` keeps the first part (v1.926.1), and
+new steps go in `ci-suites.yml`.
 
 Several bench-free suites get their **own CI step** rather than being folded into a
 multi-module list, because each installs its own `frappe` stub in `setUpModule` and a
@@ -70,13 +73,16 @@ assertions: Frappe v16's test-record auto-generation walks the entire ERPNext do
 dependency graph and kept aborting on environment gaps, so each fix only surfaced the next.
 Reintroduce one once the upstream harness stabilises.
 
-Two non-test guards also run in CI:
+Three non-test guards also run in CI:
 
 - `scripts/check_www_controllers.py` — a `www/` controller whose filename contains a hyphen
   is never imported by Frappe, so its `get_context()` silently never runs.
   `stripe-return.py` was broken this way from the day it was written until v1.159.10.
 - `tests/test_doctype_modules.py` — every custom DocType must sit under its declared module's
   directory, and that module must be registered in `modules.txt`.
+- The `version-sync` job fails when any file in `.github/workflows/` is over 450,000 bytes.
+  GitHub will not start a run from a workflow file over 500 KB, and the PR shows only a run
+  that "likely failed because of a workflow file issue", with no jobs.
 
 See [`erpnext_enhancements/tests/README.md`](../erpnext_enhancements/tests/README.md).
 

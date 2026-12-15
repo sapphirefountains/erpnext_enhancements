@@ -370,6 +370,96 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
   through profiles, a From address and Reply-To mailbox, the footer address, Postmaster Tools, a small
   first Email Group, the on switch, and each approval. Audience recipes, a list check, the Campaigns
   panel on the Contact, Lead and Account, opens and per-campaign clicks are part 2.
+## [1.926.2] - 2026-12-15
+
+The automatic Frappe/ERPNext update's scheduler job no longer shows up as changed in every shared
+Terraform plan. PATCH: infrastructure configuration only; no app code, and nothing about the live
+job changes.
+
+### Fixed
+
+- **`infra/upstream_schedule.tf`: `app-upstream-auto` no longer sets `attempt_deadline` or
+  `retry_config`.** The first shared apply (2026-12-15) created the job, and the plan straight
+  after it still wanted to update it in place, adding `attempt_deadline = "60s"` and
+  `retry_config { retry_count = 0 }`. Cloud Scheduler returns neither for a job with a Pub/Sub
+  target: the attempt deadline applies only to HTTP and App Engine targets, and a retry count of 0
+  is the default, so the API leaves the field out. Terraform reads the job back without them and
+  plans the same change on every run, which buries a real change in the next plan and invites
+  someone to apply it "to clean up". The job still never retries; that is now Cloud Scheduler's
+  default rather than a written value, and the header comment says so. Checked with a plan against
+  the shared state from this branch: no changes.
+
+## [1.926.1] - 2026-12-15
+
+CI: the bench-free suites now run from two workflow files, so pull requests start CI again. PATCH:
+CI configuration, tests and docs only. Nothing in the app changes, and nothing deploys differently.
+
+### Fixed
+
+- **A pull request that added a CI step started no CI at all.** GitHub will not start a run from a
+  workflow file over 500 KB (<https://docs.github.com/en/actions/reference/limits>; in practice the
+  line is about 512,000 bytes). `.github/workflows/ci.yml` was 511,926 bytes at v1.926.0. About
+  488,000 of them were the `unit-tests` job's 614 steps, and about 387,000 of those were the
+  comments that say what each step guards. A PR that added one step pushed the file over.
+  - GitHub did not show that as a failed check. It showed a run named ".github/workflows/ci.yml"
+    that "likely failed because of a workflow file issue", with no jobs and no pull_request run.
+    Nothing ran, so nothing could fail.
+  - #1633 (512,448 bytes) and #1634 (513,617) were stuck that way, and six open PRs add steps.
+
+### Changed
+
+- **`.github/workflows/ci-suites.yml`, "CI suites", is new.** Its one job, `unit-tests-2`
+  ("Standalone unit tests (part 2)"), runs the last 292 of `unit-tests`' steps, from "Water
+  engineering (pure engine + controller helpers)" to the end. They moved verbatim: same order,
+  names and commands, each with its comment. `ci.yml` keeps the first 322 steps under the same job
+  id and check name, so a branch protection rule that names "Standalone unit tests" still finds it.
+  - **The setup the moved steps relied on came with them.** The same runner (`ubuntu-latest`, whose
+    own node runs the node harnesses), Python 3.12 with the pip cache, and the same first installs
+    (httpx, pytest, jinja2, markdown2).
+  - **Then the packages that `ci.yml`'s earlier steps install for their own suites**: fakeredis,
+    lupa and redis, requests and pypdf, phonenumbers, PyYAML, at the same pins. The moved steps
+    always ran after those, so a suite could import one without installing it, or skip quietly
+    where it is missing.
+  - Checked before the cut: none of the moved steps reads a file, an environment variable or a
+    `$GITHUB_ENV`/`$GITHUB_PATH`/`$GITHUB_OUTPUT` value that an earlier step wrote, none has an `id`
+    or an `if`, and none uses the nginx or shellcheck that earlier steps install.
+  - **Same triggers, permissions and concurrency as `ci.yml`, less the nightly `schedule`.** That
+    run exists for the secret scan's full-history walk alone, so here it would be a run with
+    nothing in it. The concurrency group begins with the workflow's name, so the two workflows
+    never cancel each other's runs. A newer commit on a PR still cancels the older run in each.
+  - **Time and cost.** The two halves run side by side, so a PR's unit tests should take about
+    half as long as the one job did (8 minutes 37 seconds on `main` today). The cost is the second
+    job's setup, about 25 seconds, plus GitHub's rounding of each job up to a whole minute: about
+    a minute of `ubuntu-latest` a run.
+- **New bench-free suite steps go at the end of `unit-tests-2` in `ci-suites.yml`.** CLAUDE.md, the
+  `run-tests` and `add-endpoint` skills, README.md, `docs/development.md`, `tests/README.md` and the
+  plan documents that pointed new suites at `ci.yml` now say so. The READMEs that name a moved
+  suite's step say `ci-suites.yml`.
+- **34 suites check that CI runs them, and their steps moved, so those checks read `ci-suites.yml`
+  now.** Each change is the path the check reads, plus the message or docstring that names the
+  file. To find them, every test file that names `ci.yml` (119 files, 6,055 tests) was run before
+  and after the split, one process per file. Locally the same tests passed both times.
+- **`tests/test_suites_are_in_ci.py` reads both files.** It walks back from a mention to its step's
+  runner within one file at a time, and a new check fails if either file names fewer than 20
+  suites. A file it stopped reading would otherwise make every suite in it look unwired.
+
+### Added
+
+- **A workflow size check in `version-sync`.** The job fails, naming the file, when any file in
+  `.github/workflows/` is over 450,000 bytes. Today `ci.yml` is 285,838 bytes, `ci-suites.yml`
+  233,079 and `release.yml` 4,333.
+  - It lives in `ci.yml`, whose size barely moves now, so it still runs when `ci-suites.yml` is the
+    file that has grown.
+  - 450,000 leaves room for the PR that crosses the line and for the split that follows it.
+
+### Notes
+
+- **Open PRs that add steps to `unit-tests` will conflict with this one** at the end of that job,
+  where the moved steps used to be. Put the step at the end of `ci-suites.yml` instead, and point
+  the suite's own "CI runs this suite" check, if it has one, at `ci-suites.yml`.
+- A branch protection rule that should also require the second half needs "Standalone unit tests
+  (part 2)" added to it. That is a repository setting, not code.
+
 ## [1.926.0] - 2026-12-15
 
 Personal 1-on-1 email templates: emails a person writes to one customer that read as a note from

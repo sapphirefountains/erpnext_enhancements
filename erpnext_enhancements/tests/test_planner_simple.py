@@ -55,7 +55,7 @@ MP_JS = APP / "sapphire_maintenance" / "page" / "maintenance_planner" / "mainten
 MP_CSS = MP_JS.with_suffix(".css")
 HARNESS = REPO_ROOT / "scripts" / "test_planner_simple.js"
 DOC = REPO_ROOT / "docs" / "planner-simple-mode.md"
-CI = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+CI = REPO_ROOT / ".github" / "workflows" / "ci-suites.yml"
 
 ps = None
 D = datetime.date
