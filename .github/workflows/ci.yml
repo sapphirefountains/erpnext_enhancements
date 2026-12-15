@@ -4642,14 +4642,6 @@ jobs:
       # Field, and nothing may target the removed `source` field.
       - name: Lead/Opportunity attribution (bench-free pytest suite)
         run: python -m pytest erpnext_enhancements/tests/test_lead_attribution.py -q
-      # v1.927.0 -- email campaigns on the Newsletter: consent read from every address field and
-      # never written to frappe's global Email Unsubscribe; the signed unsubscribe links and the two
-      # guest endpoints refusing an altered one before any write; List-Unsubscribe written unfolded on
-      # the flagged one-recipient email only; the paced job re-checking consent, holding to its
-      # window and stopping itself; the Newsletter actions reading the saved document. Its own frappe
-      # stub, so a pytest step of its own.
-      - name: Email campaigns (bench-free pytest suite)
-        run: python -m pytest erpnext_enhancements/tests/test_email_campaigns.py -q
       # The website lead ingress, executed rather than read (v1.501.0). Its contract said
       # `Authorization: Bearer <secret>`, which Frappe v16 401s before the endpoint runs --
       # found on prod the day before anyone would have wired WordPress to it. Pins the

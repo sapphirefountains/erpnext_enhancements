@@ -64,6 +64,7 @@ class CampaignNewsletter:
 				frappe.throw(_(problem), title=_("The creator cannot change"))
 		if self.get("schedule_sending"):
 			frappe.throw(_(rules.SCHEDULE_PROBLEM), title=_("Not saved"))
+		_refuse(rules.file_name_problems(self), _("Not saved"))
 		problem = rules.edit_problem(before.as_dict() if before else None, self.as_dict())
 		if problem:
 			frappe.throw(_(problem), title=_("Not saved"))

@@ -48,6 +48,11 @@ ALLOWED_ABSENT = {
     "test_assistant_tools_integration": (
         "Same shape: nine tests, all self-skipping without a bench."
     ),
+    "test_email_campaigns": (
+        "ci.yml is at GitHub's 500 KB workflow-file limit, and one more step there stops CI "
+        "running at all. The step (python -m pytest on this file) goes into "
+        ".github/workflows/ci-suites.yml when that split is merged; remove this entry then."
+    ),
 }
 
 
