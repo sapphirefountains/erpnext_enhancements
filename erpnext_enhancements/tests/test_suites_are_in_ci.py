@@ -55,10 +55,6 @@ ALLOWED_ABSENT = {
     "test_assistant_tools_integration": (
         "Same shape: nine tests, all self-skipping without a bench."
     ),
-    "test_email_campaigns": (
-        "Its step (python -m pytest on this file) is added to ci-suites.yml when its PR is "
-        "merged, as that PR's description says; remove this entry then."
-    ),
 }
 
 

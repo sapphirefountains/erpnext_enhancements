@@ -201,9 +201,8 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
 - `tests/test_email_campaigns.py`, a bench-free pytest suite. It covers the consent
   rules, signing, both endpoints, header folding, rendering and queueing, every Newsletter action, the
   settings, and the wiring in `hooks.py` and the fixtures. `tests/test_email_design.py` gains a footer
-  case. Its CI step is added to `.github/workflows/ci-suites.yml` at merge, because `ci.yml` is at
-  GitHub's 500 KB workflow-file limit; `tests/test_suites_are_in_ci.py` allows it to be absent until
-  then.
+  case. CI runs it in its own pytest step at the end of `unit-tests-2` in
+  `.github/workflows/ci-suites.yml`, not `ci.yml`, which is at GitHub's 500 KB workflow-file limit.
 
 ### Notes
 
