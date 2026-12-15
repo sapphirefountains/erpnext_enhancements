@@ -26,7 +26,7 @@ run. Kremio's MCP stays off on Sapphire, and `mcp_guard.py` enforces that (v1.91
 
 | Path | Purpose |
 |---|---|
-| `mcp_guard.py` | Keeps Kremio Connect's MCP server off: the Kremio Settings refusal (`doc_events` validate) and a 404 for any request into `kremio_connect.mcp` (`before_request`). See *Kremio's MCP stays off* below |
+| `mcp_guard.py` | Keeps Kremio Connect's MCP server off: the Kremio Settings refusal (`doc_events` before_validate and validate) and a 404 for any request into `kremio_connect.mcp` (`before_request`). See *Kremio's MCP stays off* below |
 | `time_clock.py` | `SapphireTimeClock(TimeClockProvider)`: the adapter. Turns Kremio's models into plain values, calls the function of the same name in [`workforce/time_clock.py`](../workforce/time_clock.py), and turns its `Refusal` into Kremio's `refuse(reason, ...)` (a `conflict` with `details.reason`) and its `BadInput` into `invalid_input`. No rule lives here |
 
 The rules are in `workforce/time_clock.py`, which has no Kremio import, so its bench-free tests run
@@ -94,16 +94,24 @@ The operations manager's standing rule: Frappe Assistant Core (FAC) is this site
 every change an assistant makes through it waits for approval as an AI Pending Action. Kremio
 Connect's own MCP server (`/api/method/kremio_connect.mcp.handle`) would let an assistant act
 without that approval, so it stays off. `mcp_guard.py` holds it off in two layers, both inert
-until Kremio Connect (pinned to v0.12.0) is installed and live from that moment:
+on a site without Kremio Connect and live from the moment it is installed (on TEST since
+2026-12-15, at 0.14.0; not yet on production):
 
-1. **Kremio Settings refusal** (`doc_events["Kremio Settings"]["validate"]`). A save that sets
-   Enable MCP Endpoint (`enable_mcp`), Allow Commit Tools over MCP (`mcp_allow_commit`), Allow
-   System Manager Tools over MCP (`mcp_allow_admin_tools`) or Allow Method Tools over MCP
-   (`mcp_allow_method_tools`) to 1 is refused, with the reason and the key that lifts it.
-   - **During an install, a migrate or a patch the switches are stored 0 instead.** Kremio's own
-     `after_install` and `after_migrate` save the settings with every never-stored default, and
-     `enable_mcp` defaults to 1. A refusal there would abort `bench install-app`, and the deploy
-     on a later migrate.
+1. **Kremio Settings refusal** (`doc_events["Kremio Settings"]`, on `before_validate` and
+   `validate`). A save that sets Enable MCP Endpoint (`enable_mcp`), Allow Commit Tools over MCP
+   (`mcp_allow_commit`), Allow System Manager Tools over MCP (`mcp_allow_admin_tools`) or Allow
+   Method Tools over MCP (`mcp_allow_method_tools`) to 1 is refused, with the reason and the key
+   that lifts it.
+   - **During an install, a migrate or a patch the switches are stored 0 instead.** `enable_mcp`
+     defaults to 1, and the settings are saved with their defaults on install and on a migrate
+     that adds a field. A refusal there would abort `bench install-app`, and the deploy on a
+     later migrate.
+   - **Why `before_validate` too (v1.920.3).** The first save on install is frappe's.
+     `install_app` runs `init_singles` (through `post_install`) before the app's `after_install`,
+     and saves every never-saved Single from its JSON defaults under `ignore_validate`, which skips
+     `validate` but not `before_validate`. With `validate` alone, the TEST install stored
+     `enable_mcp` 1, and Kremio's own "off beside FAC" rule never ran because every field was
+     already stored.
    - Inert without Kremio: frappe takes doc_events from `doc_events.get(doc.doctype)`, and no
      document of that DocType exists here.
 2. **Request guard** (`before_request`). A 404 for any request that would run a whitelisted

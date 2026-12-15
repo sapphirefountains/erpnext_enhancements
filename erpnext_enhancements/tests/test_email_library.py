@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Bench-free pytest suite for the personal email library (``email_library.py``, v1.921.0).
+"""Bench-free pytest suite for the personal email library (``email_library.py``, v1.923.0).
 
 Pinned here:
 

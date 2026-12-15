@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Email Templates inside Gmail, through the email capture add-on (v1.922.0).
+"""Email Templates inside Gmail, through the email capture add-on (v1.924.0).
 
 Option P2 of ``docs/email-templates-plan.md``, picked by the operations manager on 2026-12-15: the
 same template library the Desk composer offers (``email_library.STARTER_TEMPLATES`` and whatever

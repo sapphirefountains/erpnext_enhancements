@@ -21,7 +21,7 @@ Pinned here:
 * the two hooks a captured email must never reach: the Vertex AI reply draft and accounting intake;
 * the endpoint: it refuses before any work without a valid identity, runs as the token's person,
   empties the form data, and answers every refusal in one shape;
-* Email Templates in Gmail (``crm_enhancements/addon_templates.py``, v1.922.0): only templates named
+* Email Templates in Gmail (``crm_enhancements/addon_templates.py``, v1.924.0): only templates named
   "Team - Title" with ``use_html`` off are offered; each once per record of its DocType on the matched
   Account that the person can read; an Account, Contact or record they cannot read is never offered
   or rendered, and every check runs before the record is loaded; no capture opt-in is needed;
@@ -1504,7 +1504,7 @@ def test_the_add_on_asks_only_for_the_open_thread():
 		[
 			"https://www.googleapis.com/auth/gmail.addons.execute",
 			"https://www.googleapis.com/auth/gmail.addons.current.message.readonly",
-			# v1.922.0, Email Templates: the compose window's recipients, and writing into a draft.
+			# v1.924.0, Email Templates: the compose window's recipients, and writing into a draft.
 			"https://www.googleapis.com/auth/gmail.addons.current.message.metadata",
 			"https://www.googleapis.com/auth/gmail.addons.current.action.compose",
 			"https://www.googleapis.com/auth/script.external_request",

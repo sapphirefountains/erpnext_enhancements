@@ -51,7 +51,7 @@ seeded templates, one Jinja global, one add-on option. Nothing is sent by any of
   add-on asks for no sign-off and ERPNext signs by the Desk's rule.
 - **Not yet clicked through in Gmail.** Section 8 of the same document lists the check.
 
-## [1.922.0] - 2026-12-15
+## [1.924.0] - 2026-12-15
 
 Email Templates inside Gmail, through the email capture add-on: option P2 of
 `docs/email-templates-plan.md`, picked by the operations manager on 2026-12-15. Staff write most
@@ -125,12 +125,12 @@ template in the Desk under the same naming without a release.
 
 - **Merge v1.921.0 (#1625) first.** This branch is stacked on it; its templates are what Gmail offers.
 - **After the deploy, five clicks on the Google side** add the two scopes to the installed add-on:
-  `docs/customer-email-capture.md`, section 7, "Already installed before v1.922.0" (consent screen,
+  `docs/customer-email-capture.md`, section 7, "Already installed before v1.924.0" (consent screen,
   paste the two files, new deployment version, Marketplace SDK scopes, accept them in the Admin
   console). If the add-on has not been set up yet, the ordinary setup there now lists seven scopes.
 - **Not yet clicked through in Gmail.** Section 8 of the same document lists what to check.
 
-## [1.921.0] - 2026-12-15
+## [1.923.0] - 2026-12-15
 
 The personal email library: a shared set of starter Email Templates with merge fields, the helpers
 they need, and one house signature for every member of staff. Options P1 and S1 of
@@ -204,6 +204,344 @@ section, "Personal email: templates and signatures", with the rules.
 - Each person who wants the signature opens **My Settings → Email signature** once.
 - **Not checked in a browser or on a bench yet.** Still to try: the composer picker on a real record,
   the dialog's copy into a real Gmail signature, and the seed on TEST.
+
+## [1.922.0] - 2026-12-15
+
+The payroll company now takes each period's hours as its **employer timesheet CSV**, not the XLSX
+workbook WP-8 has written since v1.241.0. The CSV has different columns: no Qualified OT, and a Per
+Diem column. This release writes that file, byte for byte, from a new **Payroll Hours Period**
+document. The person running payroll checks the period there and completes it before downloading.
+The firm's name and codes also leave this repository, which is public. MINOR: two DocTypes, a
+Single, two Employee fields and two endpoints. No patch.
+
+### Added
+
+- **Payroll Hours Period** (`workforce/doctype/payroll_hours_period`), one per semi-monthly period,
+  named `PAY-<first day>`.
+  - **On creation.** It fills one line per employee on the file from the records:
+    - Regular and Overtime from the time clock;
+    - PTO from approved Time Off Requests;
+    - holiday hours from the paid holiday list;
+    - S/H and the healthcare stipend from the Employee record.
+  - **Typed figures.** The person running payroll types the columns ERPNext holds nothing for:
+    Bonus, Commission, Additional Hourly hours, Services and Per Diem.
+  - **Corrections survive a refresh.** Typing over an hours or stipend figure ticks the line's
+    **Keep Typed Hours**, and **Refresh from Records** leaves that line's figures alone. A refresh
+    never touches the typed amounts, keeps hand-added lines and adds anyone new. It drops an
+    untyped line only for someone no longer on the file.
+    - The form ticks the box as the person types. The server ticks it too on any save that
+      changes an hours or stipend figure (`mark_typed_lines`), so hours written through the API,
+      a data import or a script are kept as well. A save made by a refresh ticks nothing, and
+      neither does a change to a typed amount.
+  - **Pay date.** It defaults to the period end plus three days, moved back off a weekend or a paid
+    holiday, and stays editable.
+  - **Check Before Export.**
+    - What blocks the file:
+      - a blank setting;
+      - a missing payroll number;
+      - a time clock entry still Open or Paused;
+      - an edit waiting for approval;
+      - someone employed in the period with no line;
+      - a duplicate line.
+    - What to look at:
+      - auto-closed entries;
+      - Kremio sign-out flags;
+      - edits sent back;
+      - people left off on purpose;
+      - a salaried join or departure mid-period;
+      - holiday hours withheld for want of an Employment Type;
+      - a period with no clocked hours;
+      - a file that would now differ from the one last downloaded (a SHA-256 fingerprint).
+  - **Download Payroll File** (`export_csv`, POST, gated on `_may_export`). It refuses while
+    anything blocks, unless the settings allow it. It stamps the period Exported with who, when and
+    how many times, and needs a reason on every download after the first. A comment records each
+    download. Nothing sends the file anywhere.
+  - **Deleting.** Once a period is Exported it is the record of what the firm was sent, so only a
+    System Manager can delete it (`on_trash`). A Draft deletes as usual.
+- **`workforce/payroll_timesheet.py`**, frappe-free: the file itself.
+  - CRLF after every line, including the last, and no byte-order mark.
+  - The seven-row header block, with the firm and client codes quoted.
+  - The three-row column header.
+  - One row per employee from row 11, sorted by last name, written `Last  First M.`.
+  - Eleven value columns in the firm's order. Hours have two decimals and amounts four; a zero is
+    written as nothing.
+  - A `Totals` row of `=Sum(D11:Dn)` formulas.
+  - The firm's own file name, `EmployerTimeSheet M-D-YYYY to M-D-YYYY.csv`.
+  - It refuses, rather than escapes, a comma, quote or line break in any text, and a name starting
+    with `=`, `+`, `-` or `@`. The firm's file never quotes a name, and a spreadsheet runs a leading
+    `=`.
+  - Checked against a real file from the firm, locally: rebuilt from its own values, the output was
+    identical to the byte. That file is not in the repository, and neither is anything from it.
+- **Payroll Export Settings** (Single).
+  - The firm's name, firm code, employer name, client code and pay schedule. They ship blank, and the
+    file is refused while any is blank.
+  - Hours rounding per interval: exact, nearest quarter hour, or nearest 6 minutes, half up.
+  - Salaried hours per period (86.67), and whether PTO and holidays come out of it.
+  - Which Time Off types are paid (all but Unpaid) and PTO hours per day.
+  - The paid holiday list, holiday hours per day, and who gets them (full-time hourly, or all
+    hourly).
+  - Pay-date offset, and whether a blocked file may be downloaded anyway.
+  - `get_payroll_settings()` falls back to `DEFAULTS` for a field with no stored value and never
+    writes one, so it is right before anyone has saved the Single (the CLAUDE.md Singles trap).
+    `DEFAULTS` is checked against the JSON.
+  - It falls back to `DEFAULTS` whole only for `DoesNotExistError` or a missing table, that is
+    before the migrate that creates the doctype. Any other failure raises. A lock wait or a
+    dropped connection must not quietly pay a period under the default rounding and paid-PTO rules.
+- **Employee fields:**
+  - **Middle Initial (payroll file)** (`custom_payroll_middle_initial`), so the firm's name format
+    needs no change to `employee_name`. Blank falls back to Middle Name's first letter.
+  - **Leave Off the Payroll File** (`custom_payroll_exclude`), for someone the firm does not pay.
+    Every period lists them, so leaving somebody off is always on purpose.
+
+### Changed
+
+- **`workforce/payroll_export.py` now only reads.**
+  - It adds PTO and holiday hours.
+  - Who is on the file is now everyone employed at any point in the period, plus anyone with hours,
+    less those left off.
+  - `worked_hours` and `overtime_split` round each interval as the settings say.
+    `overtime.interval_hours` takes an interval's pre-rounded `hours` when given, so Regular plus
+    Overtime adds up to the rounded total.
+- **`download_payroll_workbook`** now gives only the internal workbook (Internal Costing and Waiting
+  for Approval), and declares `methods=["GET"]`. The whitelist ratchet ceiling drops from 350 to
+  349.
+- **The Payroll Hours Export report** is the read-only view.
+  - Its Qualified OT column is gone, and PTO and Holiday are filled.
+  - Its buttons are **Open Payroll Hours Period** and **Download Internal Workbook**.
+  - An Emp Num left blank now stops the file, rather than exporting with a blank first column.
+
+### Removed
+
+- The firm's old XLSX layout: `HEADER_ROWS`, `workbook_rows`, the `COL_*` positions,
+  `sheet_name`, and the firm's own sheet in the workbook.
+- The constants `FIRM_NAME`, `FIRM_CODE`, `CLIENT_CODE`, `EMPLOYER_NAME` and `PAY_SCHEDULE`.
+
+### Security
+
+- **Pay data cannot be shared or emailed from ERPNext.** Neither Payroll Hours Period nor Payroll
+  Export Settings gives any role Share or Email, HR Manager and Accounts Manager included. The
+  file reaches the firm only when a person uploads it.
+- **The payroll firm's identifiers are out of the working tree.**
+  - Its name, firm code and client code are gone from code, tests, docs and the two older CHANGELOG
+    entries that named them.
+  - So are the example employee numbers and the stipend amount in the docs and patch notes.
+  - `tests/test_field_systems.py` fails the build if the constants come back or the settings ship
+    with a default.
+  - **They remain in git history** until the repository goes private.
+  - Still to do: `quickbooks_online/core/supplier_group_corrections.json` names the firm as a
+    Supplier. It is QuickBooks matching data, so it is left alone here.
+
+### Tests
+
+- `tests/test_payroll_timesheet_csv.py` (pytest, no stub, own CI step, 29 tests).
+  - The whole file byte for byte, on invented employees and codes.
+  - Line ends, field counts, totals ranges, column order and number formats.
+  - Name format and sort, and every refusal.
+  - File name, periods, pay date, rounding, PTO and holiday hours.
+- `tests/test_payroll_hours_period.py` (pytest, own frappe stub, own CI step, 42 tests).
+  - A refresh keeps typed amounts, kept hours and hand-added lines, and drops only untyped stale
+    lines.
+  - Each block and note.
+  - The download's stamp, fingerprint and reason.
+  - The role gate.
+  - The settings' `DEFAULTS` equal the JSON.
+  - The settings fall back to `DEFAULTS` before the doctype or its table exists, and raise on any
+    other failure; stored values win and a blank falls back.
+  - No role can share or email a period or the settings.
+  - Only a System Manager deletes an Exported period.
+  - Hours written through the API or an import tick Keep Typed Hours; a refresh and a typed amount
+    do not, and a refresh excuses only its own save.
+  - Every value column is computed or typed, and is a field of the line.
+  - The form script marks the same columns as typed as the server.
+- `tests/test_field_systems.py` drops the old layout's checks. It now pins:
+  - no hard-coded firm identifier;
+  - no premium arithmetic in any payroll file;
+  - both new endpoints are POST.
+- `tests/test_time_edit_approval.py` checks the held hours against `build_rows`, not the removed
+  workbook builder.
+
+### Deploy
+
+- `bench migrate` creates the doctypes and the two Employee fields.
+- **Nothing is usable until Payroll Export Settings is filled in.** That means the firm's
+  identifiers and the paid holiday list.
+- **Check the Employee records before the first period.** Payroll numbers, S/H, stipends and middle
+  initials. Those values are held only in the site; the operations manager has the list.
+
+## [1.921.0] - 2026-12-15
+
+Hardening: on the VMs, each account now sees only its own processes. Out of the box, Debian lets
+every account read every other account's processes, command lines included. Two things stop that:
+- `/proc` mounted with `hidepid=invisible`;
+- a D-Bus policy that keeps systemd's own process lists to root.
+
+MINOR: a new root script, a startup-script step and a new key in `bench_update.sh state`. Nothing
+changes on a VM until the operations manager runs the script there (TEST first, then production)
+or a Terraform apply carries the new startup script. No schema change, no patch.
+
+### Security
+
+- **`infra/configs/proc_hidepid.sh`** (new, run as root) mounts `/proc` with
+  `hidepid=invisible,gid=<procview>`. A process's `/proc` entry is then visible only to its own
+  account, to root holding `CAP_SYS_PTRACE`, and to the group `procview`.
+  - **Why the group.** systemd treats a system-wide `hidepid` as unsupported, because a root
+    service without `CAP_SYS_PTRACE` is shut out with everyone else.
+    - systemd-logind is one: its `CapabilityBoundingSet` at systemd 252 (Debian 12) lacks it, and it
+      must see the process an SSH sign-in comes from.
+    - polkit, where it is installed, must see the process that asks it.
+  - **What the script does first.** It gives both services the group through a drop-in
+    (`SupplementaryGroups=procview`).
+    - polkitd switches to its own account itself and resets its groups from `/etc/group` as it does
+      (polkit 122, `become_user`), so the drop-in alone would not reach it. Its account joins the
+      group as well.
+    - The script restarts whatever it changed. It remounts `/proc` only once every running one of
+      them carries the group.
+    - A refusal leaves `/proc` as it was. So does a main process that systemd cannot report: an
+      unanswered question is not taken for a stopped service.
+- **systemd's own process lists go to root alone.**
+  - hidepid alone would not hide a command line. PID 1 lists any unit's processes, each with its
+    command line, to any account that calls `GetUnitProcesses` or a unit's `GetProcesses` over
+    D-Bus. systemd 252's own bus policy allows both to every account, and PID 1 reads the command
+    lines as root (`append_process`, `src/core/dbus-unit.c`).
+  - The script writes `/etc/dbus-1/system.d/procview-systemd1.conf`, which denies both methods in
+    the default context, and reloads dbus.
+    - dbus 1.14 reads `/etc/dbus-1/system.d` after systemd's policy in `/usr/share`, so the denial
+      wins for every account.
+    - systemd's own `user="root"` policy is applied after every default one, so root is still
+      answered.
+  - After the remount, the script asks for a process list as `nobody` and as root. It fails unless
+    `nobody` is refused and root is answered: a bus that answers nobody at all proves nothing.
+  - As a plain account, `systemctl status` and `loginctl` now show no process list. `sudo` does.
+- **What else was checked: nothing else needs an exception.**
+  - The Google guest agent and its siblings, the OS Config agent and both Ops Agent subagents run as
+    root with no capability limit.
+  - journald and systemd itself hold `CAP_SYS_PTRACE`.
+  - sshd, cron and `sudo` (the deploy account's `sudo -u frappe` too) run as root, and their PAM
+    session reaches logind, which has the group.
+  - fail2ban is not installed.
+  - Every bench process (honcho, gunicorn, workers, Redis) runs as `frappe` and reads only
+    `frappe`'s own processes, frappe 16.63.2 included. systemd does the restarts.
+  - The table is in the runbook.
+- **Runbook process checks now run under `sudo`, with `-l`, not `-a`.**
+  - Under hidepid a plain account sees only its own processes. So every "nothing is running" check
+    would pass whatever was running:
+    - "no development server: good" (`production-web-tier.md`, `test-environment.md`);
+    - the guard in front of TEST's `webserver_host` change, which exists to refuse while a
+      development server runs;
+    - `docs/error-log-runbook.md`'s stale-lock check, whose "no matching process" leads to deleting
+      the lock. Its `ps aux` is gone too.
+  - `-l` prints a process's ID and name, never its arguments.
+  - Each pattern brackets a letter (`[f]rappe serve`). Under `sudo` the pattern is also on `sudo`'s
+    own command line, so `pgrep -f` would always find it, and a guard would never let anyone
+    through.
+- **`startup_script.sh` runs the script at every boot**, from the app checkout like the realip and
+  Ops Agent files.
+  - It is deliberately **not** in `/etc/fstab`. A boot that went wrong with an fstab entry would go
+    wrong at every boot after, and only a sign-in could take it out.
+  - Instead, the instance metadata attribute `proc-hidepid=off` and a reset always undo the mount,
+    with no sign-in.
+  - That attribute is the way back, so only a clear answer hides anything: a 404 (no attribute) or
+    any other value, within 3 tries, read with `curl -i` as `bench-hold` is. An unclear answer
+    leaves every process visible for that boot and logs a WARNING.
+  - A failure is a WARNING in `/var/log/startup-script.log`, never the end of the boot.
+  - `--off` undoes both halves at once.
+- **`bench_update.sh state`** carries `"proc"` in its bench line. It only reports. Nothing refuses
+  on it. The values:
+  - `hidden`: both halves are in place;
+  - `partly`: `/proc` is hidden but the bus policy is missing;
+  - `visible`;
+  - `unknown`: `findmnt` cannot say.
+- **Runbook:** `infra/docs/process-privacy.md`.
+  - TEST first, from a second SSH session while the first stays open.
+  - Then production, then the Terraform apply of both states so a reboot keeps it.
+  - It holds the commands to hide processes, to check, and to undo: `--off`, or the metadata switch
+    with a reset.
+- **Tests.**
+  - `tests/test_proc_hidepid.py` (new, its own CI step) runs the script against stand-ins for
+    systemctl, busctl, runuser, mount, findmnt, getent, groupadd and gpasswd, a scratch `/proc`, and
+    scratch `/etc/systemd/system` and `/etc/dbus-1/system.d`.
+    - It covers the order: group, membership, drop-in, restart, gate, mount, bus policy.
+    - It covers refusals: logind or polkitd lacking the group, an unreadable main process, a bus
+      that ignores the policy or answers nobody, and a failed write that must leave no temporary
+      file behind.
+    - It covers a second run that changes only the mount, `--check`, `--off` and root.
+    - It parses the policy file.
+    - It runs the startup-script block against a stand-in metadata server (404, a value, `off`, no
+      answer, a 503), and runs shellcheck.
+    - It holds every runbook under `infra/docs` and `docs` to `sudo pgrep`, no printed arguments,
+      and a pattern that cannot match `sudo` itself.
+  - `tests/test_upstream_auto.py` gains `state`'s `proc` key, and holds its policy path to the
+    script's.
+
+## [1.920.3] - 2026-12-15
+
+The guard that keeps Kremio Connect's MCP server off (v1.914.0) missed the first save of Kremio
+Settings on install, so the TEST dry run stored `enable_mcp` 1. The request guard held: every MCP route
+answered 404 throughout, and the switch was set to 0 by hand. PATCH: one hook entry, comments and
+tests. No schema change, no patch.
+
+### Fixed
+
+- **The Kremio Settings guard also runs on `before_validate`** (`hooks.py`, `kremio_actions/mcp_guard.py`).
+  The first save of the settings on install is frappe's, not Kremio's.
+  - frappe v16.63.2 `installer.install_app` calls `add_to_installed_apps`, which during an install runs
+    `post_install` → `init_singles` **before** the app's `after_install`.
+  - `init_singles` saves `frappe.new_doc()` for every Single with no `tabSingles` rows, so Kremio
+    Settings with its JSON defaults, `enable_mcp` 1 among them. It saves under `flags.ignore_validate`,
+    and `Document.run_before_save_methods` runs `before_validate` and then returns, so the guard,
+    hooked on `validate` alone, never saw it.
+  - Kremio's own "MCP starts off beside Frappe Assistant Core" rule never ran either, because by
+    `after_install` every field was already stored.
+  - Because MCP then read as on, Kremio's install also created its MCP Tool and Prompt rows (43 and 7
+    on TEST). They do nothing while the switch is 0.
+  - The handler now runs on both events. During an install, migrate or patch it stores the switches 0,
+    as it already did on `validate`, so the first stored value of `enable_mcp` is 0. Outside them it
+    refuses, whether or not the save ignores validation. On an ordinary save the second call finds
+    nothing on. The site-config kill switch `allow_kremio_mcp` still lifts both.
+  - The hooks.py comment and the module docstring said the 1 came from Kremio's own `after_install`.
+    They now say where it comes from.
+  - `tests/test_kremio_mcp_guard.py` runs the doc-event half of frappe v16.63.2's save over the handlers
+    hooks.py registers:
+    - an `init_singles`-style save during install is stored off;
+    - with the `validate` entry alone, that same save keeps the 1 (the regression);
+    - an `ignore_validate` save outside setup is refused;
+    - an ordinary setup save is stored off once;
+    - an ordinary save that turns a switch on is still refused;
+    - the kill switch lifts both events.
+
+    The wiring tests expect both events. Against the old hooks entry, four tests fail.
+- **Not changed here:** Kremio Connect's own install rule. That fix belongs in kremio-connect.
+  Production does not have Kremio Connect yet, and this release must be live there before it does.
+
+## [1.920.2] - 2026-12-15
+
+The operations manager asked for email templates in ERPNext, both for branded mass campaigns and for
+the personal emails staff send every day. This release is the research and the options, not a build.
+PATCH: one new document and an index line. No code, schema or patch change.
+
+### Added
+
+- **`docs/email-templates-plan.md`**: the options to pick from, with what each costs to build, what the
+  operations manager sets up, and the risks. Read from prod (read-only), from frappe `v16.63.2`, erpnext
+  `v16.62.0` and the newsletter app's `version-16` branch, and from the domain's public DNS. Findings
+  worth keeping whatever is picked:
+  - Staff sent one email from the Desk composer in 90 days. They write from Gmail, so a template
+    library pays off only if it reaches Gmail; the Gmail add-on (v1.911.0, not yet switched on) can
+    reach it with two more Gmail scopes.
+  - frappe emits no `List-Unsubscribe` or `List-Unsubscribe-Post` header anywhere, the one-click pair
+    Gmail and Yahoo require of marketing mail. The newsletter app renders one message for everybody and
+    sends it in a fixed 600px box, outside this app's email shell. Its Email Group "Import from" reads
+    a Contact's first email field, `email_id`, so it misses the Contacts whose address is in
+    `custom_email`.
+  - Because the Email Account has "Send unsubscribe message" on, every email a person sends from the
+    Desk composer ends with "Leave this conversation", and one click silently stops later ERPNext email
+    to that address about that record.
+  - A global Email Unsubscribe row stops every email to an address, contracts and payment links
+    included, so a marketing unsubscribe must never write one.
+  - frappe has no hourly or daily send limit; pacing is the sender's job.
+  - 93% of sent email is marked Read: image proxies and privacy preloading fire the open pixel, so
+    opens are not a measure of reading.
+- `docs/README.md` lists the new document.
 
 ## [1.920.1] - 2026-12-15
 
@@ -46120,7 +46458,7 @@ was not in the repo, not reproducible on a rebuilt VM, and nothing would notice 
   `workforce/overtime.py` (frappe-free) splits an employee's hours by FLSA workweek
   (`overtime_week_start`, `overtime_weekly_hours`; defaults Sunday and 40; no daily OT in
   Utah; an interval is credited whole to the day it starts, as `worked_hours` always has). The
-  Shaw & Nielsen sheet keeps its exact 14-column contract — `Regular Hours` and `Overtime
+  payroll provider's sheet keeps its exact 14-column contract — `Regular Hours` and `Overtime
   Hours` now carry the split; `Qualified OT` stays blank because it is the federal figure and
   the firm's — and the workbook gains a second sheet, **Internal Costing**, marked never to be
   sent: position, tier, pay type, rate, regular and OT hours, straight-time gross ((reg + OT)
@@ -70082,8 +70420,8 @@ export (WP-8). Everything ships **off by default** behind settings toggles.
   thumbnails inline, no knowledge of the field operation required. Featured Jobs sorts
   upcoming work first so photography can be arranged *before* the crew leaves.
 
-- **Payroll hours export (WP-8).** `workforce/payroll_export.py` reproduces the Shaw &
-  Nielsen semi-monthly workbook (firm `SHAWA2530`, client `5813`) from Job Interval data —
+- **Payroll hours export (WP-8).** `workforce/payroll_export.py` reproduces the payroll
+  provider's semi-monthly workbook (firm and client codes redacted in v1.922.0) from Job Interval data —
   header block, three-row stacked column header, 14 fixed-position columns, Totals row,
   sheet name — transcribed from a real submitted file rather than inferred. Salaried
   employees report a flat 86.67 hours (2080 / 24). Adds a `Payroll Hours Export` report with

@@ -12,7 +12,7 @@
  *   ERPNext checks against Google's certificates and the client IDs in Email Capture Settings.
  *   The token travels in the JSON body: ERPNext refuses an Authorization header it does not know.
  *   There is no API key, password or other secret in this project, and none may be added.
- * - Email Templates (v1.922.0): "Reply with a template" on an open thread, and "Insert a template"
+ * - Email Templates (v1.924.0): "Reply with a template" on an open thread, and "Insert a template"
  *   in the compose window, put an ERPNext Email Template into a Gmail draft, rendered by ERPNext as
  *   the person against a record of the thread's Account. Nothing is sent or stored: the person edits
  *   the draft and sends it from Gmail. The compose window shares only the draft's recipients
