@@ -3348,6 +3348,47 @@ def test_an_hourly_log_with_the_switch_on_is_a_watched_log_like_any_other(env, k
 	assert caught.value.reason == "not_watching"
 
 
+def test_an_hourly_log_skips_a_closed_record_and_the_watch_stays(env, kept):
+	"""The hourly run never logs to a closed record (the operations manager, 2026-12-15): nobody is
+	looking. Nothing lands and nothing is marked logged; the watch stays, in an ``ok`` answer, because
+	the add-on counts a refusal as a failed thread. A record that reopens is logged hourly again."""
+	row = kept.add_watch(STAFF, "t1")
+	cfg = _settings_cfg(env, watch_hourly=True)
+	for status in ("Completed", "Cancelled"):
+		kept.statuses["PRJ-00001"] = status
+		out = env.capture.log_watched(STAFF, cfg, "t1", _thread(), hourly=True)
+		assert out == {"ok": True, "skipped": "closed", "results": [], "logged": 0, "landed_on": None}, status
+	assert _inserts(kept, "Communication") == []
+	assert list(kept.watches) == [row.name]
+	assert kept.watches[row.name].logged_count == 0 and kept.watches[row.name].last_logged is None
+	# Reopened: the next hourly log lands there.
+	kept.statuses["PRJ-00001"] = "Active"
+	out = env.capture.log_watched(STAFF, cfg, "t1", _thread(), hourly=True)
+	assert out["landed_on"] == {"doctype": "Project", "name": "PRJ-00001"}
+	assert len(_inserts(kept, "Communication")) == 2
+
+
+def test_opening_a_thread_still_logs_to_a_closed_record(env, kept):
+	"""Only the unattended hourly run skips a closed record. On open the card says it is closed and
+	the person decides (W1, unchanged)."""
+	kept.add_watch(STAFF, "t1")
+	kept.statuses["PRJ-00001"] = "Completed"
+	out = env.capture.log_watched(STAFF, _settings_cfg(env, watch_hourly=True), "t1", _thread())
+	assert out["landed_on"] == {"doctype": "Project", "name": "PRJ-00001"}
+	assert len(_inserts(kept, "Communication")) == 2
+
+
+def test_a_closed_record_the_person_cannot_open_is_refused_hourly_as_on_open(env, kept):
+	"""The closed test runs only on a record the person may read, so the answer says nothing about one
+	they cannot: log_thread refuses it and the watch ends, as a catch-up on open would."""
+	kept.add_watch(STAFF, "t1")
+	kept.statuses["PRJ-00001"] = "Completed"
+	kept.denied.add(("Project", "PRJ-00001"))
+	out = env.capture.log_watched(STAFF, _settings_cfg(env, watch_hourly=True), "t1", _thread(), hourly=True)
+	assert "skipped" not in out and out["stopped"] and kept.watches == {}
+	assert _inserts(kept, "Communication") == []
+
+
 def test_the_cards_say_whether_the_hourly_check_is_on(env, kept):
 	kept.add_watch(STAFF, "t1")
 	assert env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())["hourly"] is False

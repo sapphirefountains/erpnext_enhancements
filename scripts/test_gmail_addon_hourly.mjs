@@ -20,7 +20,8 @@
  *   an inline image; leaves drafts, trashed messages and Spam alone; drops what ERPNext no longer
  *   watches;
  * - a thread ERPNext now skips ends its watch with nothing sent; a thread gone from Gmail, or wholly
- *   in the Trash or Spam, ends its watch; a thread Gmail cannot read just now waits for the next run,
+ *   in the Trash or Spam, ends its watch; a closed record gets nothing hourly, keeps its watch and its
+ *   place on the list, and is no failure, and a reopened one is logged again; a thread Gmail cannot read just now waits for the next run,
  *   and one that fails three runs in a row while others work leaves the list;
  * - Gmail API messages are read as GmailApp would give them: headers, the date, HTML or plain text
  *   (in its charset, base64url without padding, inline or by attachmentId), attachments;
@@ -296,7 +297,7 @@ const LANDED = {
 	],
 };
 const ONCE = "Keep logging is on: new emails on this thread are logged to PRJ-00010 each time you open it.";
-const HOURLY = "Keep logging is on: new emails on this thread are logged to PRJ-00010 each time you open it, and about once an hour while Gmail is closed.";
+const HOURLY = "Keep logging is on: new emails on this thread are logged to PRJ-00010 each time you open it, and about once an hour while Gmail is closed, unless the record is closed.";
 const hasButton = (card, fn) => buttons(card).some((b) => b.fn === fn);
 
 // --- 1. inert while the switch is off ------------------------------------------------------------
@@ -329,7 +330,7 @@ assert.deepEqual([hourlyButton.text, hourlyButton.params], ["Check it every hour
 let response = addon.onHourly(event({}, { account: "ACME" }));
 assert.deepEqual(allowed(), [OPEN], "the person's own click puts the open thread on the list");
 assert.deepEqual(made, [["onWatchTick", 1]]);
-assert.equal(toastOf(response), "This thread is now also checked about once an hour while Gmail is closed.");
+assert.equal(toastOf(response), "This thread is now also checked about once an hour while Gmail is closed, unless its record is closed.");
 card = cardOf(response);
 assert.ok(texts(card).includes(HOURLY));
 assert.ok(!hasButton(card, "onHourly"));
@@ -367,7 +368,7 @@ triggers = [];
 reset();
 card = addon.onHomepage({});
 assert.deepEqual(made, [["onWatchTick", 1]]);
-assert.ok(texts(card).includes("<i>Kept logged when you open the thread, and about once an hour for the threads you allowed it on.</i>"));
+assert.ok(texts(card).includes("<i>Kept logged when you open the thread, and about once an hour for the threads you allowed it on, while their record is open.</i>"));
 assert.deepEqual(buttons(card).find((b) => b.fn === "onUnwatch").params, { home: "1", watch: WATCH.name, thread: OPEN });
 allow();
 triggers = [];
@@ -607,6 +608,64 @@ reset();
 addon.onWatchTick();
 assert.deepEqual(actions(), ["watched"]);
 addon.WATCH_TICK_SECONDS = budget;
+
+// --- 4b. a closed record is skipped -----------------------------------------------------------------
+
+// The hourly run never logs to a closed record (the operations manager, 2026-12-15): no body is read,
+// nothing is sent or marked logged, and it is no failure. The watch and the list stay, and the lookup
+// is the hourly one, which stamps the thread, so it gives up its turn. Reopened, it is logged again.
+const CLOSED_WATCH = { ...WATCH, target: { doctype: "Project", name: "PRJ-00010", status: "Completed", open: false } };
+allow(TA, TB);
+delete userProps.hourly_failures;
+delete userProps.hourly_thread_failures;
+triggers = [trigger()];
+answers = {
+	watched: RUN(),
+	lookup: (p) => (p.thread_id === TA ? lookup({ hourly: true, new_count: 1, messages: NEW_IN_TA, watch: CLOSED_WATCH }) : lookup({ hourly: true })),
+	log: LANDED,
+	attach_file: { ok: true },
+};
+reset();
+addon.onWatchTick();
+assert.deepEqual(actions(), ["watched", "lookup", "lookup"], "nothing is logged to the closed record");
+assert.equal(sent[1].payload.thread_id, TA);
+assert.equal(sent[1].payload.hourly, 1, "its lookup is the hourly one, which stamps it");
+assert.ok(!gmailCalls.some((c) => c[0] === "Attachments.get"), "no body of it is read");
+assert.ok(logs.includes("Keep logging, hourly: 1 new email not logged: the thread's record is closed."));
+assert.ok(logs.includes("Keep logging, hourly: checked 2 of 2 threads, logged 0 emails."));
+assert.deepEqual(allowed(), [TA, TB], "it stays on the list");
+assert.equal(userProps.hourly_thread_failures, undefined, "no strike for it");
+assert.equal(userProps.hourly_failures, undefined);
+// Alone in the run, three times over: still not a failed run, so the trigger stays.
+allow(TA);
+answers.watched = RUN({ total: 1, threads: [{ thread_id: TA }] });
+addon.onWatchTick();
+addon.onWatchTick();
+addon.onWatchTick();
+assert.equal(triggers.length, 1, "closed-record runs do not remove the trigger");
+assert.equal(userProps.hourly_failures, undefined);
+assert.equal(userProps.hourly_thread_failures, undefined);
+assert.deepEqual(allowed(), [TA]);
+// The record reopens: the next run logs the thread's new emails.
+answers.lookup = lookup({ hourly: true, new_count: 1, messages: NEW_IN_TA });
+reset();
+addon.onWatchTick();
+assert.deepEqual(actions(), ["watched", "lookup", "log", "attach_file"]);
+assert.equal(sent[2].payload.hourly, 1);
+// The card says the hourly check skips it while it is closed.
+allow(OPEN);
+answers = { lookup: lookup({ hourly: true, watch: CLOSED_WATCH }), mine: HOME({ hourly: true }) };
+reset();
+card = addon.onGmailMessageOpen(event())[0];
+assert.ok(
+	texts(card).includes(
+		"Keep logging is on: new emails on this thread are logged to PRJ-00010 (Completed) each time you open it, but not hourly while the record is closed. That record is closed; stop keeping the thread logged if it should not follow it there.",
+	),
+);
+// Kept logged to an Account alone, there is no record to be closed.
+answers.lookup = lookup({ hourly: true, watch: { ...WATCH, target: null } });
+card = addon.onGmailMessageOpen(event())[0];
+assert.ok(texts(card).includes("Keep logging is on: new emails on this thread are logged to Acme Fountains each time you open it, and about once an hour while Gmail is closed."));
 
 // --- 5. the trigger deletes itself when there is nothing it may do, or it keeps failing ------------
 

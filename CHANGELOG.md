@@ -79,6 +79,15 @@ placeholder until merge.
   next run; **one that fails three runs in a row while others work leaves the list** (count in
   `hourly_thread_failures`), so it does not write an Error Log every hour. It stays kept logged, and
   opening it still catches up.
+- **A closed record is skipped by the hourly check** (the operations manager's pick, 2026-12-15): an
+  Opportunity that is Lost or Closed Won, or a Project that is Completed or Cancelled, by the test the
+  card's "closed" uses (`rules.is_open`). With nobody looking, the run reads and sends no body for
+  it, logs nothing, and marks nothing logged; the watch and the list stay, and it is no failure (no
+  strike, no Error Log). Its lookup still stamps **Last Hourly Check**, so it gives up its turn.
+  Opening the thread still catches up, as in v1.928.0, with the card saying the record is closed; a
+  record that reopens is checked hourly again. ERPNext holds the line too: `log_watched(...,
+  hourly=True)` to a closed record the person can read lands nothing and answers `ok` with `skipped:
+  "closed"` (one they can no longer read is refused and ends the watch, as on open).
 - **`TEST_SITE_USERS`**, a script property: the Google addresses it lists use TEST, everyone else
   stays on `ERP_URL` or prod. Script properties are shared by every deployment, so `ERP_URL` cannot
   point one tester at TEST. **Every card of an add-on pointed anywhere but prod names the site in
@@ -90,7 +99,7 @@ placeholder until merge.
   seven-scope manifest to paste.
 - `scripts/test_gmail_addon_hourly.mjs` runs the real `Code.gs` against a fake Gmail API, trigger
   service, user properties and ERPNext, in its own CI step; the shared harness gained a thread ID and
-  a real user-properties store. The pytest suite gains 16 tests, including ones that fail the build
+  a real user-properties store. The pytest suite gains 19 tests, including ones that fail the build
   if `Code.gs` makes any Gmail API call other than the two above, or writes the list from anywhere but
   the three clicks.
 
@@ -103,8 +112,10 @@ placeholder until merge.
   token. `docs/customer-email-capture.md` section 6 says so in full, including what a compromised
   ERPNext could still get: the full text of the threads the person chose to keep logged hourly, and
   no other thread. The first version's "cannot read a mailbox" was corrected.
-- The card says "…and about once an hour while Gmail is closed" only when the thread is on the list and
-  the person's trigger exists, so someone who has not granted the new scopes is not told it runs.
+- The card says "…and about once an hour while Gmail is closed, unless the record is closed" only
+  when the thread is on the list and the person's trigger exists, so someone who has not granted the
+  new scopes is not told it runs. On a closed record it says "…but not hourly while the record is
+  closed", and the home card says "while their record is open".
 - `mine` returns each watch's `thread_id`, so the home card's **Stop** takes the thread off the list
   too.
 - The manifest test's word check for `headers` now looks for a `headers:` request option, because the

@@ -1460,12 +1460,20 @@ def watch_state(user, thread_id):
 		elif can_read(target["doctype"], target["name"], user) and target_belongs(
 			target["doctype"], target["name"], where["account"]
 		):
-			# A closed record (Lost, Closed Won, Completed...) still takes new emails, as Log would;
-			# the card says it is closed, so the person can Stop if the thread should not follow it.
-			status = record_summary(target["doctype"], target["name"]).get("status")
-			out["target"] = dict(target, status=status, open=rules.is_open(dict(target, status=status)))
+			# A closed record (Lost, Closed Won, Completed...) still takes new emails on open, as Log
+			# would; the card says it is closed, so the person can Stop if the thread should not follow
+			# it. The hourly check skips it (:func:`log_watched`).
+			status, is_open = _record_state(target)
+			out["target"] = dict(target, status=status, open=is_open)
 			out["reachable"] = True
 	return out
+
+
+def _record_state(target):
+	"""``(status, open)`` of a watch's record, by the test the card's "closed" uses
+	(:func:`rules.is_open`). Read only after :func:`can_read`."""
+	status = record_summary(target["doctype"], target["name"]).get("status")
+	return status, rules.is_open(dict(target, status=status))
 
 
 def watch(user, thread_id, subject=None):
@@ -1555,7 +1563,8 @@ def log_watched(user, cfg, thread_id, messages, hourly=False):
 	``ok``: a refusal would roll the request back, and the watch with it.
 
 	``hourly`` marks a log from the add-on's hourly trigger (v1.929.0), refused while Email Capture
-	Settings' **Check Kept-Logged Threads Every Hour** is off. The watch stays: the switch decides."""
+	Settings' **Check Kept-Logged Threads Every Hour** is off. The watch stays: the switch decides.
+	An hourly log to a closed record lands nothing either, and is no failure: see below."""
 	if hourly and not cfg.get("watch_hourly"):
 		raise CaptureRefused("hourly_off", _("The hourly check is turned off in ERPNext."))
 	thread_id = _thread_id(thread_id)
@@ -1569,8 +1578,22 @@ def log_watched(user, cfg, thread_id, messages, hourly=False):
 			"not_logged",
 			_("Nothing you logged from this thread is in ERPNext any more."),
 		)
+	target = where["target"]
+	if (
+		hourly
+		and target
+		and can_read(target["doctype"], target["name"], user)
+		and not _record_state(target)[1]
+	):
+		# The hourly run never logs to a closed record (the operations manager's pick, 2026-12-15): no
+		# one is looking. The add-on sends it no bodies; this holds for one that does. Nothing lands and
+		# the watch stays, so opening the thread still catches up, where the card says the record is
+		# closed and the person decides, and a record that reopens is checked hourly again. An ``ok``,
+		# not a refusal: the add-on counts a refusal as a failed thread. (A record the person can no
+		# longer open falls through to log_thread, which refuses it and ends the watch, as on open.)
+		return {"ok": True, "skipped": "closed", "results": [], "logged": 0, "landed_on": None}
 	try:
-		out = log_thread(user, cfg, thread_id, messages, where["account"], where["target"], watched=True)
+		out = log_thread(user, cfg, thread_id, messages, where["account"], target, watched=True)
 	except CaptureRefused as e:
 		if e.reason in _KEEP_WATCH_REASONS:
 			raise

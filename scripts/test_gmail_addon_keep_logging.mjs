@@ -17,7 +17,7 @@
  * - a kept-logged thread the lookup now skips (a blocked address joined it) sends no body at all: it
  *   asks ERPNext to `unwatch` it and says why; one whose destination the person can no longer open,
  *   or whose record now belongs to another Account (`reachable: false`), sends nothing;
- * - a closed destination is named as closed;
+ * - a closed destination is named as closed, and still caught up on open;
  * - no other redraw catches up (Find, picking an Account), and a thread with nothing new sends no log;
  * - when ERPNext ends the watch (a record the person can no longer open, an email that failed to
  *   land), or refuses, the card says so and still draws, and what did land is still uploaded;
@@ -287,6 +287,27 @@ assert.ok(
 		"Keep logging is on: new emails on this thread are logged to PRJ-00010 (Completed) each time you open it. That record is closed; stop keeping the thread logged if it should not follow it there.",
 	),
 );
+// And opening the thread still catches up to it: only the unattended hourly run skips a closed record
+// (v1.929.0). Here the card says it is closed, and the person decides.
+thread = [message("m1"), message("m2"), message("m3", { getBody: () => "<p>New</p>" })];
+answers = {
+	lookup: lookup({
+		mine_count: 2,
+		new_count: 1,
+		watch: { ...WATCH, target: { doctype: "Project", name: "PRJ-00010", status: "Completed", open: false } },
+		messages: [
+			{ message_id: "m1@acme.example", state: "logged", mine: true },
+			{ message_id: "m2@acme.example", state: "logged", mine: true },
+			{ message_id: "m3@acme.example", state: "new", mine: false },
+		],
+	}),
+	log: { ok: true, logged: 1, landed_on: { doctype: "Project", name: "PRJ-00010" }, results: [{ message_id: "m3@acme.example", state: "landed", uploads: [] }] },
+};
+sent = [];
+card = addon.onGmailMessageOpen(event())[0];
+assert.deepEqual(actions(), ["lookup", "log", "lookup"], "a closed record is caught up on open");
+assert.equal(payloadOf("log").messages[2].body_html, "<p>New</p>");
+assert.equal(payloadOf("log").hourly, undefined, "as a catch-up on open, not an hourly log");
 
 // --- 6. Stop, from the thread and from home; Undo -----------------------------------------------------
 

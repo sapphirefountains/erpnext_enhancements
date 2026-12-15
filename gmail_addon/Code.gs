@@ -45,7 +45,8 @@
  *   that list to ERPNext, which can only narrow it, and reads only IDs that are on it and look like
  *   Gmail thread IDs, through the Gmail API (Users.Threads.get, and Users.Messages.Attachments.get
  *   for files and large bodies). New emails are logged as opening the thread would; drafts, Trash and
- *   Spam are left out. The trigger deletes itself when ERPNext says there is nothing it may do, when
+ *   Spam are left out, and so is a thread whose record is closed (nothing is sent; the watch stays,
+ *   so opening the thread still catches up, and a record that reopens is checked again). The trigger deletes itself when ERPNext says there is nothing it may do, when
  *   the list is empty, and after TICK_MAX_FAILURES failed runs in a row, a run in which every thread
  *   failed included; a thread that fails that many runs in a row on its own leaves the list.
  *   Opening a kept-logged thread makes the trigger again. Without the script.scriptapp scope no
@@ -261,7 +262,7 @@ function onHourly(e) {
   var thread = readThread_(e, false);
   var note;
   if (!allowHourly_(thread.id)) note = "This thread cannot be checked hourly.";
-  else if (ensureWatchTrigger_()) note = "This thread is now also checked about once an hour while Gmail is closed.";
+  else if (ensureWatchTrigger_()) note = "This thread is now also checked about once an hour while Gmail is closed, unless its record is closed.";
   else note = "The hourly check needs the add-on's newer permissions. Tell the ERPNext admin.";
   return update_(threadCard_(e, param_(e, "account"), note), note);
 }
@@ -500,7 +501,8 @@ function threadCard_(e, account, notice, browse, catchUp) {
  * one taken out of ERPNext earlier; a thread it now skips (a blocked address joined it) sends nothing
  * and ends the watch. Returns ``{notice, changed, error, logged}``: the sentence to show ("" when
  * there is nothing to say), whether the card must be looked up again, ERPNext's error code when it
- * refused, and how many emails landed. ``opts.hourly`` marks the hourly trigger's run (v1.929.0);
+ * refused, and how many emails landed. ``opts.hourly`` marks the hourly trigger's run (v1.929.0),
+ * which sends nothing at all to a closed record;
  * ``opts.uploadSeconds`` is the attachments' budget, shorter than Log's, and none when it is 0: what
  * is left is offered by the card's Upload button, as after Log. A watch that ends leaves the hourly
  * list too.
@@ -518,6 +520,14 @@ function catchUp_(thread, r, opts) {
   if (!r.watch.account || r.watch.reachable === false) return { notice: "", changed: false, error: "", logged: 0 };
   var fresh = freshIds_(r);
   if (!Object.keys(fresh).length) return { notice: "", changed: false, error: "", logged: 0 };
+  // Nobody is looking during an hourly run, so it never logs to a closed record (the operations
+  // manager, 2026-12-15): no body is read or sent, nothing is marked logged, and the watch stays. On
+  // open the card says the record is closed and the person decides; a record that reopens is checked
+  // again. Not a failure: ERPNext refuses such a log with an ok too.
+  if (opts.hourly && r.watch.target && r.watch.target.open === false) {
+    var n = Object.keys(fresh).length;
+    return { notice: plural_(n, "new email") + " not logged: the thread's record is closed.", changed: false, error: "", logged: 0 };
+  }
   addBodies_(thread.messages, thread.gmail, fresh);
   var payload = { thread_id: thread.id, messages: thread.messages, watched: 1 };
   if (opts.hourly) payload.hourly = 1;
@@ -755,7 +765,11 @@ function watchSentence_(w) {
       "cannot open it, or it now belongs to another Account. Nothing is sent. Stop it, or log it again.";
   }
   var closed = w.target && w.target.open === false;
-  var when = w.hourly ? " each time you open it, and about once an hour while Gmail is closed." : " each time you open it.";
+  // The hourly check skips a closed record (catchUp_), and the sentence says so.
+  var when = " each time you open it.";
+  if (w.hourly && closed) when = " each time you open it, but not hourly while the record is closed.";
+  else if (w.hourly && w.target) when = " each time you open it, and about once an hour while Gmail is closed, unless the record is closed.";
+  else if (w.hourly) when = " each time you open it, and about once an hour while Gmail is closed.";
   var sentence = "Keep logging is on: new emails on this thread are logged to " + where +
     (closed ? " (" + (w.target.status || "closed") + ")" : "") + when;
   if (closed) sentence += " That record is closed; stop keeping the thread logged if it should not follow it there.";
@@ -901,7 +915,7 @@ function homeCard_(notice) {
     kept.addWidget(
       text_(
         hourly
-          ? "<i>Kept logged when you open the thread, and about once an hour for the threads you allowed it on.</i>"
+          ? "<i>Kept logged when you open the thread, and about once an hour for the threads you allowed it on, while their record is open.</i>"
           : "<i>Kept logged when you open the thread in Gmail.</i>"
       )
     );

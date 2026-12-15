@@ -248,7 +248,7 @@ logged follow it into ERPNext when the person opens the thread.
 - **A closed record keeps receiving.** A watch on an Opportunity that is Lost or Closed Won, or a
   Project that is Completed or Cancelled, keeps logging there. The card shows the record's status and
   says the record is closed, so the person can stop keeping the thread logged if it should not follow
-  it there.
+  it there. The hourly check (4.7) does not log to a closed record: only an open thread does.
 - **Nothing happens while Gmail is closed**, or on a thread you do not open. A Workspace add-on has no
   trigger for new mail (section 11). The hourly check (4.7) fills that gap once it is switched on.
 - **It ends**, and the row is deleted, when:
@@ -328,6 +328,15 @@ logged (4.6) is also checked about once an hour while Gmail is closed.
   hand it over, or ERPNext refused or failed it) waits for the next run; one that fails **three runs
   in a row** while others work leaves the list, so it cannot write an Error Log every hour. It stays
   kept logged when opened, and its card offers **Check it every hour too** again.
+- **A closed record is skipped** (the operations manager's pick, 2026-12-15): an Opportunity that is
+  Lost or Closed Won, or a Project that is Completed or Cancelled, by the same test the card's
+  "closed" uses. With nobody looking, the run reads and sends no body for it and logs nothing; the
+  new emails are not marked logged, and the watch and the list stay. It is not a failure, so it
+  costs no strike and writes no Error Log, and the lookup still stamps the thread, so it gives up its
+  turn. When the person opens the thread, the catch-up on open (4.6) still runs, with the card saying
+  the record is closed, and they decide whether to stop. A record that reopens is checked hourly
+  again. ERPNext enforces it too: an hourly `log` to a closed record lands nothing and answers `ok`
+  with `skipped: "closed"`.
 - **It deletes its own trigger** when ERPNext says there is nothing it may do: the box is unticked,
   capture is off for everyone or for the person, the person has no kept-logged thread on the list, or
   the sign-in is refused (`disabled`, `not_configured`, `unknown_client`, `wrong_domain`,
@@ -341,9 +350,10 @@ logged (4.6) is also checked about once an hour while Gmail is closed.
   code, so the add-on cannot count it (section 8). **Stop** on the last thread, **Undo** that ends
   the last watch, and turning capture off in the panel delete it at once. Opening a kept-logged
   thread on the list makes it again.
-- **The card says so.** "…each time you open it, and about once an hour while Gmail is closed." It
-  claims the hourly part only when the thread is on the list and the trigger exists, so a person who
-  has not granted the new scopes is told the truth.
+- **The card says so.** "…each time you open it, and about once an hour while Gmail is closed,
+  unless the record is closed." On a closed record: "…each time you open it, but not hourly while the
+  record is closed." It claims the hourly part only when the thread is on the list and the trigger
+  exists, so a person who has not granted the new scopes is told the truth.
 - **Its first job is the TEST check** (section 7, "Trying the hourly check on TEST"). Whether
   `ScriptApp.getIdentityToken()` returns a token inside a time-driven trigger is not documented by
   Google. **Last Hourly Check** is the proof: ERPNext writes it only for a request whose ID token it
@@ -650,8 +660,9 @@ work mailbox. Use your own work account throughout: the test deployment is yours
     authorize again, for the two new scopes. Accept.
 33. **Keep a thread logged.** Open the test thread. The card's header says **TEST site:
     beta.erp.sapphirefountains.com** and it shows TEST's records (your address is in
-    `TEST_SITE_USERS`). Tick **Keep logging new emails on this thread**, press **Log**. The card now
-    says "…each time you open it, and about once an hour while Gmail is closed." (On a thread you kept
+    `TEST_SITE_USERS`). Log it to an **open** record: the hourly check skips a closed one. Tick **Keep
+    logging new emails on this thread**, press **Log**. The card now says "…each time you open it,
+    and about once an hour while Gmail is closed, unless the record is closed." (On a thread you kept
     logged before this, press **Check it every hour too** instead: the hourly check reads only threads
     you put on your own list.)
 34. **The trigger exists.** Open **script.google.com/home/triggers**. There is exactly one trigger for
