@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The two unsubscribe links every campaign email carries (v1.923.0).
+"""The two unsubscribe links every campaign email carries (v1.927.0).
 
 * ``page_url``: the visible link in the footer. It opens ``/email-preferences``, a page with one
   button. A GET never unsubscribes anyone, because mail filters open every link in a message to

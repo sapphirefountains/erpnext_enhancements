@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Sapphire Fountains and contributors
 // For license information, please see license.txt
 
-// Email campaigns (v1.923.0) on the Newsletter form.
+// Email campaigns (v1.927.0) on the Newsletter form.
 //
 // Loaded after the newsletter app's own form script (hooks.doctype_js is appended to it), so this
 // refresh runs second and can take that script's buttons away:

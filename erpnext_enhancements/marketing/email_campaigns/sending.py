@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""How a campaign goes out: one email per person, paced, stoppable (v1.923.0).
+"""How a campaign goes out: one email per person, paced, stoppable (v1.927.0).
 
 Sending a Newsletter here never queues the whole list. ``start`` checks the approval and marks
 the campaign Sending. ``queue_due_batches`` then runs every ten minutes (hooks.py, the

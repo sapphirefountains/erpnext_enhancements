@@ -423,8 +423,8 @@ exited` because it runs nothing itself.
 
 ```bash
 sudo ss -ltnp | grep -E ':(8000|9000|11000|13000)\b'
-systemctl status frappe-bench-frappe-web --no-pager | head -n 30
-pgrep -af 'frappe serve|bench serve|honcho' || echo "no development server: good"
+sudo systemctl status frappe-bench-frappe-web --no-pager | head -n 30
+sudo pgrep -lf '[f]rappe serve|[b]ench serve|[h]oncho' || echo "no development server: good"
 sudo journalctl -u 'frappe-bench-*' --since '-10 min' -p warning --no-pager | tail -n 40
 ```
 
@@ -435,7 +435,11 @@ sudo journalctl -u 'frappe-bench-*' --since '-10 min' -p warning --no-pager | ta
   `gunicorn: master [frappe-bench-web]` and `gunicorn: worker [frappe-bench-web]`; either form
   is fine.
 - **The `pgrep`** must print the "good" line. The development server's own process is `python
-  -m frappe.utils.bench_helper frappe serve`, hence the pattern.
+  -m frappe.utils.bench_helper frappe serve`, hence the pattern. It runs under sudo and with `-l`
+  (process ID and name, never the arguments), because a VM with hidden processes
+  ([process-privacy.md](process-privacy.md)) shows an account only its own: run as you, it would
+  print the "good" line whatever was running. The brackets keep the pattern from matching `sudo`'s
+  own command line, which holds the pattern too.
 - **The journal:** quiet, or nothing beyond startup noise.
 - **pyarrow's allocator:** `systemctl show frappe-bench-frappe-web -p Environment` lists
   `ARROW_DEFAULT_MEMORY_POOL=system` beside `PATH`.
@@ -481,10 +485,10 @@ If anything above fails and the fix is not obvious, go back to the development s
 sudo systemctl stop frappe-bench
 sudo bash /home/frappe/frappe-bench/apps/erpnext_enhancements/infra/configs/install_bench_units.sh --rollback
 sudo systemctl start frappe-bench
-pgrep -af 'frappe serve|bench serve' | head -n 2
+sudo pgrep -lf '[f]rappe serve|[b]ench serve' | head -n 2
 ```
 
-The last command should show the development server again. The rollback:
+The last command should list the development server again: a process ID and its name. The rollback:
 
 - puts the saved unit back (`/var/backups/frappe-bench.service.pre-gunicorn`);
 - writes pyarrow's drop-in on it again (`frappe-bench.service.d/arrow-memory-pool.conf`), the same

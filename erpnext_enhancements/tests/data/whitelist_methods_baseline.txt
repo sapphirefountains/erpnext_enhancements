@@ -351,4 +351,3 @@ erpnext_enhancements.water_engineering.api.designer.item_pump_curves
 erpnext_enhancements.water_engineering.api.designer.run_calc
 erpnext_enhancements.water_engineering.api.water_design.get_control_panel_state
 erpnext_enhancements.water_engineering.packet.assemble_packet
-erpnext_enhancements.workforce.payroll_export.download_payroll_workbook

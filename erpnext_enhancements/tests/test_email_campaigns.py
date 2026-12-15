@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Email campaigns (v1.923.0): consent, one-click unsubscribe, paced sending and approval.
+"""Email campaigns (v1.927.0): consent, one-click unsubscribe, paced sending and approval.
 
 Bench-free pytest, with its own frappe stub, so CI runs it in a ``python -m pytest`` step of its own
 (``python -m unittest`` would collect none of it).
