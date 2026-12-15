@@ -12,12 +12,11 @@ is how the QuickBooks suite ran nowhere for weeks.
 
 What is actually guarded here:
 
-* **The payroll workbook layout**, column for column, against the real submitted
-  file. The format IS the deliverable — a file that carries the same numbers in a
-  different shape costs the payroll clerk more time than it saves.
-* **The OT columns stay blank.** There is no payroll module on this site to
-  derive a premium from, and a fabricated qualified-overtime figure is a
-  tax-reporting error rather than a rounding one.
+* **Payroll figures, not payroll arithmetic.** Overtime is hours; nothing here
+  multiplies an hour by a premium. The payroll company's file itself is pinned byte
+  for byte by ``test_payroll_timesheet_csv.py`` (v1.922.0).
+* **No payroll firm identifier in this public repository.** The firm's name and codes
+  live in Payroll Export Settings and ship blank.
 * **The capture gate counts a pending upload as captured.** This is the whole
   offline-tolerance decision in one assertion; if it ever flips, a technician on
   a site with no signal cannot clock out.
@@ -285,31 +284,20 @@ def test_skip_reason_is_only_kept_on_a_skip():
 
 
 # ---------------------------------------------------------------------------
-# WP-8 — the payroll workbook
+# WP-8 — payroll figures
 # ---------------------------------------------------------------------------
 
-#: Transcribed from the submitted file, 5813 7-16-2026 to 7-31-2026.
-EXPECTED_HEADER = (
-	("", "", "S/H", "Reg", "Qualified", "OT", "PTO", "Hol", "Bonus", "Comm", "Reimb", "AddlH", "HlthS", "Svcs"),
-	("Emp", "Employee", "Salaried", "Regular", "OT", "Overtime", "PTO", "Holiday", "Bonus",
-	 "Commission", "Reimbursement", "Hourly Pay", "Healthcare Stipend", "Services"),
-	("Num", "Name", "/ Hourly", "Hours", "Hours", "Hours", "Hours", "Hours", "Amount",
-	 "Amount", "Amount", "Hours", "Amount", "Amount"),
-)
 
-
-def test_the_column_header_matches_the_submitted_file_exactly():
-	"""The provider's import maps by POSITION. A reordered or renamed column does
-	not fail loudly — it lands somebody's hours in the Bonus field."""
-	assert payroll_export.HEADER_ROWS == EXPECTED_HEADER
-	for row in payroll_export.HEADER_ROWS:
-		assert len(row) == 14
-
-
-def test_provider_identifiers_are_right():
-	assert payroll_export.CLIENT_CODE == "5813"
-	assert payroll_export.FIRM_CODE == "SHAWA2530"
-	assert payroll_export.EMPLOYER_NAME == "Sapphire Fountains LLC"
+def test_no_payroll_firm_identifier_is_hard_coded():
+	"""Until v1.922.0 the firm's name, firm code and client code were constants in
+	``payroll_export.py``. This repository is public, so they moved to Payroll Export
+	Settings, which ships them blank; nothing may put them back."""
+	for name in ("FIRM_NAME", "FIRM_CODE", "CLIENT_CODE", "EMPLOYER_NAME", "HEADER_ROWS"):
+		assert not hasattr(payroll_export, name), f"payroll_export.{name} is back"
+	settings = _doctype("workforce", "payroll_export_settings")
+	for field in settings["fields"]:
+		if field["fieldname"] in ("firm_name", "firm_code", "employer_name", "client_code"):
+			assert not field.get("default"), f"{field['fieldname']} must ship blank"
 
 
 def test_salaried_period_hours_is_the_annual_figure_over_24_periods():
@@ -331,83 +319,41 @@ def test_previous_period_crosses_the_month_boundary():
 		(__import__("datetime").date(2026, 7, 16), __import__("datetime").date(2026, 7, 31))
 
 
-def test_period_and_sheet_labels_match_the_submitted_file():
+def test_period_label_and_internal_workbook_name():
 	assert payroll_export.period_label("2026-07-16", "2026-07-31") == "7/16/2026 to 7/31/2026"
-	assert payroll_export.sheet_name("2026-07-16", "2026-07-31") == "5813 7-16-2026 to 7-31-2026"
+	assert payroll_export.internal_workbook_name("2026-07-16", "2026-07-31") == \
+		"Payroll internal 7-16-2026 to 7-31-2026"
 
 
-def test_employee_names_use_the_providers_double_space_format():
-	"""``Sutter  Lena J.`` — two spaces, middle initial with a period. Not a typo
-	in the source: it is how the provider's own export writes it, and a clerk
-	comparing two files notices single-spaced names as a difference."""
+def test_employee_names_use_the_firms_double_space_format():
+	"""``Doe  Jane A.``: two spaces, middle initial with a period. Not a typo: it is how
+	the firm's own file writes it, and a clerk comparing two files notices a single
+	space. The payroll-only initial wins over Middle Name."""
 	assert payroll_export._provider_name(
-		{"last_name": "Sutter", "first_name": "Lena", "middle_name": "Jane"}
-	) == "Sutter  Lena J."
+		{"last_name": "Doe", "first_name": "Jane", "middle_name": "Ann"}
+	) == "Doe  Jane A."
 	assert payroll_export._provider_name(
-		{"last_name": "Barlow", "first_name": "Piper", "middle_name": ""}
-	) == "Barlow  Piper"
+		{"last_name": "Doe", "first_name": "Jane", "middle_name": "Ann", "custom_payroll_middle_initial": "B"}
+	) == "Doe  Jane B."
 	assert payroll_export._provider_name(
-		{"last_name": "", "first_name": "", "employee_name": "Shay Kerr", "name": "HR-EMP-1"}
-	) == "Shay Kerr"
+		{"last_name": "Roe", "first_name": "Sam", "middle_name": ""}
+	) == "Roe  Sam"
+	assert payroll_export._provider_name(
+		{"last_name": "", "first_name": "", "employee_name": "Kim Example", "name": "HR-EMP-1"}
+	) == "Kim Example"
 
 
-def _workbook_assigned_columns():
-	"""Every ``line[<index>]`` the workbook builder writes, with ``COL_*`` module
-	constants resolved to their integers — the builder names its columns since
-	v1.480.0, and an absence check that only saw literal indices would pass
-	vacuously the moment every write went through a name."""
-	source = (ROOT / "workforce" / "payroll_export.py").read_text(encoding="utf-8")
-	tree = ast.parse(source)
-	constants = {}
-	for node in tree.body:
-		if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant):
-			for target in node.targets:
-				if isinstance(target, ast.Name) and target.id.startswith("COL_"):
-					constants[target.id] = node.value.value
-	builder = next(
-		node for node in ast.walk(tree)
-		if isinstance(node, ast.FunctionDef) and node.name == "workbook_rows"
-	)
-	assigned = set()
-	for node in ast.walk(builder):
-		if isinstance(node, ast.Assign):
-			for target in node.targets:
-				if isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name) \
-						and target.value.id == "line":
-					if isinstance(target.slice, ast.Constant):
-						assigned.add(target.slice.value)
-					elif isinstance(target.slice, ast.Name):
-						assert target.slice.id in constants, (
-							f"line[{target.slice.id}] uses a name this test cannot resolve"
-						)
-						assigned.add(constants[target.slice.id])
-	return assigned
-
-
-def test_qualified_ot_and_the_providers_amount_columns_are_never_populated():
-	"""hrms is NOT installed on this site — no Salary Structure, no salary slips,
-	no payroll module at all. Emitting a computed 'Qualified OT' would be inventing
-	a federal tax figure, and Bonus / Commission / Reimbursement / PTO / Holiday
-	have no home in ERPNext. Those columns exist, in position, and stay blank."""
-	assigned = _workbook_assigned_columns()
-	# 4 is Qualified OT; 6..11 are PTO, Holiday, Bonus, Commission, Reimbursement
-	# and Additional Hourly Pay.
-	for index in (4, 6, 7, 8, 9, 10, 11):
-		assert index not in assigned, (
-			f"workbook_rows writes column {index}, which must be left for the payroll provider"
-		)
-
-
-def test_overtime_hours_are_the_weekly_split_and_nothing_more():
-	"""v1.480.0 (the operations manager, 2026-09-17): Regular and Overtime HOURS carry the FLSA
-	workweek split from ``workforce/overtime.py``. Hours only — the premium is
-	still the firm's arithmetic, which is why Qualified OT above stays blank.
-	Pins that the Overtime column IS written (a split that never reaches the sheet
-	is invisible) and that the builder never multiplies by a premium."""
-	assigned = _workbook_assigned_columns()
-	assert 3 in assigned and 5 in assigned, "Regular (3) and Overtime (5) hours must both be written"
-	source = (ROOT / "workforce" / "payroll_export.py").read_text(encoding="utf-8")
-	assert "* 1.5" not in source and "1.5 *" not in source, "no overtime premium arithmetic in this app"
+def test_overtime_is_hours_and_nothing_multiplies_it_by_a_premium():
+	"""Regular and Overtime HOURS carry the FLSA workweek split from
+	``workforce/overtime.py``. The premium is the firm's arithmetic: hrms is not
+	installed, there is no Salary Structure, and a fabricated premium is a pay error."""
+	for path in (
+		ROOT / "workforce" / "payroll_export.py",
+		ROOT / "workforce" / "payroll_timesheet.py",
+		ROOT / "workforce" / "doctype" / "payroll_hours_period" / "payroll_hours_period.py",
+	):
+		source = path.read_text(encoding="utf-8")
+		assert "* 1.5" not in source and "1.5 *" not in source, f"premium arithmetic in {path.name}"
 
 
 def test_payroll_seed_refuses_ambiguous_name_matches():
@@ -434,15 +380,23 @@ def test_payroll_seed_carries_no_payroll_data_in_the_public_repo():
 	assert isinstance(records.value, ast.Dict) and not records.value.keys, "PROVIDER_RECORDS must stay empty"
 
 
-def test_salaried_period_hours_still_match_the_submitted_file():
-	# 4 salaried x 86.67 = 346.68, the Regular Hours total on the 2026-07-31 sheet.
-	assert round(4 * payroll_export.SALARIED_PERIOD_HOURS, 2) == 346.68
-
-
 def test_payroll_export_is_role_gated():
 	source = (ROOT / "workforce" / "payroll_export.py").read_text(encoding="utf-8")
 	assert "_may_export" in source
 	assert "PermissionError" in source, "the workbook contains every employee's hours"
+	period = (ROOT / "workforce" / "doctype" / "payroll_hours_period" / "payroll_hours_period.py").read_text(encoding="utf-8")
+	assert "payroll_export._may_export()" in period, "the payroll file download is gated too"
+
+
+def test_the_payroll_file_download_is_a_post():
+	"""It stamps who downloaded the file and when, so it must not be a GET a link or a
+	prefetch can fire (frappe takes a whitelisted method as GET unless told otherwise)."""
+	period = (ROOT / "workforce" / "doctype" / "payroll_hours_period" / "payroll_hours_period.py").read_text(encoding="utf-8")
+	tree = ast.parse(period)
+	for node in tree.body:
+		if isinstance(node, ast.FunctionDef) and node.name in ("export_csv", "refresh_from_records"):
+			decorators = [ast.unparse(d) for d in node.decorator_list]
+			assert "frappe.whitelist(methods=['POST'])" in decorators, (node.name, decorators)
 
 
 # ---------------------------------------------------------------------------

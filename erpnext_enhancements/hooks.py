@@ -2156,12 +2156,17 @@ doc_events = {
 	# would bypass it. A save of Kremio Settings that sets enable_mcp, mcp_allow_commit,
 	# mcp_allow_admin_tools or mcp_allow_method_tools to 1 is refused with the reason and the
 	# site-config key that lifts it (`allow_kremio_mcp`). During an install, migrate or patch the
-	# switches are stored 0 instead of refused, because Kremio's own after_install and
-	# after_migrate save the settings with enable_mcp defaulting to 1, and a refusal there would
-	# abort install-app and the deploy. Inert without Kremio Connect: frappe looks doc_events up by
-	# the saving DocType, and this one does not exist here yet. The before_request half below
-	# covers set_single_value, which skips validate. See kremio_actions/mcp_guard.py.
+	# switches are stored 0 instead of refused, because a refusal there would abort install-app and
+	# the deploy. Registered on before_validate as well as validate (v1.920.3): the first save of
+	# the settings on install is frappe's, not Kremio's. install_app runs init_singles (through
+	# post_install) before the app's after_install, and it saves every never-saved Single from its
+	# JSON defaults, enable_mcp 1 among them, with ignore_validate. That skips validate but not
+	# before_validate. On TEST on 2026-12-15, with only validate hooked, the install stored
+	# enable_mcp 1. Inert without Kremio Connect: frappe looks doc_events up by the saving DocType.
+	# The before_request half below covers set_single_value, which skips both.
+	# See kremio_actions/mcp_guard.py.
 	"Kremio Settings": {
+		"before_validate": "erpnext_enhancements.kremio_actions.mcp_guard.refuse_mcp_settings",
 		"validate": "erpnext_enhancements.kremio_actions.mcp_guard.refuse_mcp_settings",
 	},
 }
