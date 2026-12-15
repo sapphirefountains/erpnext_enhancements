@@ -53,6 +53,11 @@ Things this module is careful about:
   for it. Anything that would make a re-log wrong ends the watch first: an undo or a deleted email
   (else the email would come straight back), the person's or a System Manager's off switch, and a
   refusal at log time (:func:`log_watched`).
+* **The hourly check (v1.928.0) is the add-on's, not the server's.** An Apps Script trigger runs as
+  the person, reads their kept-logged threads with their own Gmail grant, and calls the same
+  endpoint with their own ID token. The server asks Google for nothing and holds no mailbox access.
+  It is off until Email Capture Settings' **Check Kept-Logged Threads Every Hour** is ticked:
+  :func:`watched_threads` gives the trigger no threads and :func:`log_watched` refuses its logs.
 * **Nothing is queued.** Each log happens inside the click's own request, so the deploy's Redis
   FLUSHDB cannot lose one. Attachments arrive one per request, after the messages, because a request
   body is capped at the site's ``max_file_size`` (25 MB by default) and base64 makes a file a third
@@ -122,6 +127,9 @@ def load_config():
 		or list(rules.DEFAULT_GENERIC_DOMAINS),
 		max_file_bytes=max(1, max_file_mb) * MB,
 		max_message_bytes=max(1, max_message_mb) * MB,
+		# v1.928.0. A Check added to a Single reads 0 on a site where it was never saved, which is
+		# the default wanted here, so it needs no backfill.
+		watch_hourly=bool(cint(s.get("watch_hourly"))),
 	)
 
 
@@ -810,6 +818,7 @@ def describe(user, cfg, thread_id, messages, account=None):
 		"mine_count": sum(1 for s in states if s.get("mine")),
 		"caps": {"max_file_bytes": cfg.max_file_bytes, "max_message_bytes": cfg.max_message_bytes},
 		"watch": watch,
+		"hourly": bool(cfg.get("watch_hourly")),
 	}
 	if a.skip:
 		out.update(status="skip", reason=a.skip)
@@ -1191,7 +1200,12 @@ def undo(user, message_ids):
 			flags={"delete_permanently": True},
 		)
 		removed += 1
-	return {"ok": True, "removed": removed, "stopped_watching": stopped}
+	return {
+		"ok": True,
+		"removed": removed,
+		"stopped_watching": stopped,
+		"remaining_watches": _watch_count(user) if stopped else None,
+	}
 
 
 def move(user, message_ids, target):
@@ -1246,7 +1260,7 @@ def move_choices(user, captured_name):
 	]
 
 
-def mine(user, limit=25):
+def mine(user, limit=25, cfg=None):
 	"""This person's most recent captures, for the add-on's home card."""
 	rows = frappe.get_all(
 		CAPTURED,
@@ -1281,6 +1295,7 @@ def mine(user, limit=25):
 			dict(r, account_title=names.get(r.account), communication_date=str(r.communication_date or ""))
 			for r in rows
 		],
+		"hourly": bool(cfg and cfg.get("watch_hourly")),
 		"watching": [
 			{
 				"name": w.name,
@@ -1392,7 +1407,7 @@ def watch(user, thread_id, subject=None):
 			"not_logged",
 			_("Log an email of this thread first. New ones then follow it to the same place."),
 		)
-	if frappe.db.count(WATCHED, {"user": user}) >= rules.MAX_WATCHES:
+	if _watch_count(user) >= rules.MAX_WATCHES:
 		raise CaptureRefused(
 			"too_many",
 			_("You are keeping {0} threads logged, the most there can be. Stop one first.").format(
@@ -1424,7 +1439,13 @@ def unwatch(user, thread_id=None, name=None):
 		filters["gmail_thread_id"] = _thread_id(thread_id)
 	else:
 		raise CaptureRefused("bad_request", _("Which thread to stop was not sent."))
-	return {"ok": True, "stopped": stop_watching(filters)}
+	stopped = stop_watching(filters)
+	# The add-on deletes its hourly trigger when nothing is left to check (v1.928.0).
+	return {"ok": True, "stopped": stopped, "remaining_watches": _watch_count(user)}
+
+
+def _watch_count(user):
+	return frappe.db.count(WATCHED, {"user": user})
 
 
 def stop_watching(filters):
@@ -1445,7 +1466,7 @@ def stop_watching(filters):
 _KEEP_WATCH_REASONS = ("bad_request", "opt_in")
 
 
-def log_watched(user, cfg, thread_id, messages):
+def log_watched(user, cfg, thread_id, messages, hourly=False):
 	"""The add-on's log of a kept-logged thread: its new emails, to where this person's newest capture
 	on it went (:func:`_watch_destination`). The add-on sends no Account or record for it.
 
@@ -1453,7 +1474,12 @@ def log_watched(user, cfg, thread_id, messages):
 	"already in ERPNext" test. When it refuses for a reason about the thread or the record (the
 	thread now touches a blocked domain, the person can no longer open the Account or the record, the
 	record moved to another Account), the watch ends and the answer says why. That answer is an
-	``ok``: a refusal would roll the request back, and the watch with it."""
+	``ok``: a refusal would roll the request back, and the watch with it.
+
+	``hourly`` marks a log from the add-on's hourly trigger (v1.928.0), refused while Email Capture
+	Settings' **Check Kept-Logged Threads Every Hour** is off. The watch stays: the switch decides."""
+	if hourly and not cfg.get("watch_hourly"):
+		raise CaptureRefused("hourly_off", _("The hourly check is turned off in ERPNext."))
 	thread_id = _thread_id(thread_id)
 	if not _watch_row(user, thread_id):
 		raise CaptureRefused("not_watching", _("This thread is not being kept logged."))
@@ -1478,6 +1504,37 @@ def log_watched(user, cfg, thread_id, messages):
 		values.update(last_logged=now, logged_count=cint(row.logged_count) + cint(out["logged"]))
 	frappe.db.set_value(WATCHED, row.name, values, update_modified=False)
 	return out
+
+
+def watched_threads(user, cfg):
+	"""The add-on's hourly trigger asks which threads to check (v1.928.0).
+
+	Nothing while the hourly check is off, or while the person has capture off; the trigger deletes
+	itself on either. Otherwise at most ``WATCH_RUN_CAP`` of the person's own threads, the least
+	recently checked first, each stamped ``last_hourly_check`` as it is handed out. That stamp is
+	also the TEST check's proof: only a call carrying a valid ID token gets this far, so a stamp
+	means ``ScriptApp.getIdentityToken`` worked inside a time-driven trigger."""
+	if not cfg.get("watch_hourly"):
+		return {"ok": True, "hourly": False, "opted_in": None, "threads": [], "total": 0}
+	if not is_opted_in(user):
+		return {"ok": True, "hourly": True, "opted_in": False, "threads": [], "total": 0}
+	rows = frappe.get_all(
+		WATCHED,
+		filters={"user": user},
+		fields=["name", "gmail_thread_id"],
+		order_by="last_hourly_check asc",
+		limit=rules.WATCH_RUN_CAP,
+	)
+	now = now_datetime()
+	for row in rows:
+		frappe.db.set_value(WATCHED, row.name, "last_hourly_check", now, update_modified=False)
+	return {
+		"ok": True,
+		"hourly": True,
+		"opted_in": True,
+		"threads": [{"name": r.name, "thread_id": r.gmail_thread_id} for r in rows],
+		"total": _watch_count(user),
+	}
 
 
 def _watch_ended(user, thread_id, reason, message):

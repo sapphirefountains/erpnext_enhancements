@@ -10,6 +10,7 @@
   "column_break_watch",
   "last_checked",
   "last_logged",
+  "last_hourly_check",
   "logged_count",
   "gmail_section",
   "gmail_thread_id"
@@ -52,6 +53,13 @@
    "read_only": 1
   },
   {
+   "description": "When the person's hourly check last looked at this thread, while Gmail was closed (v1.928.0). Empty while the hourly check is off.",
+   "fieldname": "last_hourly_check",
+   "fieldtype": "Datetime",
+   "label": "Last Hourly Check",
+   "read_only": 1
+  },
+  {
    "default": "0",
    "fieldname": "logged_count",
    "fieldtype": "Int",
@@ -76,7 +84,7 @@
  "grid_page_length": 50,
  "in_create": 1,
  "links": [],
- "modified": "2026-12-15 12:00:00.000000",
+ "modified": "2026-12-15 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "CRM Enhancements",
  "name": "Watched Email Thread",

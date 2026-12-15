@@ -4,7 +4,7 @@
  *
  * Apps Script is plain JavaScript run against Google's services. Here CardService records every
  * builder call, so a test reads back what Gmail would show; Gmail is a fake thread; and UrlFetchApp
- * hands each request the add-on makes to ERPNext to the test's `onFetch(body)`, which answers as
+ * hands each request the add-on makes to ERPNext to the test's `onFetch(body, url)`, which answers as
  * ERPNext would (`body` is `{action, id_token, payload}`). `globals` adds or replaces services
  * (a trigger API, the Gmail advanced service) for a test that needs them.
  *
@@ -156,8 +156,8 @@ export function loadAddon({ onFetch, messages = () => [message("m1"), message("m
 		getFirstMessageSubject: () => "Pump quote [PRJ-00010]",
 		getMessages: () => messages(),
 	};
-	const respond = (req) => {
-		const value = onFetch(JSON.parse(req.payload));
+	const respond = (req, url) => {
+		const value = onFetch(JSON.parse(req.payload), url);
 		return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ message: value }) };
 	};
 	const context = vm.createContext({
@@ -174,9 +174,10 @@ export function loadAddon({ onFetch, messages = () => [message("m1"), message("m
 		Session: { getEffectiveUser: () => ({ getEmail: () => "sales@sapphirefountains.com" }) },
 		Utilities: { base64Encode: () => "", base64DecodeWebSafe: () => [], newBlob: () => ({ getDataAsString: () => "{}" }) },
 		UrlFetchApp: {
-			fetch: (url, req) => respond(req),
-			fetchAll: (requests) => requests.map(respond),
+			fetch: (url, req) => respond(req, url),
+			fetchAll: (requests) => requests.map((req) => respond(req, req.url)),
 		},
+		console: { log: () => {} },
 		JSON,
 		Date,
 		Math,

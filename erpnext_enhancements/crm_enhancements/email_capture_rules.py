@@ -417,6 +417,10 @@ def picker_listing(records, kind, query="", include_closed=False, limit=25):
 #: Threads one person may keep logged at once. The home card lists them all, each with its Stop.
 MAX_WATCHES = 50
 
+#: Kept-logged threads one hourly run checks (v1.928.0): the least recently checked first, so 50
+#: threads take three runs. A run also stops at its time budget in the add-on.
+WATCH_RUN_CAP = 20
+
 
 def watch_name(user, thread_id):
 	"""A Watched Email Thread's name: ``WET-`` and 20 hex characters of a SHA-256 of the person and the
