@@ -1693,8 +1693,11 @@ def test_the_hooks_wire_every_piece():
 	assert f"{PKG}.sending.queue_due_batches" in hooks["scheduler_events"]["cron"]["*/10 * * * *"]
 	for doctype in ("Contact", "Lead"):
 		assert f"{PKG}.consent.on_validate" in hooks["doc_events"][doctype]["validate"]
-	(script,) = hooks["doctype_js"]["Newsletter"]
-	assert (APP / script).is_file()
+	# The campaign form's own script, and (v1.926.0) the email editor's "Edit in the email editor" button.
+	scripts = hooks["doctype_js"]["Newsletter"]
+	assert scripts == ["public/js/email_campaigns/newsletter_campaign.js", "public/js/email_editor_link.js"]
+	for script in scripts:
+		assert (APP / script).is_file()
 	custom_field = next(f for f in hooks["fixtures"] if isinstance(f, dict) and f["dt"] == "Custom Field")
 	excluded = next(flt[2] for flt in custom_field["filters"] if flt[0] == "dt" and flt[1] == "not in")
 	assert "Newsletter" in excluded

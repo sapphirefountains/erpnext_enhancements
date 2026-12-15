@@ -7,6 +7,80 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.926.0] - 2026-12-15
+
+The email editor: a Desk page where the person who maintains the email templates changes a personal
+template's or a campaign's words and pictures without touching HTML, as the operations manager asked.
+`/desk/email-editor`, or **Edit in the email editor** on the Email Template and Newsletter forms. See
+`docs/email-editor.md`.
+
+### Added
+- **The `email-editor` Desk page** (`marketing/page/email_editor/`). A personal or library template is
+  drawn as a letter in Gmail's type; a campaign inside its shell (`email_style.wrap`), exactly as it is
+  sent. The body is edited with the browser's own `contenteditable`, in an iframe sandboxed without
+  scripts. Placeholders are chips that say what they are in words ("Their first name", "If Valid till ▸",
+  "Button: BOOK A VISIT") and cannot be typed into. Insert offers placeholders from a short list, a
+  button (campaigns) or a readable field of the template's record (personal templates). Pictures
+  (campaigns) are uploaded, inserted or replaced in place, with a description. Preview renders the
+  unsaved change for the person (a campaign) or against a record they pick (a personal template).
+  Unsaved changes stay in the page across Desk navigation, and closing the tab asks first.
+- **`api/email_editor.py`**: `catalogue`, `load` (GET) and `check`, `make_chip`, `preview`, `save`,
+  `upload_image` (POST).
+  - The record is checked DocType, then existence, then its own permission.
+  - `save` is the record's own `doc.save()` as the person. It is refused when someone saved after the
+    template was opened, and rolled back when the save changed a placeholder.
+  - `preview` is the real send path: `sending.render_for`, as *Send a test to me* renders, and
+    `addon_templates.render_record`, the Gmail add-on's own render. It saves and sends nothing.
+- **`email_markup.py`** (pure, no frappe): a template's source to the editor's markup and back. Each
+  Jinja construct travels as a chip carrying it in base64, or as a private-use token inside an
+  attribute. Tags are tidied before the constructs go back in, so nothing done to the HTML can reach
+  inside one.
+- **`addon_templates.render_record`**: the add-on's render after its offered check, split out
+  unchanged so the editor's preview of a personal template is that exact render.
+- `tests/test_email_editor.py` (81 tests, its own CI step) and `scripts/test_email_editor.mjs` (47
+  checks).
+
+### Why it works the way it does
+- **No editor library.** Quill, ProseMirror and TinyMCE rebuild HTML into a document model of their
+  own, and email HTML (tables, inline styles, MSO conditional comments) does not survive the trip. The
+  page is plain JavaScript (37 KB) with no dependency and no new Python package.
+- **A template is never changed behind the person's back.** Some templates open read-only, saying
+  why: a placeholder between a table's rows, inside a tag, or in a style block, all places a browser
+  moves it. When a template opens, the browser's own version is sent straight back (`check`), and
+  one that would not turn back into the stored template opens read-only too.
+  `tests/data/email_editor_browser_round_trip.json` is what Chromium wrote back for all 20 starter and
+  personal templates, in the page's own sandboxed frame, and each comes back byte for byte.
+- **frappe 16.63.2 cleans every Text Editor and HTML Editor field on save, inside placeholders too**
+  (`BaseDocument._sanitize_content`): `{% if a > 1 %}` saved into an Email Template's `response`
+  becomes `{% if a &gt; 1 %}`. The editor writes the strings it makes with `\u003c`-style escapes
+  (`jinja_string`), which Jinja reads back as the characters. It refuses a placeholder the cleaner would
+  rewrite, and compares the placeholders after the save.
+- **A browser writes every attribute in double quotes**, so `title='{{ "a" }}'` came back with the
+  placeholder ending the attribute early. Found in the real-browser run; `to_source` now re-quotes the
+  value with the mark the placeholder does not use.
+- **Jinja's own lexer cannot locate the placeholders**: it drops the whitespace around `{{-`, so its
+  tokens do not add back up to the source. `email_markup.constructs` scans the source itself.
+- **What a person types is words.** Text with `{{`, `{%` or `{#` is refused rather than saved as code.
+  Likewise a placeholder the editor did not offer: a chip pasted from another page carries whatever code
+  its `data-ee` holds. The page lets in only this template's own chips, and the server refuses the rest.
+- **Uploaded pictures are public**, because an email client fetches them signed out. Nothing else is
+  made public by the editor, and each picture is re-encoded:
+  - the location, comment and XMP are dropped, since Pillow writes some of what it read back out;
+  - it is turned upright and shrunk to at most 1600 px;
+  - it gets a generated name.
+
+  It does not use frappe's FileUploader, which shrinks files over 200 KB to 1024×768 and keeps their
+  metadata.
+
+### Notes
+- **Who can save is the record's permission.** The page is open to every Desk user. On prod, an Email
+  Template is written by System Manager, Agent and Agent Manager, and a Newsletter by Newsletter
+  Manager. Giving the template maintainer one of those is the operations manager's step, not part of
+  this change.
+- Not run on a bench. No email was sent and nothing was written to prod.
+- Stacked on #1631 (1.925.0) and also containing #1629 and #1630, whose campaign layout the editor
+  edits; the version is renumbered when those merge.
+
 ## [1.925.0] - 2026-12-15
 
 Personal 1-on-1 email templates: emails a person writes to one customer that read as a note from

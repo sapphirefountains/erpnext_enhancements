@@ -235,6 +235,14 @@ System Manager writes it; Marketing Manager reads it. Nothing in the app writes 
 it, so a page that was never saved still sends at the declared pace. At the default rate, about
 1,500 contacts take a little under eight hours, inside one working day.
 
+## Editing a campaign without HTML
+
+From v1.926.0 a campaign can be written and changed in the email editor (`/desk/email-editor`, or
+**Edit in the email editor** on the Newsletter form): inside its shell, with pictures uploaded as public,
+re-encoded files and a preview that is *Send a test to me*'s render without the send. A campaign that
+is Sending, Sent or Stopped opens read-only, and a change to an approved one takes its approval back.
+See [`email-editor.md`](email-editor.md).
+
 ## Before the first real campaign (the operations manager's steps)
 
 None of these is done by this change.
