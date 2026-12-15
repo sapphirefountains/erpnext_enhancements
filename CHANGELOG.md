@@ -112,6 +112,36 @@ or a Terraform apply carries the new startup script. No schema change, no patch.
   - `tests/test_upstream_auto.py` gains `state`'s `proc` key, and holds its policy path to the
     script's.
 
+## [1.920.2] - 2026-12-15
+
+The operations manager asked for email templates in ERPNext, both for branded mass campaigns and for
+the personal emails staff send every day. This release is the research and the options, not a build.
+PATCH: one new document and an index line. No code, schema or patch change.
+
+### Added
+
+- **`docs/email-templates-plan.md`**: the options to pick from, with what each costs to build, what the
+  operations manager sets up, and the risks. Read from prod (read-only), from frappe `v16.63.2`, erpnext
+  `v16.62.0` and the newsletter app's `version-16` branch, and from the domain's public DNS. Findings
+  worth keeping whatever is picked:
+  - Staff sent one email from the Desk composer in 90 days. They write from Gmail, so a template
+    library pays off only if it reaches Gmail; the Gmail add-on (v1.911.0, not yet switched on) can
+    reach it with two more Gmail scopes.
+  - frappe emits no `List-Unsubscribe` or `List-Unsubscribe-Post` header anywhere, the one-click pair
+    Gmail and Yahoo require of marketing mail. The newsletter app renders one message for everybody and
+    sends it in a fixed 600px box, outside this app's email shell. Its Email Group "Import from" reads
+    a Contact's first email field, `email_id`, so it misses the Contacts whose address is in
+    `custom_email`.
+  - Because the Email Account has "Send unsubscribe message" on, every email a person sends from the
+    Desk composer ends with "Leave this conversation", and one click silently stops later ERPNext email
+    to that address about that record.
+  - A global Email Unsubscribe row stops every email to an address, contracts and payment links
+    included, so a marketing unsubscribe must never write one.
+  - frappe has no hourly or daily send limit; pacing is the sender's job.
+  - 93% of sent email is marked Read: image proxies and privacy preloading fire the open pixel, so
+    opens are not a measure of reading.
+- `docs/README.md` lists the new document.
+
 ## [1.920.1] - 2026-12-15
 
 Every save of a Travel Trip failed after prod's upgrade to frappe 16.63.2 / erpnext 16.62.0 on
