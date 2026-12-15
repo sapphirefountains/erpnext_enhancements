@@ -30,7 +30,10 @@ tests never saw it because they run the script on a CI runner, where `python3` i
 - **`infra/cloudbuild-upstream-auto.yaml` runs `upstream_auto.py` on the Python gcloud names**
   (`gcloud info --format='value(basic.python_location)'`) when the image has no `python3`. The
   scheduled Frappe/ERPNext update runs in the same image and would have stopped on its first run
-  with "python3: command not found". `upstream_auto.py` uses the standard library only.
+  with "python3: command not found". With neither, it refuses in words before it starts. A read-only
+  probe build in the same image found gcloud's Python at
+  `/usr/lib/google-cloud-sdk/platform/bundledpythonunix/bin/python3` (3.14.11), and every module
+  `upstream_auto.py` imports loads with it; it uses the standard library only.
 
 ### Tests
 

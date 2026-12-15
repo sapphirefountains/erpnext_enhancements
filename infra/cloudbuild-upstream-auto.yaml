@@ -55,7 +55,7 @@ steps:
         chmod 600 /root/.ssh/id_rsa
         ssh-keygen -y -f /root/.ssh/id_rsa > /root/.ssh/id_rsa.pub 2>/dev/null
         PY=$(command -v python3 || gcloud info --format='value(basic.python_location)')
-        test -n "$$PY"
+        [ -x "$$PY" ] || { echo "❌  no Python 3 in this build image, so the update cannot run. Nothing was changed."; exit 1; }
         exec "$$PY" infra/upstream_auto.py run
 
 # 10800s: two updates of up to 3300s each (infra/cloudbuild-upstream.yaml's budget), two health

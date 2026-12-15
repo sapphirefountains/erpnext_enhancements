@@ -2025,7 +2025,8 @@ class WiringTests(unittest.TestCase):
 		# gcloud runs on, and never names a bare python3 it may not have.
 		self.assertIn(
 			"PY=$(command -v python3 || gcloud info --format='value(basic.python_location)')\n"
-			'test -n "$$PY"\n'
+			'[ -x "$$PY" ] || { echo "❌  no Python 3 in this build image, so the update cannot run. Nothing was '
+			'changed."; exit 1; }\n'
 			'exec "$$PY" infra/upstream_auto.py run\n',
 			block,
 		)
@@ -2078,6 +2079,16 @@ class WiringTests(unittest.TestCase):
 			)
 		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 		self.assertEqual(result.stdout, "ran ['run']\n")
+		# With neither a python3 nor an answer from gcloud, it refuses in words, not with a bare exit.
+		with tempfile.TemporaryDirectory() as tmp:
+			gcloud = Path(tmp) / "gcloud"
+			gcloud.write_text("#!/bin/sh\nexit 0\n")
+			gcloud.chmod(0o755)
+			result = subprocess.run(
+				[bash, "-c", "set -e\n" + tail], env={"PATH": tmp}, capture_output=True, text=True
+			)
+		self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+		self.assertIn("no Python 3 in this build image", result.stdout)
 
 	def test_the_update_budget_is_the_manual_triggers(self):
 		self.assertEqual(backup_tests._timeout_s(UPSTREAM_YAML), u.UPDATE_TIMEOUT_S)
