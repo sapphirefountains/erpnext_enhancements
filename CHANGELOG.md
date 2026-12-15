@@ -37,10 +37,9 @@ template's or a campaign's words and pictures without touching HTML, as the oper
   inside one.
 - **`addon_templates.render_record`**: the add-on's render after its offered check, split out
   unchanged so the editor's preview of a personal template is that exact render.
-- `tests/test_email_editor.py` (93 tests) and `scripts/test_email_editor.mjs` (47 checks, run from
-  inside that suite). Its CI step is added to `.github/workflows/ci-suites.yml` at merge, because
-  `ci.yml` is at GitHub's 500 KB workflow-file limit; `tests/test_suites_are_in_ci.py` allows it to be
-  absent until then.
+- `tests/test_email_editor.py` (97 tests) and `scripts/test_email_editor.mjs` (47 checks, run from
+  inside that suite). CI runs it in its own pytest step at the end of `unit-tests-2` in
+  `.github/workflows/ci-suites.yml`, not `ci.yml`, which is at GitHub's 500 KB workflow-file limit.
 
 ### Why it works the way it does
 - **No editor library.** Quill, ProseMirror and TinyMCE rebuild HTML into a document model of their
@@ -107,6 +106,24 @@ template's or a campaign's words and pictures without touching HTML, as the oper
   campaign's Approve and Stop sending, the toolbar check (`scripts/test_form_toolbar.mjs`) counted
   three. Approve shows only in Draft and Stop sending only while Sending, so the check now counts that
   pair as one, as it does for other forms whose buttons belong to different states.
+
+### Second re-review fixes before merge
+- **CI runs this suite.** Its pytest step, with Pillow and nh3 at frappe 16.63.2's pins, is the last in
+  `unit-tests-2` in `.github/workflows/ci-suites.yml`, and `tests/test_suites_are_in_ci.py` no longer
+  lets it be absent. The node harness runs from inside it.
+- **A GIF is measured from its own block headers before Pillow reads a frame.** Pillow sets aside the
+  memory for a frame, including the buffer that clears the frame's area, when it moves to that frame
+  and before the frame's size can be checked: a GIF of under 100 bytes that declared a 13,300 by 13,300
+  frame took hundreds of megabytes on Pillow 13.0 before the old check refused it. `_gif_canvases`
+  walks the blocks as Pillow 13.0's `GifImageFile._seek` does, and a test holds its answer to Pillow's,
+  frame by frame. A GIF is now also refused past 300 frames: a 3 MB GIF of 1 by 1 frames held 125,000,
+  and reading them took seconds.
+- **A GIF that plays too long is shortened, not an error.** Pillow joins unchanged frames that follow
+  each other and adds up their delays into a two-byte field; two identical frames of the longest delay
+  overflowed it, and the save raised past every handler. The total is capped at 655,350 ms, about 11
+  minutes, in proportion, and an overflow is refused in words if one ever gets past the cap.
+- **Preview checks the stored subject** against the file-name rule when the page posts none: a
+  letter's subject is rendered through `get_formatted_email` as it stands.
 
 ### Notes
 - **Who can save is the record's permission.** The page is open to every Desk user. On prod, an Email

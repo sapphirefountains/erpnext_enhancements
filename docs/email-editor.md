@@ -58,7 +58,7 @@ A template is changed only by the person's own save, and never in a way they did
 | Placeholders that no longer fit together (an *If* without its *End of if*) | The template would not render |
 | A placeholder holding `<`, `>` or `&` in a field frappe cleans on save | The cleaner would rewrite it (below) |
 | A `javascript:`, `vbscript:` or `data:` link, or a picture written into the email itself | Mail programs block them, or run them |
-| A subject or body that is one line ending in `.html`, `.txt`, `.md` or another template ending | frappe 16.63.2's `render_template` asks `guess_is_path` first, whatever `is_path` says, and would read it as the name of a file in an app rather than send it as written |
+| A subject or body that is one line ending in `.html`, `.txt`, `.md` or another template ending | frappe 16.63.2's `render_template` asks `guess_is_path` first, whatever `is_path` says, and would read it as the name of a file in an app rather than send it as written. Preview holds the stored subject to the same rule when the page posts none |
 
 After the save, the placeholders as stored are compared with what was sent. If the save changed one,
 it is rolled back and nothing is kept. A save that would store exactly what is stored already is not
@@ -83,9 +83,15 @@ picture is re-encoded on the way in:
 JPG, PNG and GIF are accepted. A JPG that holds a second picture (Pillow calls it MPO; many phone
 and camera photos do) is a JPG, and only its first picture is kept. A GIF is written again frame by
 frame, so it stays animated but keeps only its frames, timing and looping, at most 3 MB; a comment, an
-XMP block or bytes after its end do not reach the public file. Each frame is counted at the size it is
-read, not the size the GIF declared, because a later frame can make the picture larger: all frames
-together are refused past 30 million pixels (about 120 MB decoded), and one frame past 40 million. A HEIC photo must be exported as JPG
+XMP block or bytes after its end do not reach the public file. The frames are counted and measured from
+the GIF's own block headers before Pillow reads any of them (`_gif_canvases`, which walks the blocks
+as Pillow 13.0 does, and a test holds the two to the same answer). Pillow sets aside memory for a frame
+when it moves to it, before that frame's size can be checked, and a later frame can make the picture
+larger than the GIF declared. So a GIF is refused past 300 frames, past 30 million pixels for all
+frames together (about 120 MB decoded), or with one frame past that. A GIF that would play for longer
+than one frame's delay can hold (655,350 ms, about 11 minutes) is shortened in proportion, because
+Pillow joins unchanged frames that follow each other and adds up their delays, and a longer total
+cannot be written. A HEIC photo must be exported as JPG
 first. A picture too large for Pillow to open safely is refused as too large. The upload is the editor's own endpoint rather than frappe's
 FileUploader, which shrinks files over 200 KB to 1024×768, keeps metadata, and has no setting for any
 of it.
@@ -119,7 +125,9 @@ approved campaign takes its approval back.
   one turns back into its template byte for byte. `tests/test_email_editor.py` holds that, and a
   stand-in written the way a browser writes HTML covers templates added later.
   `scripts/test_email_editor.mjs` tests the page's own helpers (links, paste, pictures) and the form
-  buttons under node.
+  buttons under node. CI runs the suite in its own pytest step at the end of `unit-tests-2` in
+  `.github/workflows/ci-suites.yml`, after installing Pillow and nh3 at frappe 16.63.2's pins; the
+  node harness runs from inside it.
 
 ## Traps worth knowing
 

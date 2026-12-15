@@ -38,6 +38,7 @@ What it is careful about:
 
 import io
 import re
+import struct
 
 import frappe
 from frappe import _
@@ -72,6 +73,13 @@ MAX_GIF = 3 * 1024 * 1024
 #: written again, at four bytes a pixel, so this is about 120 MB. A 600 by 400 animation of 100 frames
 #: is 24 million.
 MAX_GIF_PIXELS = 30_000_000
+#: Frames in one GIF. An email animation runs to a few dozen; 300 is ten seconds at 30 a second. Without
+#: a cap, a 3 MB GIF of 1 by 1 frames holds 125,000 of them, and reading them all takes seconds of CPU.
+MAX_GIF_FRAMES = 300
+#: The longest a GIF written again may play, in milliseconds: the most one frame's delay can hold
+#: (65,535 hundredths of a second). Pillow merges frames that follow each other unchanged and adds up
+#: their delays, and a sum past this cannot be written (``_gif_again``).
+MAX_GIF_DURATION = 655_350
 #: What a GIF written again keeps of what it read: what plays it, nothing that describes it.
 GIF_KEPT = ("duration", "transparency", "background", "loop")
 PICTURE_FORMATS = {"JPEG": "jpg", "PNG": "png", "GIF": "gif"}
@@ -435,6 +443,10 @@ def preview(
 	doc.set(field, _source_of(html, doc, layout, doc.get(field) or ""))
 	if isinstance(subject, str):
 		doc.subject = _subject_of(subject, doc, layout, _("Not shown"))
+	else:
+		# The stored subject is rendered as it stands (a letter's through ``get_formatted_email``), so the
+		# same rule holds for it.
+		_not_a_file_name(doc.get("subject") or "", "subject", _("Not shown"))
 	if layout == "campaign":
 		return _campaign_preview(doc)
 	return _letter_preview(doc, record_doctype, record_name, sign_off)
@@ -573,6 +585,11 @@ def prepare_picture(content):
 	kept. Anything else is refused, in words a person can act on."""
 	from PIL import Image, ImageOps, UnidentifiedImageError
 
+	if content[:6] in (b"GIF87a", b"GIF89a"):
+		# Measured from its own block headers before Pillow reads a frame (``_measure_gif``).
+		if len(content) > MAX_GIF:
+			frappe.throw(_("That GIF is over 3 MB, too heavy for an email. Use a shorter or smaller one."))
+		_measure_gif(content)
 	try:
 		picture = Image.open(io.BytesIO(content))
 		kind = "JPEG" if picture.format == "MPO" else picture.format
@@ -619,6 +636,73 @@ def prepare_picture(content):
 	return out.getvalue(), PICTURE_FORMATS[kind], picture.width, picture.height
 
 
+def _gif_canvases(content):
+	"""The canvas Pillow holds for each frame of a GIF, ``[(width, height), ...]``, read from the GIF's
+	own block headers without decoding anything; at most ``MAX_GIF_FRAMES + 1``.
+
+	It walks the blocks as Pillow 13.0's ``GifImageFile._seek`` does (frappe 16.63.2 pins
+	``Pillow~=13.0.0``): the screen, any global palette, then extensions (a label and sub-blocks), images
+	(a nine-byte descriptor, any local palette, the LZW code size and sub-blocks), the trailer, and any
+	other byte skipped. A frame that reaches past the canvas makes it larger for that frame and every
+	frame after it, and each frame kept is the whole canvas. A GIF that ends early just has fewer
+	frames: Pillow cannot read the rest either."""
+	end = len(content)
+	if end < 13:
+		return []
+	width, height = int.from_bytes(content[6:8], "little"), int.from_bytes(content[8:10], "little")
+	flags = content[10]
+	at = 13 + ((3 << ((flags & 7) + 1)) if flags & 0x80 else 0)
+
+	def past_sub_blocks(at):
+		while at < end:
+			size = content[at]
+			at += 1
+			if not size:
+				break
+			at += size
+		return at
+
+	canvases = []
+	while at < end and len(canvases) <= MAX_GIF_FRAMES:
+		byte = content[at]
+		at += 1
+		if byte == 0x3B:  # the trailer
+			break
+		if byte == 0x21:  # an extension: its label, then sub-blocks
+			at = past_sub_blocks(at + 1)
+		elif byte == 0x2C:  # an image
+			if at + 9 > end:
+				break
+			x0, y0, w, h = (int.from_bytes(content[at + i : at + i + 2], "little") for i in (0, 2, 4, 6))
+			local = content[at + 8]
+			width, height = max(width, x0 + w), max(height, y0 + h)
+			canvases.append((width, height))
+			at += 9 + ((3 << ((local & 7) + 1)) if local & 0x80 else 0) + 1
+			at = past_sub_blocks(at)
+	return canvases
+
+
+def _measure_gif(content):
+	"""Refuse a GIF whose frames would take too much memory or time to write again, before Pillow reads
+	one. Pillow sizes the buffers for a frame, the one that clears a frame's area among them, when it
+	moves to that frame, before the frame's size can be checked: a 76-byte GIF that declared a frame of
+	13,300 by 13,300 took hundreds of megabytes that way. So the frames are counted and measured here,
+	from the headers (``_gif_canvases``)."""
+	too_large = _("That picture is too large to use. Save a smaller copy and upload that.")
+	too_many = _("That GIF has too many frames to use. Use a shorter or smaller one.")
+	canvases = _gif_canvases(content)
+	if len(canvases) > MAX_GIF_FRAMES:
+		frappe.throw(too_many)
+	total = 0
+	for width, height in canvases:
+		if width * height > min(MAX_PIXELS, MAX_GIF_PIXELS):
+			frappe.throw(too_large)
+		total += width * height
+		if total > MAX_GIF_PIXELS:
+			frappe.throw(too_many)
+	return len(canvases)
+
+
 def _gif_again(picture):
 	"""A GIF written again from its frames, keeping only what plays it (``GIF_KEPT``).
 
@@ -630,8 +714,10 @@ def _gif_again(picture):
 
 	too_many = _("That GIF has too many frames to use. Use a shorter or smaller one.")
 	try:
+		# ``_measure_gif`` has counted and measured the frames already; these checks hold if Pillow ever
+		# reads a GIF differently from it.
 		frames = getattr(picture, "n_frames", 1)
-		if picture.width * picture.height * frames > MAX_GIF_PIXELS:
+		if frames > MAX_GIF_FRAMES or picture.width * picture.height * frames > MAX_GIF_PIXELS:
 			frappe.throw(too_many)
 		loop = picture.info.get("loop")
 		copies, pixels = [], 0
@@ -647,6 +733,7 @@ def _gif_again(picture):
 			copy = picture.copy()
 			copy.info = {k: v for k, v in picture.info.items() if k in GIF_KEPT}
 			copies.append(copy)
+		_cap_duration(copies)
 		out = io.BytesIO()
 		options = {"save_all": len(copies) > 1, "append_images": copies[1:]}
 		if loop is not None:
@@ -655,7 +742,9 @@ def _gif_again(picture):
 	except Image.DecompressionBombError:
 		# Pillow checks the larger canvas a later frame makes as it reads that frame.
 		frappe.throw(_("That picture is too large to use. Save a smaller copy and upload that."))
-	except (OSError, ValueError, EOFError):
+	except (OSError, ValueError, EOFError, OverflowError, struct.error):
+		# OverflowError and struct.error: a delay too long for the GIF's two-byte field, should one get
+		# past ``_cap_duration``.
 		frappe.throw(
 			_("That picture could not be read all the way through. Save it again and upload the copy.")
 		)
@@ -663,3 +752,19 @@ def _gif_again(picture):
 	if len(data) > MAX_GIF:
 		frappe.throw(_("That GIF is over 3 MB, too heavy for an email. Use a shorter or smaller one."))
 	return data
+
+
+def _cap_duration(copies):
+	"""Keep a GIF's frames' delays, together, within ``MAX_GIF_DURATION``.
+
+	Pillow writes frames that follow each other unchanged as one, with their delays added up, into a
+	two-byte field of hundredths of a second; two identical frames of the longest delay overflow it and
+	the save raises. Within the cap no run of frames can, so a GIF that plays longer is shortened in
+	proportion: nothing made for an email plays for ten minutes."""
+	delays = [max(0, int(copy.info.get("duration") or 0)) for copy in copies]
+	total = sum(delays)
+	if total <= MAX_GIF_DURATION:
+		return
+	for copy, delay in zip(copies, delays, strict=True):
+		if "duration" in copy.info:
+			copy.info["duration"] = delay * MAX_GIF_DURATION // total

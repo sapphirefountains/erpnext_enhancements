@@ -37,6 +37,7 @@ import io
 import json
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import types
@@ -923,6 +924,10 @@ def test_a_subject_or_body_that_looks_like_a_file_name_is_refused(env):
 	assert env.markup.to_source(body) == "See the menu.txt"
 	with pytest.raises(ValidationError, match="looks like a file name"):
 		env.api.save("Email Template", plain.name, body, None, OPENED)
+	# Previewed with no subject posted, the stored one is rendered, so it is held to the same rule.
+	stored = template(env, name="Stored", reference_doctype="Quotation", subject="Your quote.txt")
+	with pytest.raises(ValidationError, match="looks like a file name"):
+		env.api.preview("Email Template", stored.name, edited(env, stored), None, "Quotation", "QTN-0001")
 	assert not [c for c in env.state.calls if c[0] in ("save", "render_record", "render_for")]
 	env.api.save("Email Template", doc.name, edited(env, doc), "Your quote.txt is attached", OPENED)
 	assert [c for c in env.state.calls if c[0] == "save"][-1][2]["subject"] == "Your quote.txt is attached"
@@ -1178,7 +1183,7 @@ def test_a_gif_whose_later_frames_grow_is_counted_frame_by_frame(env, monkeypatc
 		env.api.prepare_picture(raw)
 	monkeypatch.setattr(env.api, "MAX_PIXELS", 999_999)  # one frame alone past the picture limit
 	monkeypatch.setattr(env.api, "MAX_GIF_PIXELS", 30_000_000)
-	with pytest.raises(ValidationError, match="too many frames"):
+	with pytest.raises(ValidationError, match="too large"):
 		env.api.prepare_picture(raw)
 
 
@@ -1191,6 +1196,93 @@ def test_a_gif_frame_past_pillows_bomb_limit_is_too_large_not_an_error(env, monk
 	with pytest.raises(ValidationError, match="too large"):
 		env.api.prepare_picture(raw)
 
+
+
+def _control(disposal=0, delay=1):
+	"""A GIF's graphic control block: how a frame is cleared, and its delay in hundredths of a second."""
+	return b"!\xf9\x04" + bytes([disposal << 2]) + struct.pack("<H", delay) + b"\x00\x00"
+
+
+def _declared(x, y, width, height):
+	"""An image descriptor with a few bytes of picture: a frame a GIF can declare whatever its size."""
+	return b"," + struct.pack("<HHHH", x, y, width, height) + b"\x00\x02\x02\x4c\x01\x00"
+
+
+def _small_gif(size=(2, 2)):
+	"""``(head, first frame)`` of a one-colour GIF Pillow wrote."""
+	from PIL import Image
+
+	picture = Image.new("P", size, 1)
+	picture.putpalette([0, 0, 0, 255, 255, 255] * 128)
+	out = io.BytesIO()
+	picture.save(out, "GIF")
+	head, blocks = _gif_blocks(out.getvalue())
+	return head, next(block for block in blocks if block.startswith(b","))
+
+
+def _no_pillow(monkeypatch):
+	from PIL import Image
+
+	def refuse(*a, **k):
+		raise AssertionError("Pillow opened a GIF that its headers already refuse")
+
+	monkeypatch.setattr(Image, "open", refuse)
+
+
+def test_a_gif_is_measured_from_its_headers_before_pillow_reads_a_frame(env, monkeypatch):
+	# Pillow sizes the buffer that clears a frame's area when it moves to that frame, before the frame's
+	# size can be checked: this 76-byte GIF took hundreds of megabytes on Pillow 13.0.
+	head, first = _small_gif()
+	raw = head + _control() + first + _control(disposal=2) + _declared(0, 0, 13300, 13300) + b";"
+	assert len(raw) < 100
+	_no_pillow(monkeypatch)
+	with pytest.raises(ValidationError, match="too large"):
+		env.api.prepare_picture(raw)
+
+
+def test_a_gif_of_too_many_frames_is_refused_before_it_is_read(env, monkeypatch):
+	# 125,000 frames of 1 by 1 fit in 3 MB and are within the pixel budget; reading them took seconds.
+	head, first = _small_gif((1, 1))
+	frame = _control() + first
+	raw = head + frame * (3 * 1024 * 1024 // len(frame) - 10) + b";"
+	assert len(raw) <= env.api.MAX_GIF
+	_no_pillow(monkeypatch)
+	with pytest.raises(ValidationError, match="too many frames"):
+		env.api.prepare_picture(raw)
+	assert len(env.api._gif_canvases(raw)) == env.api.MAX_GIF_FRAMES + 1, "it stops counting at the cap"
+
+
+def test_a_gif_that_plays_too_long_is_shortened_not_an_error(env):
+	# Pillow writes two identical frames as one with their delays added, into a two-byte field: two of the
+	# longest delay overflowed it, and the save raised past every handler.
+	from PIL import Image, ImageSequence
+
+	head, first = _small_gif()
+	raw = head + (_control(delay=65535) + first) * 2 + b";"
+	data = env.api.prepare_picture(raw)[0]
+	again = [frame.info.get("duration") for frame in ImageSequence.Iterator(Image.open(io.BytesIO(data)))]
+	assert sum(again) == env.api.MAX_GIF_DURATION, again
+	# Within the cap, delays are kept as they are.
+	data = env.api.prepare_picture(animated_gif_with_extras())[0]
+	again = [frame.info.get("duration") for frame in ImageSequence.Iterator(Image.open(io.BytesIO(data)))]
+	assert again == [120, 240]
+
+
+def test_the_header_count_agrees_with_pillow(env):
+	# _gif_canvases walks the blocks as Pillow 13.0's GifImageFile._seek does. Each GIF here is read both
+	# ways: frame by frame, the canvas Pillow holds and the one the headers give must be the same.
+	from PIL import Image
+
+	head, first = _small_gif()
+	# Stray bytes before a frame, which Pillow skips, and a last frame that reaches past the canvas.
+	odd = head + b"\x00\x07" + _control() + first + _control() + _declared(5, 0, 3, 4) + b";"
+	for raw in (animated_gif_with_extras(), growing_gif(), growing_gif((300, 40), 5), odd):
+		picture = Image.open(io.BytesIO(raw))
+		read = []
+		for index in range(picture.n_frames):
+			picture.seek(index)
+			read.append(picture.size)
+		assert env.api._gif_canvases(raw) == read
 
 def test_a_jpeg_holding_a_second_picture_is_a_jpeg(env):
 	# MPO: Pillow names a JPEG with a second picture in it (many phone and camera photos) "MPO".
@@ -1358,16 +1450,17 @@ def test_the_endpoints_are_documented():
 
 
 def test_this_suite_and_the_page_harness_run_in_ci():
-	# ci.yml is at GitHub's 500 KB workflow-file limit, so this suite's step is added to
-	# ci-suites.yml when the PR is merged. Until a workflow runs it, test_suites_are_in_ci must list it
-	# as allowed to be absent, so it can never be absent without saying so.
-	workflows = "".join(path.read_text(encoding="utf-8") for path in sorted(CI.parent.glob("*.yml")))
-	if "python -m pytest erpnext_enhancements/tests/test_email_editor.py" in workflows:
-		return
+	# Its own pytest step at the end of unit-tests-2 in ci-suites.yml (ci.yml is at GitHub's 500 KB
+	# workflow-file limit), with Pillow and nh3 at frappe 16.63.2's pins. The node harness runs from
+	# inside this suite (test_the_pages_own_helpers_under_node), so it needs no step of its own.
+	workflow = (CI.parent / "ci-suites.yml").read_text(encoding="utf-8")
+	step = workflow[workflow.index("- name: Email editor (bench-free pytest suite)") :]
+	assert '"Pillow~=13.0.0"' in step and '"nh3~=0.3.2"' in step
+	assert "python -m pytest erpnext_enhancements/tests/test_email_editor.py" in step
 	allowed = (CI.parents[2] / "erpnext_enhancements/tests/test_suites_are_in_ci.py").read_text(
 		encoding="utf-8"
 	)
-	assert '"test_email_editor": (' in allowed
+	assert '"test_email_editor"' not in allowed
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node is not on PATH")
