@@ -1416,7 +1416,8 @@ def _approved(env, **extra):
 		subject="News for {{ first_name or 'you' }}",
 	)
 	values.update(extra)
-	values["custom_approval_hash"] = env.rules.approval_hash(values)
+	# Stamped as the approve action stamps it: with the recipe of each audience it sends to.
+	values["custom_approval_hash"] = env.rules.approval_hash(env.audiences.reviewed(values))
 	doc = FakeDoc(**values)
 	env.frappe.docs["NEWS-1"] = doc
 	return doc
@@ -2732,6 +2733,110 @@ def test_a_campaign_refills_its_audiences_when_it_starts(env, monkeypatch):
 	env.sending.start(doc)
 	assert order[:2] == ["refill", "count"]
 	assert audience.last_filled_on and not env.frappe.docs["Unused"].get("last_filled_on")
+
+
+_NARROW = {
+	"include_accounts": 1,
+	"relationship": "Active maintenance contract",
+	"finished_within_years": 0,
+	"business_size": "Any",
+	"commercial": 1,
+	"residential": 1,
+	"partnership": 1,
+	"include_leads": 0,
+	"lead_scope": "Open Leads",
+	"leave_out_role_addresses": 1,
+}
+
+
+def _audience_campaign(env, monkeypatch, status="Approved"):
+	_people(env.db)
+	_settings(env)
+	_recipe_finds(env, monkeypatch, ["pat@example.com"])
+	audience = _audience(env, email_group="Maintenance customers", **_NARROW)
+	env.db.tables["Email Group"].append({"name": "Maintenance customers"})
+	doc = _approved(
+		env, custom_campaign_status=status, email_group=[{"email_group": "Maintenance customers"}]
+	)
+	return audience, doc
+
+
+def test_the_approval_covers_the_recipe_of_each_audience_it_sends_to(env, monkeypatch):
+	audience, doc = _audience_campaign(env, monkeypatch)
+	# Widened after the approval: every Account, Leads too, role addresses back in.
+	audience.relationship = "Any Account"
+	audience.include_leads = 1
+	audience.leave_out_role_addresses = 0
+	assert env.rules.approval_stale(env.audiences.reviewed(doc))
+	with pytest.raises(ValidationError, match="approving again"):
+		env.sending.start(doc)
+	assert doc.custom_campaign_status == "Approved" and doc.db_sets == []
+	assert not audience.get("last_filled_on"), "refused before the refill"
+	# As approved, it starts.
+	audience.__dict__.update(_NARROW)
+	assert not env.rules.approval_stale(env.audiences.reviewed(doc))
+	env.sending.start(doc)
+	assert doc.custom_campaign_status == "Sending"
+
+
+def test_an_audience_added_or_deleted_after_the_approval_needs_a_new_one(env, monkeypatch):
+	_people(env.db)
+	_settings(env)
+	_recipe_finds(env, monkeypatch, ["pat@example.com"])
+	doc = _approved(env, email_group=[{"email_group": "Maintenance customers"}])
+	_audience(env, email_group="Maintenance customers", **_NARROW)
+	with pytest.raises(ValidationError, match="approving again"):
+		env.sending.start(doc)
+	_unused, doc = _audience_campaign(env, monkeypatch)
+	env.db.tables["Campaign Audience"].clear()
+	with pytest.raises(ValidationError, match="approving again"):
+		env.sending.start(doc)
+
+
+def test_a_sending_campaign_stops_when_an_audience_recipe_changes(env, monkeypatch):
+	# A fill by hand after the change would send the rest of the campaign to people nobody approved.
+	audience, doc = _audience_campaign(env, monkeypatch, status="Sending")
+	audience.include_leads = 1
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
+	assert env.frappe.sent == [] and doc.custom_campaign_status == "Stopped"
+	assert "an audience's recipe no longer matches" in doc.custom_stopped_reason
+
+
+def test_a_save_after_an_audience_recipe_changed_takes_the_approval_back(env, monkeypatch):
+	audience, doc = _audience_campaign(env, monkeypatch)
+	before = doc.as_dict()
+	saved = _newsletter(env, **before)
+	saved.get_doc_before_save = lambda: FakeDoc(**before)
+	saved.validate()
+	assert saved.custom_campaign_status == "Approved", "nothing changed"
+	audience.relationship = "Any Account"
+	saved = _newsletter(env, **before)
+	saved.get_doc_before_save = lambda: FakeDoc(**before)
+	saved.validate()
+	assert saved.custom_campaign_status == "Draft" and saved.custom_approval_hash is None
+
+
+def test_a_campaign_without_an_audience_keeps_its_fingerprint(rules):
+	doc = _campaign()
+	assert rules.approval_hash(doc) == rules.approval_hash({**doc, rules.AUDIENCE_RECIPES: {}})
+	widened = {**doc, rules.AUDIENCE_RECIPES: {"A": {"include_leads": 1}}}
+	assert rules.approval_hash(widened) != rules.approval_hash(
+		{**doc, rules.AUDIENCE_RECIPES: {"A": {"include_leads": 0}}}
+	)
+
+
+def test_the_recipe_fields_are_the_audiences_choices(env):
+	meta = json.loads(
+		(APP / "marketing/doctype/campaign_audience/campaign_audience.json").read_text(encoding="utf-8")
+	)
+	kept = {"audience_name", "description", "email_group", "last_count", "last_checked_on"}
+	kept |= {"last_filled_on", "check_summary"}
+	choices = {
+		f["fieldname"]
+		for f in meta["fields"]
+		if f["fieldtype"] not in ("Section Break", "Column Break", "Tab Break", "HTML")
+	}
+	assert set(env.audiences.RECIPE_FIELDS) == choices - kept, "a new choice must be in the approval"
 
 
 def test_a_campaigns_audiences_share_one_mail_check_budget(env, monkeypatch):

@@ -30,7 +30,7 @@ import frappe
 from frappe import _
 
 from erpnext_enhancements.marketing.email_campaigns import audience_rules as ar
-from erpnext_enhancements.marketing.email_campaigns import consent, mx, recipients
+from erpnext_enhancements.marketing.email_campaigns import consent, mx, recipients, rules
 
 DOCTYPE = "Campaign Audience"
 GROUP = "Email Group"
@@ -40,6 +40,20 @@ MX_DEADLINE = 20.0
 # Starting a campaign refills every audience it sends to inside a web request, so the mail-server
 # lookups of all of them share this budget; past it a domain is answered from the cache or not checked.
 REFILL_MX_DEADLINE = 8.0
+
+#: The choices that decide who an audience finds. A campaign's approval covers them (``reviewed``).
+RECIPE_FIELDS = (
+	"include_accounts",
+	"relationship",
+	"finished_within_years",
+	"business_size",
+	"commercial",
+	"residential",
+	"partnership",
+	"include_leads",
+	"lead_scope",
+	"leave_out_role_addresses",
+)
 
 
 def available():
@@ -293,13 +307,43 @@ def fill(name):
 	return {**_answer(result), "added": added, "removed": removed, "email_group": doc.get("email_group")}
 
 
-def refill_for(newsletter):
-	"""Before a campaign starts: fill again every audience whose Email Group it sends to."""
+def _audiences_of(newsletter):
+	"""The audiences that fill an Email Group the campaign sends to, by name."""
 	groups = [row.get("email_group") for row in (newsletter.get("email_group") or [])]
 	groups = [g for g in groups if g]
 	if not groups or not available():
 		return []
-	names = frappe.get_all(DOCTYPE, filters={"email_group": ("in", groups)}, pluck="name")
+	return sorted(frappe.get_all(DOCTYPE, filters={"email_group": ("in", groups)}, pluck="name"))
+
+
+def recipes_for(newsletter):
+	"""The recipe of every audience the campaign's refill would use, read as ``refill_for`` reads it."""
+	recipes = {}
+	for name in _audiences_of(newsletter):
+		doc = frappe.get_doc(DOCTYPE, name)
+		recipes[name] = {field: doc.get(field) for field in RECIPE_FIELDS}
+	return recipes
+
+
+def reviewed(newsletter):
+	"""The campaign as its approval covers it, for ``rules.approval_hash``: its own fields plus the
+	recipe of each audience that fills one of its Email Groups.
+
+	*Start sending* fills those groups again from the recipes as they stand then (``refill_for``).
+	Without the recipes in the fingerprint, an author could widen an approved campaign's audience
+	(Any Account, all Leads, role addresses back in) and start it with no new approval. With them,
+	a changed, added or deleted audience makes the campaign need approving again, as changed
+	content does."""
+	values = newsletter.as_dict() if hasattr(newsletter, "as_dict") else dict(newsletter)
+	values[rules.AUDIENCE_RECIPES] = recipes_for(values)
+	return values
+
+
+def refill_for(newsletter):
+	"""Before a campaign starts: fill again every audience whose Email Group it sends to."""
+	names = _audiences_of(newsletter)
+	if not names:
+		return []
 	end = time.monotonic() + REFILL_MX_DEADLINE
 	for name in names:
 		doc = frappe.get_doc(DOCTYPE, name)

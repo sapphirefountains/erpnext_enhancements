@@ -126,6 +126,12 @@ list. The group is filled again when someone presses *Start sending* (campaigns 
 scheduled), so the campaign goes to the people the recipe finds that day. The refill runs under the
 campaign's row lock, after the approval check; if it fails, *Start sending* shows the error and the
 campaign does not start. Consent is checked again for each address as it is queued either way.
+**The approval covers each audience's recipe.** The fingerprint a Marketing Manager approves holds
+the recipe of every audience that fills one of the campaign's Email Groups (`audiences.reviewed`).
+Change a recipe, or add or delete such an audience, and the campaign needs approving again before
+*Start sending* goes; a sending run stops a campaign whose audience changed mid-send, because a fill
+by hand would otherwise send the rest to people nobody approved. Edit an audience that an approved
+campaign uses only when that campaign should go back for approval.
 Newsletter Manager and System Manager
 make and fill audiences; Marketing Manager can read them. A recipe that can find nobody (no Account
 type ticked, neither Accounts nor Leads included) is refused when it is saved.

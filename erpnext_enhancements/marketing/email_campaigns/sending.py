@@ -279,7 +279,7 @@ def start(doc):
 	``audiences.REFILL_MX_DEADLINE``); a sending run on the same campaign waits for it."""
 	lock_status(doc.name)
 	doc = frappe.get_doc(CAMPAIGN, doc.name)
-	problems = rules.send_problems(doc.as_dict(), settings()["enabled"])
+	problems = rules.send_problems(audiences.reviewed(doc), settings()["enabled"])
 	if copied_to(doc):
 		problems.append(rules.COPIED_PROBLEM)
 	if problems:
@@ -354,9 +354,11 @@ def run_one(name, values, budget):
 	if lock_status(name) != rules.SENDING:
 		return 0
 	doc = frappe.get_doc(CAMPAIGN, name)
-	if rules.content_unapproved(doc.as_dict()):
-		# Sending says an approval was checked once; this says the content is still what was approved.
-		stop(doc, "its content no longer matches what was approved", locked=True)
+	if rules.content_unapproved(audiences.reviewed(doc)):
+		# Sending says an approval was checked once; this says the content, and the recipe of each
+		# audience it sends to, are still what was approved. A fill by hand after a recipe change
+		# would otherwise send the rest of the campaign to people nobody approved.
+		stop(doc, "its content or an audience's recipe no longer matches what was approved", locked=True)
 		return 0
 	if copied_to(doc):
 		# Set on the account after the campaign started: nothing more goes out through it.
