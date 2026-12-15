@@ -237,7 +237,9 @@ logged follow it into ERPNext when the person opens the thread.
 - **What it sends.** Opening the thread sends its headers, as for any thread (section 6). The add-on
   sends bodies only for the emails ERPNext then marks new, and only when ERPNext says the thread can
   still be logged. When the lookup says the thread is now skipped (a blocked address joined it, say),
-  the add-on ends the watch and sends nothing more.
+  the add-on ends the watch and sends nothing more. When you can no longer open the Account or the
+  record, or the record now belongs to another Account, ERPNext would refuse the log, so the add-on
+  sends nothing at all: the card says so and offers **Stop**, and the watch waits for you.
 - **An email taken out of ERPNext stays out.** Undo, or deleting the email in ERPNext, records its
   Message-ID in **Withdrawn Email**. A watch never logs that email again, including a colleague's
   watch on the same conversation from their own mailbox, where it would otherwise look new. The card
@@ -258,12 +260,13 @@ logged follow it into ERPNext when the person opens the thread.
   - you turn capture off for yourself, a System Manager unticks your **Email Capture User** row, or the
     row is deleted. Turning capture back on does not restart them;
   - your ERPNext User is disabled (a User `on_update` hook). Enabling it again does not restart them;
-  - one of the thread's new emails fails to land (an error, not a refusal). The emails before it stay
-    logged, and the card says to press **Log** to try it by hand, so one stuck email does not write an
-    Error Log on every open;
+  - one of the thread's new emails fails to land (an error, not a refusal). The thread's other new
+    emails are still logged, and the card says to press **Log** to try the stuck one by hand, so it
+    does not write an Error Log on every open;
   - a new email can no longer be logged there: the thread is now skipped (4.1, for example a blocked
-    address joined it), you can no longer open the Account or the record, or the record now belongs to
-    another Account. The card says why.
+    address joined it), or nothing you logged from it is left in ERPNext. The card says why. (A
+    destination you can no longer open, or a record now another Account's, sends nothing instead, as
+    above; ERPNext still ends the watch if a log reaches it anyway.)
 
   While **Turn On Email Capture** is off, nothing is logged, and the rows wait.
 - **A colleague's capture does not count.** Gmail thread IDs belong to one mailbox. A thread that only

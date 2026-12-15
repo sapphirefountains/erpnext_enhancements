@@ -1416,7 +1416,10 @@ def watch_state(user, thread_id):
 	"""The panel's view of this person's watch on the thread, or None when there is none.
 
 	``account`` and ``target`` are where new emails go, and only when the person can still open
-	them; a watch they can no longer follow still shows, so it can still be stopped."""
+	them; a watch they can no longer follow still shows, so it can still be stopped. ``reachable``
+	says whether a new email could be logged there now: the person can open the Account and the
+	record, and the record is still the Account's (what :func:`log_thread` checks). While it is not,
+	the add-on sends no bodies: :func:`log_thread` would refuse them."""
 	row = _watch_row(user, thread_id)
 	if not row:
 		return None
@@ -1426,6 +1429,7 @@ def watch_state(user, thread_id):
 		"last_logged": str(row.last_logged or ""),
 		"account": None,
 		"target": None,
+		"reachable": False,
 	}
 	where = _watch_destination(user, thread_id)
 	if where and can_read("Customer", where["account"], user):
@@ -1434,11 +1438,16 @@ def watch_state(user, thread_id):
 			"title": titles("Customer", {where["account"]}).get(where["account"]),
 		}
 		target = where["target"]
-		if target and can_read(target["doctype"], target["name"], user):
+		if not target:
+			out["reachable"] = True  # kept logged to the Account alone
+		elif can_read(target["doctype"], target["name"], user) and target_belongs(
+			target["doctype"], target["name"], where["account"]
+		):
 			# A closed record (Lost, Closed Won, Completed...) still takes new emails, as Log would;
 			# the card says it is closed, so the person can Stop if the thread should not follow it.
 			status = record_summary(target["doctype"], target["name"]).get("status")
 			out["target"] = dict(target, status=status, open=rules.is_open(dict(target, status=status)))
+			out["reachable"] = True
 	return out
 
 

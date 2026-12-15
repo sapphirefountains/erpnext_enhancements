@@ -15,8 +15,8 @@
  * - the catch-up sends bodies only for the emails the headers-only lookup marks new, never for one
  *   already in ERPNext or one taken out of it earlier (withdrawn), which only Log brings back;
  * - a kept-logged thread the lookup now skips (a blocked address joined it) sends no body at all: it
- *   asks ERPNext to `unwatch` it and says why; one whose destination the person can no longer open
- *   sends nothing;
+ *   asks ERPNext to `unwatch` it and says why; one whose destination the person can no longer open,
+ *   or whose record now belongs to another Account (`reachable: false`), sends nothing;
  * - a closed destination is named as closed;
  * - no other redraw catches up (Find, picking an Account), and a thread with nothing new sends no log;
  * - when ERPNext ends the watch (a record the person can no longer open, an email that failed to
@@ -133,7 +133,7 @@ card = addon.onGmailMessageOpen(event())[0];
 assert.ok(texts(card).some((t) => t.includes("are logged to Acme Fountains each time")));
 answers.lookup = lookup({ status: "unknown", account: null, account_choices: [], watch: { ...WATCH, account: null, target: null } });
 card = addon.onGmailMessageOpen(event())[0];
-assert.ok(texts(card).some((t) => t.includes("you can no longer open where this thread was logged")));
+assert.ok(texts(card).some((t) => t.includes("new emails can no longer be logged where this thread was logged")));
 assert.ok(buttons(card).some((b) => b.fn === "onUnwatch"), "a watch that cannot be followed can still be stopped");
 
 // --- 4. kept logged, a new email: logged on open, before the card ---------------------------------
@@ -269,6 +269,15 @@ answers.lookup = lookup({ status: "unknown", account: null, account_choices: [],
 sent = [];
 addon.onGmailMessageOpen(event());
 assert.deepEqual(actions(), ["lookup"]);
+// The same when the Account opens but the record does not, or the record is now another Account's:
+// ERPNext says it is out of reach, so no body leaves Gmail and the card says why.
+answers.lookup = lookup({ mine_count: 2, new_count: 1, watch: { ...WATCH, target: null, reachable: false }, messages: NEW_M3 });
+sent = [];
+card = addon.onGmailMessageOpen(event())[0];
+assert.deepEqual(actions(), ["lookup"], "an unreachable record gets no log and no body");
+assert.ok(texts(card).some((t) => t.startsWith("Keep logging is on, but new emails can no longer be logged where this thread was logged")));
+assert.ok(!texts(card).some((t) => t.includes("are logged to Acme Fountains")), "it does not claim the Account takes them");
+assert.ok(buttons(card).some((b) => b.fn === "onUnwatch"));
 
 // A closed destination is named as closed.
 answers.lookup = lookup({ mine_count: 2, watch: { ...WATCH, target: { doctype: "Project", name: "PRJ-00010", status: "Completed", open: false } } });
