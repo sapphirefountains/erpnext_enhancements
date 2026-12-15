@@ -45,10 +45,14 @@ The kiosk **PWA shell** lives in [`../www/`](../www/README.md); the backend endp
 | `client_time.py` | A browser timestamp onto the site's clock — naive, site-local, offset converted not stripped (v1.526.1) |
 | `photo_routing.py` | Photo fan-out onto Project/Task + Drive hand-off (WP-3) |
 | `kiosk_files.py` | The kiosk's uploaded files (v1.753.1): `why_not_movable`, the rule both kiosk privacy flips and the cleanup patch apply (making a File private moves every row sharing its bytes, so it may only happen when every such row is the uploader's own Job Interval / Project / Task row at the same URL; never a website asset frappe reused the URL of), and `link_stuck_photo_rows`, which links the Pending photo rows a cached kiosk page registers by display name and routes them. Safe to re-run: `bench --site <site> execute erpnext_enhancements.workforce.kiosk_files.link_stuck_photo_rows` |
-| `payroll_export.py` | Semi-monthly hours in the payroll provider's workbook format (WP-8) + the Internal Costing sheet |
+| `payroll_export.py` | Per-employee figures for a semi-monthly payroll period, read from the records (WP-8): Regular/Overtime, PTO, holiday hours, S/H, stipend, who is on the file. Also the internal workbook (Internal Costing + Waiting for Approval). Writes nothing. See *Payroll hours export* |
+| `payroll_timesheet.py` | **The payroll company's employer timesheet CSV** (v1.921.0), frappe-free: the byte layout, period and pay-date rules, interval rounding, PTO and holiday hours, and the refusals. `tests/test_payroll_timesheet_csv.py` pins it byte for byte |
+| `doctype/payroll_hours_period/` | **Payroll Hours Period** (v1.921.0): one per period. Fills its lines from `payroll_export`, keeps typed corrections across a refresh, lists what to fix, and downloads the CSV (POST `export_csv`, stamped and reasoned) |
+| `doctype/payroll_hours_line/` | Its child: one employee's row of the file |
+| `doctype/payroll_export_settings/` | **Payroll Export Settings** (Single, v1.921.0): the firm's name and codes (never in this repository), rounding, salaried hours, paid PTO types, paid holiday list |
 | `report/job_photo_compliance/` | Which closed jobs have photos, and which do not |
 | `report/job_photo_library/` | Marketing-facing browse view over field photography |
-| `report/payroll_hours_export/` | Desk view of the payroll workbook + its download button |
+| `report/payroll_hours_export/` | Read-only Desk view of the period's figures; opens the Payroll Hours Period and downloads the internal workbook |
 | `report/labor_cost_analysis/` | Hours and burdened labour cost from the stamped Job Interval fields, grouped by project / employee / position / activity type, with the project's labour budget beside its actual |
 
 ## `Job Interval` is the core record
@@ -347,16 +351,14 @@ it, and hours worked earlier in the same workweek — even before the pay period
 the threshold. An interval is credited whole to the day it *starts*, as
 `payroll_export.worked_hours` always has.
 
-`payroll_export.py` writes the split into the provider sheet's `Regular Hours` and
-`Overtime Hours`; the 14-column contract is untouched and **`Qualified OT` stays blank** — it
-is the federal figure and stays the firm's, for the reasons that module's docstring has always
-given. Salaried rows are unchanged (flat 86.67, no overtime). The workbook gains a second
-sheet, **Internal Costing** (Emp Num, Employee, Position, Tier, Pay Type, Hourly Rate,
+`payroll_export.py` puts the split in the payroll file's `Reg` and `OT` hours. Overtime is
+hours, never pay: the premium stays the firm's arithmetic. Salaried rows have a flat period
+figure and no overtime. The internal workbook has a sheet, **Internal Costing** (Emp Num, Employee, Position, Tier, Pay Type, Hourly Rate,
 Regular, OT, Straight-time Gross = (reg + ot) × rate with no premium math, Burden %, Burdened
 Labor Cost), whose first row says it is not part of the submission. It is built with
 `openpyxl` because v16's `frappe.utils.xlsxutils.make_xlsx` writes one sheet through
 `xlsxwriter`. The desk report `Payroll Hours Export` shows Regular and Overtime hours; the
-download is still gated on `_may_export` (System Manager / HR Manager / Accounts Manager),
+internal workbook's download is gated on `_may_export` (System Manager / HR Manager / Accounts Manager),
 which is also the set that can read pay.
 
 ## Editing time (v1.487.0)
@@ -397,8 +399,8 @@ change either one, and in ERPNext that includes the HR User role, so the approva
 sound as those two fields. Changes to them are worth watching; Employee tracks changes, so each
 one is in the record's version history.
 
-A waiting interval is left out of every total in `payroll_export` and listed on its **Waiting
-for Approval** sheet, and `sync_interval_to_timesheet` writes no Timesheet line for it
+A waiting interval is left out of every total in `payroll_export` and listed on the internal
+workbook's **Waiting for Approval** sheet and in the Payroll Hours Period's review, and `sync_interval_to_timesheet` writes no Timesheet line for it
 (`sync_status = Held - Not Approved`), so it is not submitted with the day and does not reach
 a project's Labor actuals.
 
@@ -627,32 +629,84 @@ its `custom_drive_folder_missing` flag is set, it falls back to the Customer.
 
 ## Payroll hours export (WP-8)
 
-`payroll_export.py` reproduces the **Shaw & Nielsen** semi-monthly workbook (firm code
-`SHAWA2530`, client code `5813`) from Job Interval data. The layout — six-line header block,
-three-row stacked column header, trailing Totals row, sheet name — is transcribed from a
-real submitted file, because a payroll clerk matches this against what they already have.
+Each semi-monthly period's hours go to the payroll company as its **employer timesheet CSV**.
+The person running payroll makes a **Payroll Hours Period** for the period (1st to 15th, or
+16th to month end), checks it, types what ERPNext does not hold, and downloads the file.
+Nothing sends it anywhere.
 
-**It computes hours worked, and since v1.480.0 the Regular / Overtime hours split** (see
-*Overtime* above). Since v1.833.0 an interval whose hand edit is waiting for approval, or was
-sent back, is in none of those figures; the workbook's third sheet, **Waiting for Approval**,
-and the Desk report's notes list each one (see *Editing time*). **It does not compute qualified overtime, and it must not.** `hrms` is
-**not installed on this site**: there is no Salary Structure, no salary slips, no payroll
-module of any kind. So `Qualified OT`, `PTO`, `Holiday`, `Bonus`, `Commission`,
-`Reimbursement` and `Services` are emitted **blank**, in position, for the provider to fill
-exactly as they do today. `Qualified OT` is a federal tax figure; reimplementing FLSA premium
-arithmetic to save a payroll bureau a calculation they already perform correctly is the
-worst trade available.
+**The firm's identifiers are not in this repository.** The firm's name, firm code, employer
+name and client code live in **Payroll Export Settings**, because the repository is public.
+They ship blank, and the file is refused while any is blank. Until v1.921.0 they were
+hard-coded in `payroll_export.py`, which wrote an XLSX in the firm's older layout; the firm now
+takes a CSV with different columns.
 
-Salaried employees report a flat 86.67 hours (2080 / 24), matching the submitted file.
-The provider's employee number lives in core `Employee.employee_number`, seeded by
-`patches.seed_payroll_employee_numbers`; an employee without one still appears in the
-output, flagged, because silently dropping somebody from a payroll file is the worst failure
-mode this module has.
+### The file (`payroll_timesheet.py`)
 
-> **Not ready for cutover.** The acceptance criterion is that this reconciles exactly
-> against a manually produced sheet for a complete pay period. As of 2026-09-17 that is
-> impossible: `tabJob Interval` has **0 rows** in production. There is nothing to reconcile
-> until the kiosk has been in real use for a full period.
+Pinned byte for byte by `tests/test_payroll_timesheet_csv.py`, on synthetic data:
+
+- CRLF after every line including the last, no byte-order mark.
+- Rows 1 to 7: the firm and employer with their codes (codes quoted), the period as
+  `M/D/YYYY to M/D/YYYY`, the pay schedule, a blank row, the pay date, a blank row.
+- Rows 8 to 10: the column header in three rows (code, label, unit).
+- One row per employee from row 11, sorted by last name: payroll number, `Last  First M.`
+  (two spaces), `S` or `H`, then eleven values in the firm's order: Reg, OT, PTO, Hol (hours),
+  Bonus, Comm, Reimb (amounts), AddlH (hours), HlthS, Svcs, PerDi (amounts). Hours have two
+  decimals, amounts four, and a zero is written as nothing.
+- A `Totals` row of `=Sum(D11:Dn)` formulas.
+- The file name is `EmployerTimeSheet M-D-YYYY to M-D-YYYY.csv`.
+
+The firm's import maps by position, so nothing may be reordered or renamed. A comma, quote or
+line break in any text, or a name starting with `=`, `+`, `-` or `@`, is refused rather than
+escaped: the firm's own file never quotes a name, and a spreadsheet runs a leading `=`.
+
+### Where each figure comes from (`payroll_export.py`)
+
+| Column | Source |
+|---|---|
+| Emp Num | Employee `employee_number` (the firm's number, not the ERPNext id) |
+| Name | Employee last and first name, then **Middle Initial (payroll file)**, else Middle Name's first letter |
+| S/H | Employee **Payroll Classification** |
+| Reg, OT | Completed Job Intervals, net of pauses, each rounded as the settings say, split by the weekly overtime rule (*Overtime*). Salaried: the flat **Salaried Hours per Period** (86.67), no OT |
+| PTO | Approved Time Off Requests of the paid types, weekdays that are not paid holidays, at **PTO Hours per Day** |
+| Hol | The **Paid Holiday List**, weekdays inside the person's employment, for full-time hourly staff (or all hourly) |
+| HlthS | Employee **Healthcare Stipend** |
+| Bonus, Comm, AddlH, Svcs, PerDi | Typed on the period: ERPNext holds none of them |
+| Reimb | Empty: reimbursements are paid through QuickBooks |
+
+**Who is on the file:** everyone employed at any point in the period, plus anyone with hours
+in it, less those with **Leave Off the Payroll File** ticked on their Employee record. Someone
+with no payroll number still gets a line, and the file is refused until they have one: somebody
+silently missing from a payroll file is the worst failure this module has.
+
+**Overtime is hours, not pay.** `hrms` is not installed; there is no Salary Structure, and
+nothing here multiplies an hour by a premium. The firm's CSV has no Qualified OT column.
+
+### The period (`doctype/payroll_hours_period`)
+
+- **Made:** lines are filled from the records. The pay date defaults to the period end plus
+  **Pay Date: Days After Period End** (3), moved back off a weekend or paid holiday; it is
+  editable.
+- **Corrected:** typing over an hours or stipend figure ticks **Keep Typed Hours** on that line.
+  **Refresh from Records** then leaves the line's figures alone. It never touches the typed
+  amounts, keeps hand-added lines, adds anyone new, and drops untyped lines for people no
+  longer on the file.
+- **Reviewed:** the form lists what blocks the file and what to check. Blocks: a blank setting,
+  a missing payroll number, an entry still Open or Paused, an edit waiting for approval, someone
+  employed with no line, a duplicate line. Checks: auto-closed entries, Kremio sign-out flags,
+  edits sent back, people left off on purpose, a salaried join or leave mid-period, holiday
+  hours withheld for want of an Employment Type, no clocked hours at all, a file that would now
+  differ from the one downloaded. **Allow Export With Problems** in the settings lets a block
+  through and the period's comment says so.
+- **Downloaded:** `export_csv` is a POST, gated on `_may_export`. It stamps Exported, who,
+  when, the count and a fingerprint of the file. Every later download asks why, and the reason
+  is kept as a comment.
+
+The **Payroll Hours Export** report shows the same figures read-only, with a button to the
+period and the internal workbook (Internal Costing, Waiting for Approval).
+
+> **The time clock is not in use yet.** As of 2026-12-15 production has 15 Job Intervals, all
+> from 2026-09-18 to 2026-10-27. Until the clock is used for a whole period, hourly hours are
+> typed on the period, and the review says so.
 
 ## Kremio's time clock (v1.912.0)
 

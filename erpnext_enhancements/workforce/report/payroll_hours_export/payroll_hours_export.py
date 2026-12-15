@@ -1,30 +1,27 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Payroll Hours Export — the on-screen view of the Shaw & Nielsen workbook.
+"""Payroll Hours Export: the period's payroll figures on screen, read-only.
 
-Same columns, same order, same period logic as ``workforce/payroll_export.py``,
-which is where all the arithmetic and every decision about the format lives. This
-is the desk surface: it exists so a human can eyeball the numbers, spot the
-employee whose hours look wrong, and fix it BEFORE the file goes to the provider.
+Same period logic and arithmetic as ``workforce/payroll_export.py``, which is where every
+decision about the figures lives. This is the quick look: spot the employee whose hours
+look wrong and fix the record before the period is paid.
 
-The "Download Workbook" button on this report is the actual deliverable — it
-produces the .xlsx with the provider's six-line header block, which a Query
-Report's own Excel export cannot.
+The payroll company's file is not written here. It is the CSV a **Payroll Hours Period**
+downloads, after the person running payroll has checked the lines and typed what ERPNext
+does not hold (Bonus, Commission, Additional Hourly hours, Services, Per Diem). The
+"Open Payroll Hours Period" button goes there. "Download Internal Workbook" gives the
+Internal Costing and Waiting for Approval sheets, which are never sent to the firm.
 
-Two columns exist only for review and are not in the provider's format:
+Two columns exist only for review and are not in the firm's file:
 
-* **Clocked** — what the time clock actually recorded. For an hourly employee it
-  equals Regular; for a salaried one it will not, and that difference is the
-  point (86.67 is reported, the clock says whatever it says).
-* **Project** — the breakdown the business asked for on top of the provider's
-  format. Indented sub-rows under each employee when switched on.
+* **Clocked:** what the time clock recorded. For an hourly employee it equals Regular
+  plus Overtime; for a salaried one it will not, and that difference is the point (the
+  flat period figure is reported, the clock says whatever it says).
+* **Project:** indented sub-rows under each employee when switched on, for job costing.
 
-**Regular / Overtime** carry the weekly split since v1.480.0
-(``workforce/overtime.py``). **Qualified OT is still blank and that is not a bug.**
-See the module docstring in ``payroll_export.py``: ``hrms`` is not installed on
-this site, there is no Salary Structure to derive a premium from, and inventing a
-qualified-overtime figure is a tax-reporting error.
+**Regular / Overtime** carry the weekly split since v1.480.0 (``workforce/overtime.py``).
+There is no Qualified OT column: the firm's CSV has none (v1.921.0).
 """
 
 import frappe
@@ -55,12 +52,11 @@ def get_columns():
 		{"label": _("Employee"), "fieldname": "employee_label", "fieldtype": "Data", "width": 220},
 		{"label": _("S/H"), "fieldname": "classification", "fieldtype": "Data", "width": 60},
 		{"label": _("Regular Hours"), "fieldname": "regular_hours", "fieldtype": "Float", "precision": 2, "width": 120},
-		{"label": _("Qualified OT"), "fieldname": "qualified_ot", "fieldtype": "Data", "width": 110},
 		{"label": _("Overtime Hours"), "fieldname": "overtime", "fieldtype": "Float", "precision": 2, "width": 120},
-		{"label": _("PTO"), "fieldname": "pto", "fieldtype": "Data", "width": 80},
-		{"label": _("Holiday"), "fieldname": "holiday", "fieldtype": "Data", "width": 80},
+		{"label": _("PTO Hours"), "fieldname": "pto", "fieldtype": "Float", "precision": 2, "width": 100},
+		{"label": _("Holiday Hours"), "fieldname": "holiday", "fieldtype": "Float", "precision": 2, "width": 110},
 		{"label": _("Healthcare Stipend"), "fieldname": "healthcare_stipend", "fieldtype": "Currency", "width": 150},
-		# --- review only, not part of the provider's file ---
+		# --- review only, not part of the firm's file ---
 		{"label": _("Clocked"), "fieldname": "clocked_hours", "fieldtype": "Float", "precision": 2, "width": 100},
 		{"label": _("Project"), "fieldname": "project", "fieldtype": "Link", "options": "Project", "width": 200},
 		{"label": _("Employee Record"), "fieldname": "employee", "fieldtype": "Link", "options": "Employee", "width": 150},
@@ -73,11 +69,9 @@ def _shape(row):
 		"employee_label": row["employee_label"] if row["is_employee_row"] else "",
 		"classification": row["classification"],
 		"regular_hours": row["regular_hours"] or 0,
-		# Qualified OT is emitted blank, exactly as it goes to the provider.
-		"qualified_ot": "",
 		"overtime": row.get("overtime_hours") or 0,
-		"pto": "",
-		"holiday": "",
+		"pto": row.get("pto_hours") or 0,
+		"holiday": row.get("holiday_hours") or 0,
 		"healthcare_stipend": row["healthcare_stipend"] or 0,
 		"clocked_hours": row["clocked_hours"] or 0,
 		"project": row["project"] or "",
@@ -89,8 +83,9 @@ def _message(rows, from_date, to_date):
 	"""Warn about the two things that make an export untrustworthy."""
 	notes = [
 		_("Period: {0}. Regular and Overtime hours are the weekly split (workweek starts {1}, overtime after {2} h). "
-		  "Qualified OT, PTO, Holiday, Bonus, Commission and Reimbursement are submitted blank — "
-		  "this site has no payroll module (hrms is not installed), so they stay with the provider.").format(
+		  "PTO comes from approved Time Off Requests and Holiday from the paid holiday list in Payroll Export "
+		  "Settings. Bonus, Commission, Additional Hourly hours, Services and Per Diem are typed on the Payroll "
+		  "Hours Period, which writes the payroll company's file.").format(
 			payroll_export.period_label(from_date, to_date), *payroll_export.overtime_settings()
 		)
 	]
@@ -110,7 +105,7 @@ def _message(rows, from_date, to_date):
 		notes.append(
 			_("<b>{0} time entries are waiting for approval</b> and are left out of every total below "
 			  "({1} h). They count once a manager approves them on the Job Interval form "
-			  "(list filter Edit Approval = Waiting). The workbook lists them on its Waiting for Approval sheet.").format(
+			  "(list filter Edit Approval = Waiting). The internal workbook lists them on its Waiting for Approval sheet.").format(
 				len(held), round(sum(entry["hours"] for entry in held), 2)
 			)
 			+ f"<ul>{lines}</ul>"
@@ -119,8 +114,16 @@ def _message(rows, from_date, to_date):
 	unmapped = [r["employee"] for r in rows if r.get("is_employee_row") and r.get("unmapped")]
 	if unmapped:
 		notes.append(
-			_("<b>{0} employee(s) have no payroll Emp Num</b> and will export with a blank first column: {1}. "
-			  "Set Employee → employee_number before submitting.").format(len(unmapped), ", ".join(unmapped))
+			_("<b>{0} employee(s) have no payroll Emp Num</b>, and the payroll file cannot be written until each "
+			  "has one: {1}. Set Employee Number on the Employee record.").format(
+				len(unmapped), escape_html(", ".join(unmapped)))
+		)
+
+	left_off = payroll_export.left_off(from_date, to_date)
+	if left_off:
+		notes.append(
+			_("Left off the payroll file on purpose (Leave Off the Payroll File on the Employee record): {0}.").format(
+				escape_html(", ".join(payroll_export._provider_name(employee) for employee in left_off)))
 		)
 
 	if not frappe.db.count("Job Interval"):

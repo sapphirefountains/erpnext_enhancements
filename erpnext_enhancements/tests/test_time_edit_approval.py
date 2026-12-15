@@ -1061,20 +1061,21 @@ class TestThePayrollExportLeavesWaitingEntriesOut(unittest.TestCase):
 		self.assertEqual(held[1]["change"], "Added by hand")
 		self.assertEqual(held[1]["status"], "Sent Back")
 
-	def test_the_workbook_totals_leave_them_out_and_its_own_sheet_lists_them(self):
-		frappe.get_all = lambda *a, **k: [
+	def test_the_payroll_figures_leave_them_out_and_the_waiting_sheet_lists_them(self):
+		employees = [
 			_Dict(name="EMP-T", employee_name="T", employee_number="1", last_name="A", first_name="T"),
 			_Dict(name="EMP-O", employee_name="O", employee_number="2", last_name="B", first_name="O"),
 		]
+		frappe.get_all = lambda doctype, *a, **k: employees if doctype == "Employee" else []
 		try:
 			data = payroll_export.build_rows("2026-11-01", "2026-11-15")
-			sheet = payroll_export.workbook_rows("2026-11-01", "2026-11-15", data=data)
 			waiting = payroll_export.waiting_rows("2026-11-01", "2026-11-15")
 		finally:
 			frappe.get_all = lambda *a, **k: []
-		totals = sheet[-1]
-		self.assertEqual(totals[1], "Totals")
-		self.assertEqual(totals[3], 20.5, "regular hours exclude the 9 held hours")
+		people = [row for row in data if row["is_employee_row"]]
+		self.assertEqual([row["employee"] for row in people], ["EMP-T", "EMP-O"])
+		self.assertEqual(round(sum(row["regular_hours"] + row["overtime_hours"] for row in people), 2), 20.5,
+		                 "the payroll hours exclude the 9 held hours")
 		self.assertEqual(waiting[0][0], payroll_export.WAITING_NOTICE)
 		self.assertEqual(waiting[3], list(payroll_export.WAITING_HEADER))
 		listed = [line[-1] for line in waiting[4:-1]]

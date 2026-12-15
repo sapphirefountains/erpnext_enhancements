@@ -1,92 +1,67 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""WP-8: per-employee, per-period hours in the payroll provider's own format.
+"""WP-8: per-employee, per-period payroll figures, read from the records that hold them.
 
-The provider is **Shaw & Nielsen** (firm code ``SHAWA2530``, client code ``5813``)
-and they consume a specific semi-monthly workbook. This module reproduces that
-workbook from Job Interval data instead of it being typed by hand.
+This module reads; it writes nothing. Two things consume it:
 
-The layout below is transcribed from a real submitted file
-(``5813 7-16-2026 to 7-31-2026``), not inferred from a description. Everything
-about it — the six-line header block, the three-row stacked column header, the
-trailing Totals row, the sheet name — is reproduced because a payroll clerk
-matches this against what they already have, and a file that "contains the same
-information" in a different shape costs more time than it saves.
+* the **Payroll Hours Period** doctype (``doctype/payroll_hours_period``), one per
+  semi-monthly period, which prefills its lines from ``build_rows``, lets the person
+  running payroll check and complete them, and writes the payroll company's employer
+  timesheet CSV (``payroll_timesheet.py``);
+* the **Payroll Hours Export** report, a read-only view of the same figures, and the
+  internal workbook it downloads (Internal Costing and Waiting for Approval sheets).
 
-## What this can and cannot compute — read before trusting the output
+Until v1.921.0 this module also wrote the firm's file itself, as an XLSX in the firm's
+older workbook layout, with the firm's name and codes hard-coded here. The firm now
+takes a CSV with different columns (no Qualified OT, a Per Diem column), and its
+identifiers live in **Payroll Export Settings**, because this repository is public.
 
-**It computes hours worked.** Completed Job Intervals, per employee, per period,
-net of paused time, optionally broken down by project (the extra column the
-business asked for on top of the provider's format).
+## What it reads, and from where
 
-**Since v1.480.0 it also splits those hours into Regular and Overtime** —
-``workforce/overtime.py``, weekly threshold over a fixed workweek (Time Kiosk
-Settings), no daily rule (Utah) — and writes the split into the provider's
-``Regular Hours`` and ``Overtime Hours`` columns. That is the hours split, not
-pay: **``Qualified OT`` stays blank and stays the firm's.** It is the federal
-qualified-overtime figure; getting it wrong is a tax-reporting error, and
-reimplementing FLSA premium arithmetic to save a payroll bureau a calculation
-they already perform correctly is the worst trade available here. ``hrms`` is
-still **not installed** and there is still no Salary Structure.
+* **Hours worked:** Completed Job Intervals, per employee, net of paused time, each
+  credited whole to the day it starts, rounded as ``Payroll Export Settings.hours_rounding``
+  says. Split into Regular and Overtime by ``workforce/overtime.py``: over the weekly
+  threshold in a fixed workweek (Time Kiosk Settings), no daily rule (Utah). The weeks
+  that straddle the 15th and 16th are read whole, so hours before the period still push
+  the threshold, and overtime lands in the period the hours were worked.
+* **PTO:** approved Time Off Requests of the paid types, each weekday in the period that
+  is not a paid holiday, at ``pto_hours_per_day`` (``payroll_timesheet.pto_hours``).
+* **Holiday:** the paid holiday list, for those ``holiday_hours_for`` names, weekdays only,
+  inside each person's employment (``payroll_timesheet.holiday_hours``).
+* **Payroll number, S/H, healthcare stipend, middle initial:** the Employee record
+  (``employee_number``, ``custom_payroll_classification``, ``custom_healthcare_stipend``,
+  ``custom_payroll_middle_initial``).
 
-Same reasoning for Bonus, Commission, Reimbursement and Services: nothing in
-ERPNext currently holds them, so they are emitted blank rather than guessed.
-Healthcare Stipend IS emitted, because it is a flat recurring amount that now has
-a home on the Employee record.
+**Overtime here is hours, not pay.** Nothing in this app multiplies an hour by a premium:
+that arithmetic is the firm's, and getting it wrong is a pay error. ``hrms`` is not
+installed; there is no Salary Structure.
 
-## The second sheet
+Bonus, Commission, Additional Hourly hours, Services and Per Diem have no home in ERPNext
+and are typed on the period. Reimbursements are paid through QuickBooks, so that column
+stays empty.
 
-The workbook now carries a second sheet, **Internal Costing** — never sent to
-the firm, and its first row says so. Emp Num, Employee, Position, Tier, Pay Type,
-Hourly Rate, Regular Hours, OT Hours, Straight-time Gross, Burden %, Burdened
-Labor Cost. "Straight-time" is deliberate: ``(regular + overtime) × rate``, no
-premium math, for the same reason the provider sheet carries none. Rates come
-from the permlevel-1 ``Employee Pay Rate`` table (``workforce/costing.py``, the
-row in force on the period's last day); the whole download is already gated on
-``_may_export`` (System Manager / HR Manager / Accounts Manager), which is the
-same set that can read pay.
+## Who is on the file
 
-Built with ``openpyxl`` rather than ``frappe.utils.xlsxutils.make_xlsx``: on v16
-that helper writes ONE sheet through ``xlsxwriter`` (read from
-``origin/version-16``), and the workbook needs two. openpyxl ships with frappe.
+Everyone employed at any point in the period (joined on or before its last day, not
+relieved before its first), plus anyone with hours in it, less those marked **Leave Off
+the Payroll File**. An employee with no payroll number or no S/H still appears, flagged:
+somebody silently missing from a payroll file is the worst failure this module has.
+
+## Salaried employees
+
+Report a flat ``salaried_period_hours`` (86.67 = 2080 / 24) and no overtime: salaried means
+exempt here. By default PTO and holidays leave that figure alone; ``salaried_time_off`` can
+instead take them out of it so the row still adds up to the full period. Their Job
+Intervals still feed job costing; they are not what payroll pays from.
 
 ## Edits waiting for approval
 
 An interval an employee changed or entered by hand waits for a reviewer's approval
-(``workforce/time_edits.py``). Until it is approved, or while it is sent back, it is
-left out of every figure here, the overtime split included, and listed on a third
-sheet, **Waiting for Approval** (employee, day, hours, what changed), so the person
-running payroll sees what is still outstanding. The Desk report lists the same
-entries above its table.
-
-## Salaried employees
-
-Report a flat ``SALARIED_PERIOD_HOURS`` (86.67 = 2080 / 24) rather than clocked
-time, matching the submitted file, with no overtime. A salaried person's Job
-Intervals are still worth having — they feed the project-level column and job
-costing — but they are not what payroll is paid from.
-
-## The mapping problem
-
-The provider keys on their own employee number (22, 7, 17, …), which is **not**
-the ERPNext employee id. It lives in core ``Employee.employee_number``, which was
-null for all 15 active employees; ``patches.seed_payroll_employee_numbers``
-transcribes them from the submitted file. An employee with no number still
-appears in the output, with a blank ``Emp Num`` and flagged in the report, because
-silently dropping somebody from a payroll file is the single worst failure mode
-this module has.
-
-## Before anyone cuts over
-
-The acceptance criterion is that this reconciles **exactly** against a manually
-produced spreadsheet for a complete pay period. As of 2026-09-17 that cannot be
-done: ``tabJob Interval`` has **0 rows** in production. There is nothing to
-reconcile until the kiosk is actually in use for a full period. Do not schedule
-a cutover against this until that has happened.
+(``workforce/time_edits.py``). Until it is approved, or while it is sent back, it is in
+no figure here, the overtime split included, and ``held_entries`` lists it.
 """
 
-import re
 from datetime import timedelta
 from io import BytesIO
 
@@ -94,44 +69,21 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, get_datetime, get_last_day, getdate, nowdate
 
-from erpnext_enhancements.workforce import costing, overtime, time_edits
+from erpnext_enhancements.workforce import costing, overtime, payroll_timesheet, time_edits
+from erpnext_enhancements.workforce.doctype.payroll_export_settings.payroll_export_settings import (
+	TAKE_OUT_OF_REG,
+	get_payroll_settings,
+	paid_pto_types,
+)
 from erpnext_enhancements.workforce.doctype.time_kiosk_settings.time_kiosk_settings import (
 	get_settings,
 )
 
-#: Provider identifiers, transcribed from the submitted workbook.
-FIRM_NAME = "Shaw & Nielsen"
-FIRM_CODE = "SHAWA2530"
-CLIENT_CODE = "5813"
-EMPLOYER_NAME = "Sapphire Fountains LLC"
-PAY_SCHEDULE = "Twice a Month (Semi-Monthly)"
-
-#: Flat hours reported for a salaried employee each semi-monthly period.
-#: 2080 annual hours / 24 periods. Matches the submitted file exactly.
+#: The default flat hours of a salaried employee each period: 2080 / 24. The figure in
+#: force is ``Payroll Export Settings.salaried_period_hours``.
 SALARIED_PERIOD_HOURS = 86.67
 
-#: The three-row stacked column header, verbatim. Column order is the contract —
-#: the provider's import maps by position, so nothing here may be reordered and
-#: no column may be dropped, blank or not.
-HEADER_ROWS = (
-	("", "", "S/H", "Reg", "Qualified", "OT", "PTO", "Hol", "Bonus", "Comm", "Reimb", "AddlH", "HlthS", "Svcs"),
-	("Emp", "Employee", "Salaried", "Regular", "OT", "Overtime", "PTO", "Holiday", "Bonus",
-	 "Commission", "Reimbursement", "Hourly Pay", "Healthcare Stipend", "Services"),
-	("Num", "Name", "/ Hourly", "Hours", "Hours", "Hours", "Hours", "Hours", "Amount",
-	 "Amount", "Amount", "Hours", "Amount", "Amount"),
-)
-
-#: Column positions in the provider sheet that this module fills.
-COL_REGULAR_HOURS = 3
-COL_QUALIFIED_OT = 4  # always blank — the federal figure, the firm's
-COL_OVERTIME_HOURS = 5
-COL_HEALTHCARE_STIPEND = 12
-
-#: Columns summed on the Totals row (0-indexed), matching the submitted file:
-#: everything numeric from Regular Hours rightwards.
-TOTAL_COLUMNS = tuple(range(3, 14))
-
-#: The second sheet.
+#: The internal workbook's sheets. Neither is ever sent to the payroll company.
 COSTING_SHEET_NAME = "Internal Costing"
 COSTING_NOTICE = "INTERNAL COSTING - not part of the payroll submission. Do not send to the payroll provider."
 COSTING_HEADER = (
@@ -139,8 +91,8 @@ COSTING_HEADER = (
 	"OT Hours", "Straight-time Gross", "Burden %", "Burdened Labor Cost",
 )
 
-#: The third sheet: Completed intervals whose hand edit is waiting for approval or was
-#: sent back (``workforce/time_edits.py``). They are in no total on the other two sheets.
+#: Completed intervals whose hand edit is waiting for approval or was sent back
+#: (``workforce/time_edits.py``). They are in no total.
 WAITING_SHEET_NAME = "Waiting for Approval"
 WAITING_NOTICE = (
 	"WAITING FOR APPROVAL - not part of the payroll submission. These entries are left out of "
@@ -149,9 +101,6 @@ WAITING_NOTICE = (
 WAITING_HEADER = (
 	"Emp Num", "Employee", "Day", "Hours", "Status", "What changed", "Reason", "Edited by", "Entry",
 )
-
-#: Excel refuses these in a sheet name, and caps it at 31 characters.
-_INVALID_SHEET_CHARS = re.compile(r"[\[\]:*?/\\]")
 
 
 # ------------------------------------------------------------------ periods
@@ -177,21 +126,17 @@ def previous_period(today=None):
 
 
 def period_label(from_date, to_date):
-	"""``7/16/2026 to 7/31/2026`` — the provider's own date format."""
-	def fmt(value):
-		value = getdate(value)
-		return f"{value.month}/{value.day}/{value.year}"
-
-	return f"{fmt(from_date)} to {fmt(to_date)}"
+	"""``7/16/2026 to 7/31/2026`` — the payroll company's own date format."""
+	return f"{payroll_timesheet.us_date(getdate(from_date))} to {payroll_timesheet.us_date(getdate(to_date))}"
 
 
-def sheet_name(from_date, to_date):
-	"""``5813 7-16-2026 to 7-31-2026``, matching the submitted workbook's tab."""
+def internal_workbook_name(from_date, to_date):
+	"""``Payroll internal 7-16-2026 to 7-31-2026``: the internal workbook's file name."""
 	def fmt(value):
 		value = getdate(value)
 		return f"{value.month}-{value.day}-{value.year}"
 
-	return f"{CLIENT_CODE} {fmt(from_date)} to {fmt(to_date)}"
+	return f"Payroll internal {fmt(from_date)} to {fmt(to_date)}"
 
 
 # -------------------------------------------------------------------- hours
@@ -250,21 +195,30 @@ def net_hours(row):
 	return max(span - flt(row.total_paused_seconds), 0) / 3600.0
 
 
-def worked_hours(from_date, to_date, employee=None):
+def payroll_settings():
+	"""``Payroll Export Settings`` as a dict, defaults filling the gaps."""
+	return get_payroll_settings()
+
+
+def _rounding():
+	return payroll_settings().get("hours_rounding") or "Exact"
+
+
+def worked_hours(from_date, to_date, employee=None, rounding=None):
 	"""Net worked hours per (employee, project) from Completed Job Intervals.
 
 	Net of ``total_paused_seconds`` — a lunch break is not worked time, and the
-	kiosk records it explicitly rather than leaving it inside the interval.
+	kiosk records it explicitly rather than leaving it inside the interval. Each
+	interval is rounded as the settings say before it is added up.
 
 	Bounded by ``start_time`` within the period. An interval that spans midnight
 	into the next period is credited whole to the period it started in, which is
-	how the manual sheet has always treated an overnight callout. Splitting it
-	would be defensible but would silently disagree with history, and this module
-	has to reconcile against history before anything else.
+	how the manual sheet has always treated an overnight callout.
 
 	An interval whose hand edit is waiting for approval, or was sent back, is left
 	out (``time_edits.is_held``); ``held_entries`` lists it instead.
 	"""
+	rounding = rounding or _rounding()
 	buckets = {}
 	for row in completed_intervals(*_period_bounds(from_date, to_date), employee=employee):
 		if time_edits.is_held(row):
@@ -272,7 +226,7 @@ def worked_hours(from_date, to_date, employee=None):
 		key = (row.employee, row.project)
 		if key not in buckets:
 			buckets[key] = frappe._dict({"employee": row.employee, "project": row.project, "hours": 0.0})
-		buckets[key].hours += net_hours(row)
+		buckets[key].hours += payroll_timesheet.round_hours(net_hours(row), rounding)
 	return list(buckets.values())
 
 
@@ -308,15 +262,16 @@ def overtime_settings():
 	return week_start, flt(settings.get("overtime_weekly_hours")) or 40.0
 
 
-def overtime_split(from_date, to_date):
+def overtime_split(from_date, to_date, rounding=None):
 	"""``{employee: {"regular_hours", "overtime_hours"}}`` for the period.
 
 	Reads the WHOLE overlapping workweeks — the period is semi-monthly, the
 	workweek is not — and hands each employee's intervals to ``overtime.split_hours``,
 	which counts only the ones that start inside the period. Same "credited to the
-	day it starts" rule as ``worked_hours``, and the same exclusion of held edits:
-	an interval nobody has approved pushes nobody past the overtime threshold either.
+	day it starts" rule and the same rounding as ``worked_hours``, and the same exclusion
+	of held edits: an interval nobody has approved pushes nobody past the threshold either.
 	"""
+	rounding = rounding or _rounding()
 	week_start, weekly_hours = overtime_settings()
 	first = overtime.workweek_start(getdate(from_date), week_start)
 	last = overtime.workweek_start(getdate(to_date), week_start) + timedelta(days=6)
@@ -330,6 +285,7 @@ def overtime_split(from_date, to_date):
 			"start": get_datetime(row.start_time),
 			"end": get_datetime(row.end_time),
 			"paused_seconds": flt(row.total_paused_seconds),
+			"hours": payroll_timesheet.round_hours(net_hours(row), rounding),
 		})
 	return {
 		employee: overtime.split_hours(intervals, from_date, to_date, week_start, weekly_hours)
@@ -337,17 +293,138 @@ def overtime_split(from_date, to_date):
 	}
 
 
-def build_rows(from_date, to_date, include_projects=False):
-	"""One dict per employee (plus per-project rows when asked), in the provider's
-	name order.
+# ---------------------------------------------------------- time off, holidays
 
-	Every active employee appears, worked hours or not — a zero row is
-	information ("this person did not clock in"), while a missing row is a
-	payroll error waiting to happen.
+
+def time_off_requests(from_date, to_date):
+	"""Approved Time Off Requests that overlap the period, as dicts."""
+	if not frappe.db.table_exists("Time Off Request"):
+		return []
+	return frappe.get_all(
+		"Time Off Request",
+		filters={"status": "Approved", "from_date": ["<=", getdate(to_date)], "to_date": [">=", getdate(from_date)]},
+		fields=["name", "employee", "time_off_type", "from_date", "to_date", "half_day"],
+		limit=1000,
+	)
+
+
+def paid_holidays(settings, from_date, to_date):
+	"""The dates on the paid holiday list between ``from_date`` and ``to_date``."""
+	holiday_list = settings.get("paid_holiday_list")
+	if not holiday_list:
+		return []
+	rows = frappe.get_all(
+		"Holiday",
+		filters={
+			"parent": holiday_list,
+			"parenttype": "Holiday List",
+			"holiday_date": ["between", [getdate(from_date), getdate(to_date)]],
+		},
+		fields=["holiday_date"],
+		limit=400,
+	)
+	return sorted(getdate(row.get("holiday_date")) for row in rows if row.get("holiday_date"))
+
+
+# ------------------------------------------------------------- who is on it
+
+
+#: Employee columns ``build_rows`` reads that this app adds, guarded for a bench that has
+#: not migrated yet.
+OPTIONAL_EMPLOYEE_FIELDS = (
+	"custom_payroll_classification", "custom_healthcare_stipend", "custom_position", "custom_position_tier",
+	"custom_payroll_middle_initial", "custom_payroll_exclude",
+)
+
+
+def _optional_employee_fields():
+	"""Custom fields that may not exist yet on a bench that has not migrated."""
+	optional = []
+	for fieldname in OPTIONAL_EMPLOYEE_FIELDS:
+		try:
+			if frappe.db.has_column("Employee", fieldname):
+				optional.append(fieldname)
+		except Exception:
+			pass
+	return optional
+
+
+EMPLOYEE_FIELDS = ("name", "employee_name", "employee_number", "status", "employment_type",
+                   "date_of_joining", "relieving_date", "last_name", "first_name", "middle_name")
+
+
+def all_employees():
+	return frappe.get_all("Employee", fields=list(EMPLOYEE_FIELDS) + _optional_employee_fields(), limit=1000)
+
+
+def employees_named(names):
+	"""The same columns as ``all_employees`` for the Employees ``names``."""
+	if not names:
+		return []
+	return frappe.get_all(
+		"Employee", filters={"name": ["in", list(names)]},
+		fields=list(EMPLOYEE_FIELDS) + _optional_employee_fields(), limit=len(names),
+	)
+
+
+def employed_in(employee, from_date, to_date):
+	"""Whether ``employee`` worked for the company on any day of the period."""
+	start, end = getdate(from_date), getdate(to_date)
+	joined = employee.get("date_of_joining")
+	relieved = employee.get("relieving_date")
+	if joined and getdate(joined) > end:
+		return False
+	if relieved:
+		return getdate(relieved) >= start
+	# No relieving date: only an Active employee is taken to be still employed.
+	return (employee.get("status") or "Active") == "Active"
+
+
+def on_the_file(employees, from_date, to_date, with_hours=()):
+	"""``(on, left_off)``: who belongs in the period's file, and who was employed in it but
+	is marked Leave Off the Payroll File."""
+	with_hours = set(with_hours or ())
+	on, left_off = [], []
+	for employee in employees:
+		if not (employee.name in with_hours or employed_in(employee, from_date, to_date)):
+			continue
+		if cint(employee.get("custom_payroll_exclude")):
+			left_off.append(employee)
+		else:
+			on.append(employee)
+	return on, left_off
+
+
+def _provider_name(employee):
+	"""``Doe  Jane A.`` — last name, TWO spaces, first name, middle initial. The firm's
+	own format; the initial is the payroll-only field, else Middle Name's first letter."""
+	initial = employee.get("custom_payroll_middle_initial") or (employee.get("middle_name") or "")[:1]
+	return payroll_timesheet.provider_name(
+		employee.get("last_name"), employee.get("first_name"), initial,
+		fallback=employee.get("employee_name") or employee.get("name") or "",
+	)
+
+
+def _holiday_eligible(employee, salaried, settings):
+	if salaried:
+		return settings.get("salaried_time_off") == TAKE_OUT_OF_REG
+	if settings.get("holiday_hours_for") == "All hourly":
+		return True
+	return (employee.get("employment_type") or "") == "Full-time"
+
+
+def build_rows(from_date, to_date, include_projects=False):
+	"""One dict per employee on the file (plus per-project rows when asked), in the
+	payroll company's name order.
+
+	Everyone employed in the period appears, worked hours or not — a zero row is
+	information ("this person did not clock in"), while a missing row is a payroll
+	error waiting to happen.
 	"""
+	settings = payroll_settings()
 	if frappe.db.table_exists("Job Interval"):
-		buckets = worked_hours(from_date, to_date)
-		split = overtime_split(from_date, to_date)
+		buckets = worked_hours(from_date, to_date, rounding=settings.get("hours_rounding"))
+		split = overtime_split(from_date, to_date, rounding=settings.get("hours_rounding"))
 	else:
 		buckets = []
 		split = {}
@@ -356,36 +433,57 @@ def build_rows(from_date, to_date, include_projects=False):
 	for row in buckets:
 		by_employee.setdefault(row.employee, []).append(row)
 
-	employees = frappe.get_all(
-		"Employee",
-		filters={"status": "Active"},
-		fields=["name", "employee_name", "employee_number",
-		        "last_name", "first_name", "middle_name"] + _optional_employee_fields(),
-		limit=500,
+	holidays = paid_holidays(settings, from_date, to_date)
+	pto = payroll_timesheet.pto_hours(
+		time_off_requests(from_date, to_date), getdate(from_date), getdate(to_date),
+		paid_pto_types(settings), flt(settings.get("pto_hours_per_day")), holidays=holidays,
 	)
+	salaried_hours = flt(settings.get("salaried_period_hours")) or SALARIED_PERIOD_HOURS
+	employees, _left_off = on_the_file(all_employees(), from_date, to_date, with_hours=by_employee)
 
 	rows = []
-	for employee in sorted(employees, key=_provider_sort_key):
+	for employee in sorted(employees, key=lambda e: payroll_timesheet.provider_sort_key(_provider_name(e))):
 		salaried = (employee.get("custom_payroll_classification") or "Hourly") == "Salaried"
 		projects = by_employee.get(employee.name, [])
 		clocked = sum(flt(p.hours) for p in projects)
 		hours = split.get(employee.name) or {"regular_hours": round(clocked, 2), "overtime_hours": 0.0}
+		holiday = 0.0
+		if holidays and _holiday_eligible(employee, salaried, settings):
+			holiday = payroll_timesheet.holiday_hours(
+				holidays, getdate(from_date), getdate(to_date), flt(settings.get("holiday_hours_per_day")),
+				joined=employee.get("date_of_joining"), relieved=employee.get("relieving_date"),
+			)
+		time_off = flt(pto.get(employee.name))
+
+		if salaried:
+			# Salaried people are paid the flat figure regardless of what the clock says.
+			# Their clocked hours are still reported below, per project, for job costing.
+			if settings.get("salaried_time_off") == TAKE_OUT_OF_REG:
+				regular = max(round(salaried_hours - time_off - holiday, 2), 0.0)
+			else:
+				regular, time_off, holiday = salaried_hours, 0.0, 0.0
+			overtime_hours = 0.0
+		else:
+			regular, overtime_hours = hours["regular_hours"], hours["overtime_hours"]
 
 		rows.append({
 			"employee": employee.name,
 			"emp_num": employee.get("employee_number") or "",
 			"employee_label": _provider_name(employee),
 			"classification": "S" if salaried else "H",
-			# Salaried people are paid the flat figure regardless of what the
-			# clock says. Their clocked hours are still reported below, per
-			# project, because job costing wants them.
-			"regular_hours": SALARIED_PERIOD_HOURS if salaried else hours["regular_hours"],
-			"overtime_hours": 0.0 if salaried else hours["overtime_hours"],
+			"regular_hours": regular,
+			"overtime_hours": overtime_hours,
+			"pto_hours": round(time_off, 2),
+			"holiday_hours": round(holiday, 2),
 			"clocked_hours": round(clocked, 2),
 			"healthcare_stipend": flt(employee.get("custom_healthcare_stipend") or 0),
 			"unmapped": not employee.get("employee_number"),
 			"position": employee.get("custom_position") or "",
 			"position_tier": cint(employee.get("custom_position_tier")) if employee.get("custom_position_tier") is not None else "",
+			"employment_type": employee.get("employment_type") or "",
+			"date_of_joining": employee.get("date_of_joining"),
+			"relieving_date": employee.get("relieving_date"),
+			"status": employee.get("status") or "",
 			"project": "",
 			"is_employee_row": True,
 		})
@@ -399,6 +497,8 @@ def build_rows(from_date, to_date, include_projects=False):
 					"classification": "",
 					"regular_hours": round(flt(project.hours), 2),
 					"overtime_hours": 0.0,
+					"pto_hours": 0.0,
+					"holiday_hours": 0.0,
 					"clocked_hours": round(flt(project.hours), 2),
 					"healthcare_stipend": 0,
 					"unmapped": False,
@@ -411,92 +511,13 @@ def build_rows(from_date, to_date, include_projects=False):
 	return rows
 
 
-def _optional_employee_fields():
-	"""Custom fields that may not exist yet on a bench that has not migrated."""
-	optional = []
-	for fieldname in ("custom_payroll_classification", "custom_healthcare_stipend",
-	                  "custom_position", "custom_position_tier"):
-		try:
-			if frappe.db.has_column("Employee", fieldname):
-				optional.append(fieldname)
-		except Exception:
-			pass
-	return optional
+def left_off(from_date, to_date):
+	"""Employees employed in the period who are marked Leave Off the Payroll File."""
+	_on, off = on_the_file(all_employees(), from_date, to_date)
+	return off
 
 
-def _provider_name(employee):
-	"""``The Finance & Accounting Manager  the Finance & Accounting Manager J.`` — last name, TWO spaces, first name, middle initial.
-
-	The double space is not a typo in the source file; it is how the provider's
-	own export writes it, and a clerk eyeballing two files side by side notices
-	single-spaced names as a difference. Reproduced deliberately.
-	"""
-	last = (employee.get("last_name") or "").strip()
-	first = (employee.get("first_name") or "").strip()
-	middle = (employee.get("middle_name") or "").strip()
-
-	if not last and not first:
-		return employee.get("employee_name") or employee.name
-
-	initial = f" {middle[0]}." if middle else ""
-	return f"{last}  {first}{initial}".strip()
-
-
-def _provider_sort_key(employee):
-	"""Alphabetical by last name, as the submitted file is ordered."""
-	return ((employee.get("last_name") or employee.get("employee_name") or "").lower(),
-	        (employee.get("first_name") or "").lower())
-
-
-# ------------------------------------------------------------------ workbook
-
-
-def workbook_rows(from_date, to_date, pay_date=None, include_projects=False, data=None):
-	"""The complete provider sheet as a list of rows, header block included.
-
-	Kept separate from the xlsx writer so the layout is testable without a
-	spreadsheet library — which matters, because the layout IS the deliverable.
-	``data`` lets the caller share one ``build_rows`` result with the costing sheet.
-	"""
-	rows = [
-		["Firm:", "", FIRM_NAME, "", "", "Firm Code:", "", FIRM_CODE],
-		["Employer:", "", EMPLOYER_NAME, "", "", "Client Code:", "", CLIENT_CODE],
-		["Pay Period:", "", period_label(from_date, to_date)],
-		["Pay Schedule:", "", PAY_SCHEDULE],
-		[],
-		["Pay Date:", "", str(getdate(pay_date)) if pay_date else ""],
-		[],
-	]
-	rows.extend([list(header) for header in HEADER_ROWS])
-
-	if data is None:
-		data = build_rows(from_date, to_date, include_projects=include_projects)
-	totals = [0.0] * 14
-
-	for row in data:
-		line = [""] * 14
-		line[0] = row["emp_num"]
-		line[1] = row["employee_label"] if row["is_employee_row"] else f"    {row['project']}"
-		line[2] = row["classification"]
-		line[COL_REGULAR_HOURS] = row["regular_hours"] or ""
-		# Column 4 (Qualified OT) and columns 6-11 (PTO, Holiday, Bonus, Commission,
-		# Reimbursement, Additional Hourly) are left blank ON PURPOSE — see the
-		# module docstring. Qualified OT is a tax figure and stays the firm's;
-		# nothing on this site holds the others.
-		if row["is_employee_row"] and flt(row.get("overtime_hours")):
-			line[COL_OVERTIME_HOURS] = row["overtime_hours"]
-		if row["is_employee_row"] and row["healthcare_stipend"]:
-			line[COL_HEALTHCARE_STIPEND] = row["healthcare_stipend"]
-
-		if row["is_employee_row"]:
-			for index in TOTAL_COLUMNS:
-				totals[index] += flt(line[index] or 0)
-
-		rows.append(line)
-
-	total_line = ["", "Totals", ""] + [round(totals[i], 2) for i in TOTAL_COLUMNS]
-	rows.append(total_line)
-	return rows
+# ---------------------------------------------------------- internal workbook
 
 
 def costing_line(row, rate):
@@ -567,16 +588,11 @@ def waiting_rows(from_date, to_date, held=None):
 	return rows
 
 
-def safe_sheet_name(name):
-	return _INVALID_SHEET_CHARS.sub("", str(name))[:31] or "Sheet"
-
-
 def write_workbook(sheets):
 	"""``sheets`` is ``[(name, rows), ...]``. Returns a BytesIO of the .xlsx.
 
-	openpyxl: cells written verbatim, strings as strings, numbers as numbers, the
-	header rows of each sheet bold. No formulas — a payroll clerk's import reads
-	values.
+	Built with ``openpyxl``: on v16 ``frappe.utils.xlsxutils.make_xlsx`` writes ONE sheet
+	through ``xlsxwriter``, and this workbook has two. openpyxl ships with frappe.
 	"""
 	from openpyxl import Workbook
 	from openpyxl.styles import Font
@@ -585,7 +601,7 @@ def write_workbook(sheets):
 	workbook.remove(workbook.active)
 	bold = Font(bold=True)
 	for name, rows in sheets:
-		sheet = workbook.create_sheet(title=safe_sheet_name(name))
+		sheet = workbook.create_sheet(title=name[:31])
 		for row in rows:
 			sheet.append([_cell(value) for value in row])
 		if sheet.max_row:
@@ -605,14 +621,14 @@ def _cell(value):
 	return str(value)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def download_payroll_workbook(from_date=None, to_date=None, pay_date=None, include_projects=0):
-	"""Whitelisted: stream the period's workbook as .xlsx — the provider sheet,
-	the Internal Costing sheet, and the Waiting for Approval sheet.
+	"""Whitelisted, read-only: the period's **internal** workbook as .xlsx — Internal
+	Costing (pay rates, straight-time gross, burdened cost) and Waiting for Approval.
 
-	Role-gated rather than permission-gated on a doctype: the file contains every
-	employee's hours and, on the second sheet, their pay rates, which is not
-	something a general Employee reader should be able to pull.
+	Never the payroll company's file: that is the CSV a Payroll Hours Period downloads.
+	Role-gated rather than permission-gated on a doctype: the costing sheet holds every
+	employee's pay rate, which a general Employee reader must not be able to pull.
 	"""
 	if not _may_export():
 		frappe.throw(_("You are not permitted to export payroll hours."), frappe.PermissionError)
@@ -620,11 +636,10 @@ def download_payroll_workbook(from_date=None, to_date=None, pay_date=None, inclu
 	if not (from_date and to_date):
 		from_date, to_date = previous_period()
 
-	data = build_rows(from_date, to_date, include_projects=cint(include_projects))
-	name = sheet_name(from_date, to_date)
+	data = build_rows(from_date, to_date, include_projects=0)
+	name = internal_workbook_name(from_date, to_date)
 	xlsx = write_workbook([
-		(name, workbook_rows(from_date, to_date, pay_date=pay_date, data=data)),
-		(COSTING_SHEET_NAME, costing_rows(from_date, to_date, data=[r for r in data if r["is_employee_row"]])),
+		(COSTING_SHEET_NAME, costing_rows(from_date, to_date, data=data)),
 		(WAITING_SHEET_NAME, waiting_rows(from_date, to_date)),
 	])
 	frappe.response["filename"] = f"{name}.xlsx"
