@@ -611,7 +611,7 @@ python -m pytest erpnext_enhancements/tests/test_stripe_payments.py -q
 ```
 
 It is a **pytest** suite — if you add to it, or add a sibling, it belongs on a
-`python -m pytest` step in `ci.yml`. `python -m unittest` collects pytest-style function
+`python -m pytest` step in `ci-suites.yml`. `python -m unittest` collects pytest-style function
 tests silently as nothing.
 
 ## Related

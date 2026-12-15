@@ -4,7 +4,7 @@ ERPNext's *Update Items* inserts a new ``Purchase Order Item`` by itself, before
 order, so the order-level ``cascade_project_to_items`` never sees it and the mandatory Project
 check refuses the row. ``procurement_line_project.fill_new_line_project`` is the ``before_insert``
 hook on the row that fills it. These tests run the rule and the hook on a minimal ``frappe``
-stand-in, and hold ``hooks.py`` and ``ci.yml`` to the wiring.
+stand-in, and hold ``hooks.py`` and ``ci-suites.yml`` to the wiring.
 
 What it cannot see: that Frappe really fires ``before_insert`` for a child inserted alone and
 ahead of the mandatory check. That was read in frappe v16.56.0 (``Document.insert``) and is
@@ -25,7 +25,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 APP = REPO_ROOT / "erpnext_enhancements"
 HOOKS = APP / "hooks.py"
-CI = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+CI = REPO_ROOT / ".github" / "workflows" / "ci-suites.yml"
 if str(REPO_ROOT) not in sys.path:
 	sys.path.insert(0, str(REPO_ROOT))
 

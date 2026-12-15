@@ -26,7 +26,7 @@ APP = Path(__file__).resolve().parents[1]
 UPLOAD_PY = APP / "training" / "video_upload.py"
 GCS_PY = APP / "training" / "gcs_media.py"
 CANVAS_JS = APP / "training" / "page" / "training_canvas" / "training_canvas.js"
-CI = APP.parent / ".github" / "workflows" / "ci.yml"
+CI = APP.parent / ".github" / "workflows" / "ci-suites.yml"
 
 
 def source(path):

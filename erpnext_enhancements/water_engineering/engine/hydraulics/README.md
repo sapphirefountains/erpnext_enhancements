@@ -49,7 +49,7 @@ zero, `jpow` that overflows to Infinity).
 | `surge.py` | `transient.js` `supplyWave`, `manifoldWave`, `surgeFor`, `accumulatorGasL`; `presets.js` `stdGasL` | `surge.json` | 1e-12 | `test_hydraulics_surge.py` |
 | `basin_checks.py` | `checks.js` `basinChecks` without the curtain geometry | `basin_checks.json` + hand goldens | 1e-12 | `test_hydraulics_basin_checks.py` |
 
-The phase A suites run in one `ci.yml` step and phase B's in another (with the engine-level
+The phase A suites run in one `ci-suites.yml` step and phase B's in another (with the engine-level
 `test_autosize.py`, `test_bom.py` and `test_structure_upkeep.py`, whose goldens `autosize.json`,
 `upkeep.json` and `structure.json` sit in the same folder). All are bench-free pytest:
 `python -m pytest erpnext_enhancements/tests/test_hydraulics_*.py -q`.

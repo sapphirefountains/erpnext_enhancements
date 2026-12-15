@@ -28,7 +28,7 @@ refusal, a doctype JSON whose ``modified`` was not bumped never re-imports, and 
 absent from ``ci.yml`` runs nowhere.
 
 Plain pytest functions (``monkeypatch``), so this file needs its own ``python -m pytest``
-step in ``ci.yml``; ``python -m unittest`` would collect nothing from it and report green.
+step in ``ci-suites.yml``; ``python -m unittest`` would collect nothing from it and report green.
 
 Run: python -m pytest erpnext_enhancements/tests/test_quickbooks_matching.py -q
 """
@@ -824,5 +824,5 @@ def test_stylesheet_is_bundled_and_documented():
 
 
 def test_it_is_wired_into_ci_on_a_pytest_step():
-	ci = _read(REPO / ".github" / "workflows" / "ci.yml")
+	ci = _read(REPO / ".github" / "workflows" / "ci-suites.yml")
 	assert "python -m pytest erpnext_enhancements/tests/test_quickbooks_matching.py" in ci
