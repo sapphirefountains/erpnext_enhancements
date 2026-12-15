@@ -589,7 +589,7 @@ def prepare_picture(content):
 		# Measured from its own block headers before Pillow reads a frame (``_measure_gif``).
 		if len(content) > MAX_GIF:
 			frappe.throw(_("That GIF is over 3 MB, too heavy for an email. Use a shorter or smaller one."))
-		_measure_gif(content)
+		gif_frames = _measure_gif(content)
 	try:
 		picture = Image.open(io.BytesIO(content))
 		kind = "JPEG" if picture.format == "MPO" else picture.format
@@ -610,7 +610,7 @@ def prepare_picture(content):
 	if kind == "GIF":
 		if len(content) > MAX_GIF:
 			frappe.throw(_("That GIF is over 3 MB, too heavy for an email. Use a shorter or smaller one."))
-		return _gif_again(picture), "gif", width, height
+		return _gif_again(picture, gif_frames), "gif", width, height
 	try:
 		picture.seek(0)  # an MPO's first picture; a no-op for anything else
 		picture = ImageOps.exif_transpose(picture)
@@ -636,49 +636,98 @@ def prepare_picture(content):
 	return out.getvalue(), PICTURE_FORMATS[kind], picture.width, picture.height
 
 
+class _GifBytes:
+	"""A GIF's bytes read the way Pillow reads its file: ``read`` past the end gives what is left, and
+	``data`` is ``GifImageFile.data``, one sub-block, or None at a zero length or the end."""
+
+	def __init__(self, content, at):
+		self.content, self.at = content, at
+
+	def read(self, size):
+		chunk = self.content[self.at : self.at + size]
+		self.at += len(chunk)
+		return chunk
+
+	def data(self):
+		size = self.read(1)
+		if size and size[0]:
+			return self.read(size[0])
+		return None
+
+
 def _gif_canvases(content):
 	"""The canvas Pillow holds for each frame of a GIF, ``[(width, height), ...]``, read from the GIF's
-	own block headers without decoding anything; at most ``MAX_GIF_FRAMES + 1``.
+	own bytes without decoding anything; at most ``MAX_GIF_FRAMES + 1``.
 
-	It walks the blocks as Pillow 13.0's ``GifImageFile._seek`` does (frappe 16.63.2 pins
-	``Pillow~=13.0.0``): the screen, any global palette, then extensions (a label and sub-blocks), images
-	(a nine-byte descriptor, any local palette, the LZW code size and sub-blocks), the trailer, and any
-	other byte skipped. A frame that reaches past the canvas makes it larger for that frame and every
-	frame after it, and each frame kept is the whole canvas. A GIF that ends early just has fewer
-	frames: Pillow cannot read the rest either."""
-	end = len(content)
-	if end < 13:
+	A line-for-line copy of how Pillow 13.0's ``GifImageFile._open`` and ``_seek`` find each frame (frappe
+	16.63.2 pins ``Pillow~=13.0.0``; 12.3 reads them the same way), quirks included, because a walk that
+	reads the blocks more sensibly than Pillow does counts different frames from the ones Pillow then
+	decodes. The quirks that matter: an extension whose first sub-block is empty has its terminator
+	read as that sub-block, and the bytes after it read as more sub-blocks; on the first frame, a
+	NETSCAPE2.0 block always has one more sub-block read after it, whatever it is; any byte that starts
+	no block is skipped. A frame that reaches past the canvas makes it larger for that frame and every
+	frame after it, and each frame kept is the whole canvas. Where Pillow would raise reading a frame
+	(the bytes end inside it), the walk stops: Pillow reads nothing of that frame either, and
+	``_gif_again`` refuses the GIF when Pillow's count differs. ``test_the_header_count_agrees_with_pillow``
+	holds the two together."""
+	if len(content) < 13:
 		return []
 	width, height = int.from_bytes(content[6:8], "little"), int.from_bytes(content[8:10], "little")
 	flags = content[10]
-	at = 13 + ((3 << ((flags & 7) + 1)) if flags & 0x80 else 0)
-
-	def past_sub_blocks(at):
-		while at < end:
-			size = content[at]
-			at += 1
-			if not size:
-				break
-			at += size
-		return at
-
-	canvases = []
-	while at < end and len(canvases) <= MAX_GIF_FRAMES:
-		byte = content[at]
-		at += 1
-		if byte == 0x3B:  # the trailer
+	fp = _GifBytes(content, 13 + ((3 << ((flags & 7) + 1)) if flags & 0x80 else 0))
+	canvases, offset, frame = [], 0, 0
+	while len(canvases) <= MAX_GIF_FRAMES:
+		if offset:  # past the last frame's picture data
+			fp.at = offset
+			while fp.data():
+				pass
+			offset = 0
+		s = fp.read(1)
+		if not s or s == b";":
 			break
-		if byte == 0x21:  # an extension: its label, then sub-blocks
-			at = past_sub_blocks(at + 1)
-		elif byte == 0x2C:  # an image
-			if at + 9 > end:
+		interlace = None
+		while True:
+			if not s:
+				s = fp.read(1)
+			if not s or s == b";":
 				break
-			x0, y0, w, h = (int.from_bytes(content[at + i : at + i + 2], "little") for i in (0, 2, 4, 6))
-			local = content[at + 8]
-			width, height = max(width, x0 + w), max(height, y0 + h)
-			canvases.append((width, height))
-			at += 9 + ((3 << ((local & 7) + 1)) if local & 0x80 else 0) + 1
-			at = past_sub_blocks(at)
+			if s == b"!":
+				s = fp.read(1)
+				block = fp.data()
+				if not s:
+					return canvases  # Pillow: IndexError
+				if s[0] == 249 and block is not None:
+					if len(block) < 3 or (block[0] & 1 and len(block) < 4):
+						return canvases  # Pillow: struct.error or IndexError
+				elif s[0] == 254:
+					while block:
+						block = fp.data()
+					s = b""
+					continue
+				elif s[0] == 255 and frame == 0 and block is not None:
+					if block.startswith(b"NETSCAPE2.0"):
+						block = fp.data()
+				while fp.data():
+					pass
+			elif s == b",":
+				s = fp.read(9)
+				if len(s) < 9:
+					return canvases  # Pillow: struct.error
+				x0, y0 = int.from_bytes(s[0:2], "little"), int.from_bytes(s[2:4], "little")
+				x1, y1 = x0 + int.from_bytes(s[4:6], "little"), y0 + int.from_bytes(s[6:8], "little")
+				width, height = max(width, x1), max(height, y1)
+				interlace = (s[8] & 64) != 0
+				if s[8] & 128:
+					fp.read(3 << ((s[8] & 7) + 1))
+				if not fp.read(1):
+					return canvases  # Pillow: IndexError
+				offset = fp.at
+				break
+			s = b""
+		if interlace is None:
+			break
+		canvases.append((width, height))
+		frame += 1
 	return canvases
 
 
@@ -703,20 +752,25 @@ def _measure_gif(content):
 	return len(canvases)
 
 
-def _gif_again(picture):
+def _gif_again(picture, expected):
 	"""A GIF written again from its frames, keeping only what plays it (``GIF_KEPT``).
 
 	Kept as it was, a GIF would publish whatever it carries besides its frames: comment blocks,
 	application blocks (XMP, which can say where and on what a picture was made) and any bytes after
 	its end. Pillow writes back a comment it read, so each frame's details are cut to ``GIF_KEPT``
-	before it is written."""
+	before it is written.
+
+	``expected`` is the count ``_measure_gif`` measured. Pillow counts frames without decoding them
+	(``n_frames``); a GIF it counts differently is one the measuring did not read as Pillow will, so it
+	is refused before any frame past the first is read."""
 	from PIL import Image
 
 	too_many = _("That GIF has too many frames to use. Use a shorter or smaller one.")
+	unread = _("That picture could not be read all the way through. Save it again and upload the copy.")
 	try:
-		# ``_measure_gif`` has counted and measured the frames already; these checks hold if Pillow ever
-		# reads a GIF differently from it.
 		frames = getattr(picture, "n_frames", 1)
+		if frames != expected:
+			frappe.throw(unread)
 		if frames > MAX_GIF_FRAMES or picture.width * picture.height * frames > MAX_GIF_PIXELS:
 			frappe.throw(too_many)
 		loop = picture.info.get("loop")
@@ -742,12 +796,11 @@ def _gif_again(picture):
 	except Image.DecompressionBombError:
 		# Pillow checks the larger canvas a later frame makes as it reads that frame.
 		frappe.throw(_("That picture is too large to use. Save a smaller copy and upload that."))
-	except (OSError, ValueError, EOFError, OverflowError, struct.error):
+	except (OSError, ValueError, EOFError, IndexError, OverflowError, struct.error):
+		# IndexError and struct.error: Pillow reading a GIF whose bytes end inside a frame or a block.
 		# OverflowError and struct.error: a delay too long for the GIF's two-byte field, should one get
 		# past ``_cap_duration``.
-		frappe.throw(
-			_("That picture could not be read all the way through. Save it again and upload the copy.")
-		)
+		frappe.throw(unread)
 	data = out.getvalue()
 	if len(data) > MAX_GIF:
 		frappe.throw(_("That GIF is over 3 MB, too heavy for an email. Use a shorter or smaller one."))

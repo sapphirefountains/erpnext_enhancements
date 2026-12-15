@@ -37,7 +37,7 @@ template's or a campaign's words and pictures without touching HTML, as the oper
   inside one.
 - **`addon_templates.render_record`**: the add-on's render after its offered check, split out
   unchanged so the editor's preview of a personal template is that exact render.
-- `tests/test_email_editor.py` (97 tests) and `scripts/test_email_editor.mjs` (47 checks, run from
+- `tests/test_email_editor.py` (100 tests) and `scripts/test_email_editor.mjs` (47 checks, run from
   inside that suite). CI runs it in its own pytest step at the end of `unit-tests-2` in
   `.github/workflows/ci-suites.yml`, not `ci.yml`, which is at GitHub's 500 KB workflow-file limit.
 
@@ -124,6 +124,19 @@ template's or a campaign's words and pictures without touching HTML, as the oper
   minutes, in proportion, and an overflow is refused in words if one ever gets past the cap.
 - **Preview checks the stored subject** against the file-name rule when the page posts none: a
   letter's subject is rendered through `get_formatted_email` as it stands.
+
+### Third re-review fixes before merge
+- **The GIF measuring reads the bytes exactly as Pillow does.** It had stopped at a NETSCAPE2.0
+  block's terminator; on the first frame Pillow reads one more sub-block after that block whatever it
+  is, so a block with no loop count makes Pillow read the next bytes as a sub-block. A GIF of under
+  300 bytes built that way showed the measuring no frames and Pillow two, the second 13,300 by 13,300,
+  and took hundreds of megabytes before anything refused it. `_gif_canvases` is now a line-for-line
+  copy of Pillow 13.0's `_open` and `_seek` (12.3 reads frames the same way), and the test that holds
+  the two together covers that shape and an extension whose first sub-block is empty.
+- **Pillow's own count must match.** `_gif_again` refuses a GIF whose `n_frames`, which Pillow counts
+  without decoding, differs from the measured count, before any frame after the first is read.
+- **A GIF whose bytes end inside a frame is refused in words.** Pillow raised `IndexError` reading
+  one, which reached the person as a server error.
 
 ### Notes
 - **Who can save is the record's permission.** The page is open to every Desk user. On prod, an Email

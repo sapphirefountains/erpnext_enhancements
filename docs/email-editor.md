@@ -84,8 +84,13 @@ JPG, PNG and GIF are accepted. A JPG that holds a second picture (Pillow calls i
 and camera photos do) is a JPG, and only its first picture is kept. A GIF is written again frame by
 frame, so it stays animated but keeps only its frames, timing and looping, at most 3 MB; a comment, an
 XMP block or bytes after its end do not reach the public file. The frames are counted and measured from
-the GIF's own block headers before Pillow reads any of them (`_gif_canvases`, which walks the blocks
-as Pillow 13.0 does, and a test holds the two to the same answer). Pillow sets aside memory for a frame
+the GIF's own bytes before Pillow reads any of them. `_gif_canvases` is a line-for-line copy of how
+Pillow 13.0 finds each frame, quirks included: an extension whose first sub-block is empty, and a
+NETSCAPE2.0 block with no loop count, make Pillow read the bytes after them as sub-blocks, and a walk
+that read the blocks more sensibly counted different frames from the ones Pillow then decoded. A test
+holds the two to the same answer, frame by frame, and Pillow's own count, taken without decoding,
+must match before any frame after the first is read; a GIF whose bytes end inside a frame is refused
+in words. Pillow sets aside memory for a frame
 when it moves to it, before that frame's size can be checked, and a later frame can make the picture
 larger than the GIF declared. So a GIF is refused past 300 frames, past 30 million pixels for all
 frames together (about 120 MB decoded), or with one frame past that. A GIF that would play for longer

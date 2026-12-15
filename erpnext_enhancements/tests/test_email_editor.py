@@ -1197,7 +1197,6 @@ def test_a_gif_frame_past_pillows_bomb_limit_is_too_large_not_an_error(env, monk
 		env.api.prepare_picture(raw)
 
 
-
 def _control(disposal=0, delay=1):
 	"""A GIF's graphic control block: how a frame is cleared, and its delay in hundredths of a second."""
 	return b"!\xf9\x04" + bytes([disposal << 2]) + struct.pack("<H", delay) + b"\x00\x00"
@@ -1268,6 +1267,58 @@ def test_a_gif_that_plays_too_long_is_shortened_not_an_error(env):
 	assert again == [120, 240]
 
 
+def _netscape_then_terminator(head, first, later):
+	"""A GIF whose NETSCAPE2.0 block ends at once, with no loop count. On the first frame Pillow reads
+	one more sub-block after that block whatever it is, so it reads the terminator as that sub-block
+	and the next bytes, ``01 3B 00``, as one more: the ``;`` there, which a walk that stopped at the
+	terminator takes for the trailer, is inside a sub-block to Pillow, and the frames after it are
+	real."""
+	return (
+		head
+		+ b"!\xff\x0bNETSCAPE2.0\x00"
+		+ b"\x01;\x00"
+		+ _control()
+		+ first
+		+ _control(disposal=2)
+		+ later
+		+ b";"
+	)
+
+
+def test_a_gif_read_as_pillow_reads_it_after_a_netscape_block_with_no_loop(env, monkeypatch):
+	# A walk that stopped at the NETSCAPE block's terminator saw no frames here; Pillow saw two, the
+	# second 13,300 by 13,300 and cleared to the background, and prepare_picture went from 23 MB to
+	# 700 MB before anything refused it.
+	head, first = _small_gif()
+	raw = _netscape_then_terminator(head, first, _declared(0, 0, 13300, 13300))
+	assert len(raw) < 300
+	assert env.api._gif_canvases(raw) == [(2, 2), (13300, 13300)]
+	_no_pillow(monkeypatch)
+	with pytest.raises(ValidationError, match="too large"):
+		env.api.prepare_picture(raw)
+
+
+def test_a_gif_pillow_counts_differently_is_refused(env, monkeypatch):
+	# The measuring is a copy of Pillow's reading; should the two ever disagree, Pillow's own count, taken
+	# without decoding a frame, refuses the GIF before any frame after the first is read.
+	raw = animated_gif_with_extras()
+	assert len(env.api._gif_canvases(raw)) == 2
+	monkeypatch.setattr(env.api, "_gif_canvases", lambda content: [(20, 20)])
+	with pytest.raises(ValidationError, match="could not be read all the way through"):
+		env.api.prepare_picture(raw)
+
+
+def test_a_gif_that_ends_inside_a_frame_is_refused_in_words(env):
+	# Pillow raises IndexError reading these (the picture-data byte after a descriptor, or an
+	# extension's label), which reached the person as a server error.
+	head, first = _small_gif()
+	for tail in (b"," + struct.pack("<HHHH", 0, 0, 2, 2) + b"\x00", b"!"):
+		raw = head + _control() + first + tail
+		assert env.api._gif_canvases(raw) == [(2, 2)]
+		with pytest.raises(ValidationError, match="could not be read all the way through"):
+			env.api.prepare_picture(raw)
+
+
 def test_the_header_count_agrees_with_pillow(env):
 	# _gif_canvases walks the blocks as Pillow 13.0's GifImageFile._seek does. Each GIF here is read both
 	# ways: frame by frame, the canvas Pillow holds and the one the headers give must be the same.
@@ -1276,13 +1327,26 @@ def test_the_header_count_agrees_with_pillow(env):
 	head, first = _small_gif()
 	# Stray bytes before a frame, which Pillow skips, and a last frame that reaches past the canvas.
 	odd = head + b"\x00\x07" + _control() + first + _control() + _declared(5, 0, 3, 4) + b";"
-	for raw in (animated_gif_with_extras(), growing_gif(), growing_gif((300, 40), 5), odd):
+	# Pillow's own quirks: an extension whose first sub-block is empty (its terminator is read as that
+	# sub-block and what follows as more of them), and a NETSCAPE2.0 block with no loop count.
+	empty = (
+		head + b"!\xf9\x00" + b"\x01;\x00" + _control() + first + _control() + _declared(0, 0, 9, 9) + b";"
+	)
+	for raw in (
+		animated_gif_with_extras(),
+		growing_gif(),
+		growing_gif((300, 40), 5),
+		odd,
+		empty,
+		_netscape_then_terminator(head, first, _declared(0, 0, 300, 40)),
+	):
 		picture = Image.open(io.BytesIO(raw))
 		read = []
 		for index in range(picture.n_frames):
 			picture.seek(index)
 			read.append(picture.size)
 		assert env.api._gif_canvases(raw) == read
+
 
 def test_a_jpeg_holding_a_second_picture_is_a_jpeg(env):
 	# MPO: Pillow names a JPEG with a second picture in it (many phone and camera photos) "MPO".
