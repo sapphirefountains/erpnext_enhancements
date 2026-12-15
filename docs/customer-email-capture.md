@@ -304,9 +304,10 @@ logged (4.6) is also checked about once an hour while Gmail is closed.
   it answers which of those to check now and which it no longer watches. The add-on then reads only
   IDs that are on the list and look like Gmail thread IDs (sixteen hex digits), whatever ERPNext
   answers.
-- **How it runs.** With the box ticked, opening a kept-logged thread that is on the list, or the
-  home card while the list is not empty, makes one Apps Script time-driven trigger for that person,
-  `onWatchTick`, every hour (Google picks the minute). It runs in Google, as the person:
+- **How it runs.** With the box ticked, opening a kept-logged thread that is on the list makes one
+  Apps Script time-driven trigger for that person, `onWatchTick`, every hour (Google picks the
+  minute). The home card never makes it: it only says whether it runs. It runs in Google, as the
+  person:
   1. sends ERPNext its list (`watched`, with the person's own ID token). ERPNext answers with at most
      **20** of the person's own kept-logged threads among them, the least recently checked first. So
      50 threads take three runs;
@@ -327,19 +328,29 @@ logged (4.6) is also checked about once an hour while Gmail is closed.
   A thread is stamped when it is looked up, not when it is handed out, so the threads a run did not
   reach come first next time; and whatever the lookup answers, so a thread ERPNext refuses (more than
   100 emails, say) or fails on gives up its turn too. A thread deleted from Gmail, or with every email
-  in the Trash or Spam, ends its watch, so it stops holding a turn. One that fails (Gmail would not
-  hand it over, or ERPNext refused or failed it) waits for the next run; one that fails **three runs
-  in a row** while others work leaves the list, so it cannot write an Error Log every hour. It stays
-  kept logged when opened, and its card offers **Check it every hour too** again.
+  in the Trash or Spam, ends its watch, so it stops holding a turn. "Deleted" means Gmail's own
+  answer, "Requested entity was not found.", or an error whose HTTP code is 404, never "404" somewhere
+  in the text: a 403 names the Cloud project's number and a 429 a timestamp, and either can hold
+  those digits, which in the second version unwatched every thread at once. A thread whose
+  destination is out of reach (the person can no longer open the record, or it now belongs to another
+  Account) leaves the list without a failure: nothing could be logged there, and opening it shows
+  why. One that fails (Gmail would not hand it over, or ERPNext refused or failed it) waits for the
+  next run; one that fails **three runs in a row** leaves the list, so it cannot write an Error Log
+  every hour. While others work, every failure counts against the thread. In a run where every thread
+  failed, only ERPNext's refusal or failure of the thread itself does (`failed`, `too_many`): so a
+  list ERPNext refuses thread by thread empties in three runs, while an answer that is not ERPNext's,
+  a rate limit, `invalid_token` or a Gmail error counts only against the run. It stays kept logged
+  when opened, and its card offers **Check it every hour too** again.
 - **A closed record is skipped** (the operations manager's pick, 2026-12-15): an Opportunity that is
   Lost or Closed Won, or a Project that is Completed or Cancelled, by the same test the card's
-  "closed" uses. With nobody looking, the run reads and sends no body for it and logs nothing; the
+  "closed" uses. With nobody looking, the run decodes and sends no body for it and logs nothing; the
   new emails are not marked logged, and the watch and the list stay. It is not a failure, so it
   costs no strike and writes no Error Log, and the lookup still stamps the thread, so it gives up its
   turn. When the person opens the thread, the catch-up on open (4.6) still runs, with the card saying
   the record is closed, and they decide whether to stop. A record that reopens is checked hourly
   again. ERPNext enforces it too: an hourly `log` to a closed record lands nothing and answers `ok`
-  with `skipped: "closed"`.
+  with `skipped: "closed"`. It asks whether the record is closed only after the person may open it
+  and it is still the Account's; otherwise the log is refused and the watch ends, as on open.
 - **It deletes its own trigger** when ERPNext says there is nothing it may do: the box is unticked,
   capture is off for everyone or for the person, the person has no kept-logged thread on the list, or
   the sign-in is refused (`disabled`, `not_configured`, `unknown_client`, `wrong_domain`,
@@ -352,11 +363,13 @@ logged (4.6) is also checked about once an hour while Gmail is closed.
   resets the count. A run Google itself refuses, for a revoked grant say, never reaches the add-on's
   code, so the add-on cannot count it (section 8). **Stop** on the last thread, **Undo** that ends
   the last watch, and turning capture off in the panel delete it at once. Opening a kept-logged
-  thread on the list makes it again.
+  thread on the list makes it again, with a fresh count; the home card does not, so a lookup that
+  fails every hour is not restarted by every look at the sidebar.
 - **The card says so.** "…each time you open it, and about once an hour while Gmail is closed,
   unless the record is closed." On a closed record: "…each time you open it, but not hourly while the
   record is closed." It claims the hourly part only when the thread is on the list and the trigger
-  exists, so a person who has not granted the new scopes is told the truth.
+  exists, so a person who has not granted the new scopes is told the truth; the home card likewise.
+  It offers **Check it every hour too** only on a thread whose destination is in reach.
 - **Its first job is the TEST check** (section 7, "Trying the hourly check on TEST"). Whether
   `ScriptApp.getIdentityToken()` returns a token inside a time-driven trigger is not documented by
   Google. **Last Hourly Check** is the proof: ERPNext writes it only for a request whose ID token it
@@ -720,8 +733,9 @@ deploy `gmail_addon/appsscript.json` (nine scopes) before step 40 is done.**
     two scopes; with the box on prod still unticked, they see no change.
 42. **Prod.** Open **Email Capture Settings** on prod and tick **Check Kept-Logged Threads Every Hour**.
     This is the one prod write; it is yours to make. Each person's trigger is made the next time they
-    open a kept-logged thread on their list, or the home card. A thread kept logged before that offers
-    **Check it every hour too**: the hourly check reads it only once its person presses that.
+    open a kept-logged thread on their list (the home card does not make it). A thread kept logged
+    before that offers **Check it every hour too**: the hourly check reads it only once its person
+    presses that.
 43. **To turn it off for everyone again**, untick that box: each trigger deletes itself on its next run.
 
 **If the panel says "This add-on's client ID (…) is not in Email Capture Settings"**, paste that ID

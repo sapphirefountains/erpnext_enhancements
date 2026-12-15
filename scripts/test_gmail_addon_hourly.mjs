@@ -21,7 +21,13 @@
  *   watches;
  * - a thread ERPNext now skips ends its watch with nothing sent; a thread gone from Gmail, or wholly
  *   in the Trash or Spam, ends its watch; a closed record gets nothing hourly, keeps its watch and its
- *   place on the list, and is no failure, and a reopened one is logged again; a thread Gmail cannot read just now waits for the next run,
+ *   place on the list, and is no failure, and a reopened one is logged again; a thread whose
+ *   destination is out of reach leaves the list, and its card does not offer the hourly check;
+ * - only Gmail's own "Requested entity was not found." (or the error's code 404) ends a watch: a 403
+ *   or 429 whose text holds "404" is a failure that leaves it alone;
+ * - in a run where every thread failed, ERPNext's refusal of a thread itself still counts against
+ *   that thread, so such a list shrinks; http_*, rate_limited, invalid_token and Gmail errors do not;
+ * - the home card never makes the trigger; opening a kept-logged thread on the list does; a thread Gmail cannot read just now waits for the next run,
  *   and one that fails three runs in a row while others work leaves the list;
  * - Gmail API messages are read as GmailApp would give them: headers, the date, HTML or plain text
  *   (in its charset, base64url without padding, inline or by attachmentId), attachments;
@@ -193,12 +199,14 @@ const THREADS = {
 let gmailCalls = [];
 let gmailOff = false; // the Gmail API not enabled in the Cloud project: every read throws
 let attachmentsFail = false; // a large body or file Gmail will not hand over just now
+let gmailThrows = {}; // thread ID -> the error Gmail throws for it
 const Gmail = {
 	Users: {
 		Threads: {
 			get(user, id, opts) {
 				gmailCalls.push(["Threads.get", user, id, opts && opts.format]);
 				if (gmailOff) throw new Error("GoogleJsonResponseException: Gmail API has not been used in project 123 before or it is disabled.");
+				if (gmailThrows[id]) throw gmailThrows[id];
 				if (id === BROKEN) throw new Error("Service unavailable. Try again later.");
 				if (!THREADS[id]) throw new Error("GoogleJsonResponseException: API call to gmail.users.threads.get failed with error: Requested entity was not found.");
 				return JSON.parse(JSON.stringify(THREADS[id]));
@@ -362,14 +370,26 @@ assert.equal(addon.allowHourly_("../../users/me"), false);
 userProps.hourly_threads = JSON.stringify([OPEN, "not-a-thread", 7]);
 assert.deepEqual(plain(addon.hourlyThreads_()), [OPEN], "and only those survive a read");
 
-// The home card: the trigger, the sentence, and each Stop names its thread.
+// The home card never makes the trigger: after it removed itself (three failed runs), a look at the
+// sidebar must not start three more. It says the hourly part only while the trigger is there, and
+// each Stop names its thread.
 allow(OPEN);
 triggers = [];
 reset();
 card = addon.onHomepage({});
-assert.deepEqual(made, [["onWatchTick", 1]]);
+assert.deepEqual(made, [], "the home card makes no trigger");
+assert.ok(texts(card).includes("<i>Kept logged when you open the thread in Gmail.</i>"), "and claims nothing hourly without one");
+triggers = [trigger()];
+reset();
+card = addon.onHomepage({});
+assert.deepEqual(made, []);
 assert.ok(texts(card).includes("<i>Kept logged when you open the thread, and about once an hour for the threads you allowed it on, while their record is open.</i>"));
 assert.deepEqual(buttons(card).find((b) => b.fn === "onUnwatch").params, { home: "1", watch: WATCH.name, thread: OPEN });
+// Opening a kept-logged thread on the list is what makes it again.
+triggers = [];
+reset();
+addon.onGmailMessageOpen(event());
+assert.deepEqual(made, [["onWatchTick", 1]]);
 allow();
 triggers = [];
 reset();
@@ -666,6 +686,128 @@ assert.ok(
 answers.lookup = lookup({ hourly: true, watch: { ...WATCH, target: null } });
 card = addon.onGmailMessageOpen(event())[0];
 assert.ok(texts(card).includes("Keep logging is on: new emails on this thread are logged to Acme Fountains each time you open it, and about once an hour while Gmail is closed."));
+
+// --- 4c. a list where every thread fails for its own reason shrinks --------------------------------
+
+// One listed thread whose lookup ERPNext fails: every run fails, so the run count reaches three and
+// the trigger goes, and the thread's own count reaches three in the same runs, so it leaves the list.
+// The home card then has nothing to re-arm: no Error Log every hour, nor three per sidebar open.
+const FAILS = { ok: false, error: "failed", message: "Something went wrong in ERPNext." };
+allow(TA);
+delete userProps.hourly_failures;
+delete userProps.hourly_thread_failures;
+triggers = [trigger()];
+answers = { watched: RUN({ total: 1, threads: [{ thread_id: TA }] }), lookup: FAILS, mine: HOME({ hourly: true }) };
+addon.onWatchTick();
+assert.deepEqual(JSON.parse(userProps.hourly_thread_failures), { [TA]: 1 }, "ERPNext's refusal of the thread counts against it");
+assert.equal(userProps.hourly_failures, "1", "and the run counts as failed");
+addon.onWatchTick();
+addon.onWatchTick();
+assert.deepEqual(allowed(), [], "it leaves the list");
+assert.equal(triggers.length, 0, "and the trigger goes");
+reset();
+addon.onHomepage({});
+assert.deepEqual(made, [], "a look at the sidebar does not start it again");
+// Two threads ERPNext refuses for their own reason (more than 100 emails each): the same.
+allow(TA, TB);
+delete userProps.hourly_failures;
+triggers = [trigger()];
+answers = { watched: RUN(), lookup: { ok: false, error: "too_many", message: "This thread has more than 100 emails." } };
+addon.onWatchTick();
+addon.onWatchTick();
+addon.onWatchTick();
+assert.deepEqual(allowed(), [], "both leave the list");
+assert.equal(userProps.hourly_thread_failures, undefined);
+// What says nothing about the thread costs it nothing, even when every thread fails: an answer that
+// is not ERPNext's, a rate limit, a sign-in that may pass, a Gmail error.
+for (const answer of [
+	{ ok: false, error: "http_502", message: "ERPNext answered 502." },
+	{ ok: false, error: "rate_limited", message: "Too many requests." },
+	{ ok: false, error: "invalid_token", message: "Your Google sign-in could not be checked." },
+]) {
+	allow(TA, TB);
+	delete userProps.hourly_failures;
+	triggers = [trigger()];
+	answers = { watched: RUN(), lookup: answer };
+	addon.onWatchTick();
+	addon.onWatchTick();
+	addon.onWatchTick();
+	assert.equal(triggers.length, 0, answer.error);
+	assert.deepEqual(allowed(), [TA, TB], `${answer.error} takes no thread off the list`);
+	assert.equal(userProps.hourly_thread_failures, undefined, answer.error);
+}
+// A log ERPNext fails is the thread's own too; a body Gmail will not hand over is not.
+allow(TA);
+delete userProps.hourly_failures;
+triggers = [trigger()];
+answers = { watched: RUN({ total: 1, threads: [{ thread_id: TA }] }), lookup: lookup({ hourly: true, new_count: 1, messages: NEW_IN_TA }), log: FAILS };
+addon.onWatchTick();
+assert.deepEqual(JSON.parse(userProps.hourly_thread_failures), { [TA]: 1 });
+delete userProps.hourly_thread_failures;
+attachmentsFail = true;
+addon.onWatchTick();
+attachmentsFail = false;
+assert.equal(userProps.hourly_thread_failures, undefined);
+
+// --- 4d. only Gmail's own "not found" ends a watch ------------------------------------------------
+
+// A 403 names the Cloud project and a 429 a timestamp, and either can hold "404": a substring test
+// unwatched every thread in one run. Those are failures that leave the watch alone.
+const gmailError = (message, code) => Object.assign(new Error(message), code ? { details: { code, message } } : {});
+allow(TA, TB);
+delete userProps.hourly_failures;
+delete userProps.hourly_thread_failures;
+triggers = [trigger()];
+gmailThrows = {
+	[TA]: gmailError("GoogleJsonResponseException: API call to gmail.users.threads.get failed with error: Gmail API has not been used in project 840404123456 before or it is disabled.", 403),
+	[TB]: gmailError("GoogleJsonResponseException: API call to gmail.users.threads.get failed with error: Quota exceeded for quota metric 'Queries' at 1734300404000.", 429),
+};
+answers = { watched: RUN(), lookup: lookup({ hourly: true }), unwatch: () => assert.fail("a 403 or 429 is not a thread gone from Gmail") };
+reset();
+addon.onWatchTick();
+assert.deepEqual(actions(), ["watched"]);
+assert.deepEqual(allowed(), [TA, TB], "both stay on the list");
+assert.equal(userProps.hourly_failures, "1");
+// Gone, by Gmail's own words or by the error's HTTP code.
+for (const err of [
+	gmailError("GoogleJsonResponseException: API call to gmail.users.threads.get failed with error: Requested entity was not found."),
+	gmailError("GoogleJsonResponseException: API call to gmail.users.threads.get failed with error: Not Found", 404),
+]) {
+	allow(TA);
+	gmailThrows = { [TA]: err };
+	answers = { watched: RUN({ total: 1, threads: [{ thread_id: TA }] }), unwatch: { ok: true, stopped: 1, remaining_watches: 1 } };
+	reset();
+	addon.onWatchTick();
+	assert.deepEqual(actions(), ["watched", "unwatch"], err.message);
+	assert.deepEqual(allowed(), []);
+}
+gmailThrows = {};
+
+// --- 4e. a destination out of reach leaves the list ---------------------------------------------------
+
+// The person can no longer open the record, or it now belongs to another Account: nothing can be
+// logged there, so the thread is not read every hour for nothing. The watch stays (no unwatch), and
+// it is no failure. Its card does not offer "Check it every hour too" while it is out of reach.
+for (const watch of [{ ...WATCH, target: null, reachable: false }, { ...WATCH, account: null, target: null, reachable: false }]) {
+	allow(TA, TB);
+	delete userProps.hourly_failures;
+	triggers = [trigger()];
+	answers = { watched: RUN(), lookup: (p) => lookup({ hourly: true, watch: p.thread_id === TA ? watch : WATCH }) };
+	reset();
+	addon.onWatchTick();
+	assert.deepEqual(actions(), ["watched", "lookup", "lookup"]);
+	assert.deepEqual(allowed(), [TB]);
+	assert.equal(userProps.hourly_failures, undefined);
+	assert.equal(userProps.hourly_thread_failures, undefined);
+	assert.ok(logs.includes("Keep logging, hourly: a thread's destination is out of reach, so it leaves the hourly list."));
+}
+allow();
+answers = { lookup: lookup({ hourly: true, watch: { ...WATCH, target: null, reachable: false } }), mine: HOME({ hourly: true }) };
+card = addon.onGmailMessageOpen(event())[0];
+assert.ok(!hasButton(card, "onHourly"), "no hourly offer for a thread out of reach");
+answers.lookup = lookup({ hourly: true });
+card = addon.onGmailMessageOpen(event())[0];
+assert.ok(hasButton(card, "onHourly"), "back in reach, it is offered again");
 
 // --- 5. the trigger deletes itself when there is nothing it may do, or it keeps failing ------------
 

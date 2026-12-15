@@ -3448,6 +3448,18 @@ def test_a_closed_record_the_person_cannot_open_is_refused_hourly_as_on_open(env
 	assert _inserts(kept, "Communication") == []
 
 
+def test_a_closed_record_now_another_accounts_is_refused_hourly_as_on_open(env, kept):
+	"""Ownership is checked before closed: a closed record that moved to another Account is not a
+	quiet skip that keeps the watch for ever, but the refusal a catch-up on open gives, and the watch
+	ends (third review of #1636)."""
+	kept.add_watch(STAFF, "t1")
+	kept.statuses["PRJ-00001"] = "Completed"
+	kept.belongs["PRJ-00001"] = "GLOBEX"
+	out = env.capture.log_watched(STAFF, _settings_cfg(env, watch_hourly=True), "t1", _thread(), hourly=True)
+	assert "skipped" not in out and out["stopped"] == "wrong_account" and kept.watches == {}
+	assert _inserts(kept, "Communication") == []
+
+
 def test_the_cards_say_whether_the_hourly_check_is_on(env, kept):
 	kept.add_watch(STAFF, "t1")
 	assert env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())["hourly"] is False

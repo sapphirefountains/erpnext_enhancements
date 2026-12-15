@@ -46,11 +46,13 @@
  *   Gmail thread IDs, through the Gmail API (Users.Threads.get, and Users.Messages.Attachments.get
  *   for files and large bodies). New emails are logged as opening the thread would; drafts, Trash and
  *   Spam are left out, and so is a thread whose record is closed (nothing is sent; the watch stays,
- *   so opening the thread still catches up, and a record that reopens is checked again). The trigger deletes itself when ERPNext says there is nothing it may do, when
- *   the list is empty, and after TICK_MAX_FAILURES failed runs in a row, a run in which every thread
- *   failed included; a thread that fails that many runs in a row on its own leaves the list.
- *   Opening a kept-logged thread makes the trigger again. Without the script.scriptapp scope no
- *   trigger is made and nothing changes.
+ *   so opening the thread still catches up, and a record that reopens is checked again). A thread
+ *   whose destination is out of the person's reach leaves the list. The trigger deletes itself when
+ *   ERPNext says there is nothing it may do, when the list is empty, and after TICK_MAX_FAILURES
+ *   failed runs in a row, a run in which every thread failed included; a thread that fails that many
+ *   runs in a row leaves the list (in a run where all failed, only for ERPNext's refusal of that
+ *   thread itself). Opening a kept-logged thread on the list makes the trigger again; the home card
+ *   never does. Without the script.scriptapp scope no trigger is made and nothing changes.
  * - Any site but prod is named in every card's header, so a tester left in TEST_SITE_USERS sees it.
  * - The ERPNext site is https://erp.sapphirefountains.com unless the script property ERP_URL
  *   names another (the TEST site, for a test deployment). Both are in appsscript.json's
@@ -526,7 +528,7 @@ function catchUp_(thread, r, opts) {
   var fresh = freshIds_(r);
   if (!Object.keys(fresh).length) return { notice: "", changed: false, error: "", logged: 0 };
   // Nobody is looking during an hourly run, so it never logs to a closed record (the operations
-  // manager, 2026-12-15): no body is read or sent, nothing is marked logged, and the watch stays. On
+  // manager, 2026-12-15): no body is decoded or sent, nothing is marked logged, and the watch stays. On
   // open the card says the record is closed and the person decides; a record that reopens is checked
   // again. Not a failure: ERPNext refuses such a log with an ok too.
   if (opts.hourly && r.watch.target && r.watch.target.open === false) {
@@ -745,7 +747,7 @@ function logStateSection_(r, account) {
   if (r.watch) {
     buttons.addButton(button_("Stop keeping it logged", "onUnwatch", { account: account || "" }));
     // Kept logged before the hourly check existed: only the person's own click lets it read the thread.
-    if (r.hourly && !r.watch.allowed) buttons.addButton(button_("Check it every hour too", "onHourly", { account: account || "" }));
+    if (r.hourly && !r.watch.allowed && r.watch.reachable !== false) buttons.addButton(button_("Check it every hour too", "onHourly", { account: account || "" }));
   } else if (r.mine_count && !r.new_count) {
     buttons.addButton(button_("Keep logging new emails", "onWatch", { account: account || "" }));
   }
@@ -916,7 +918,10 @@ function homeCard_(notice) {
           .setButton(button_("Stop", "onUnwatch", { home: "1", watch: w.name, thread: w.thread_id || "" }))
       );
     });
-    var hourly = r.hourly && hourlyThreads_().length && ensureWatchTrigger_();
+    // The home card only says whether the trigger is there; it never makes one. After the trigger
+    // removed itself (three failed runs), a look at the sidebar must not start three more: only
+    // opening a kept-logged thread on the list, or the person's own click, makes it again.
+    var hourly = r.hourly && hourlyThreads_().length && hasWatchTrigger_();
     kept.addWidget(
       text_(
         hourly
@@ -1171,6 +1176,7 @@ function watchTick_() {
   var checked = 0;
   var logged = 0;
   var failed = [];
+  var own = [];
   var worked = [];
   for (var i = 0; i < threads.length; i++) {
     if ((Date.now() - started) / 1000 > WATCH_TICK_SECONDS) break;
@@ -1183,15 +1189,19 @@ function watchTick_() {
     checked++;
     logged += outcome.logged;
     (outcome.failed ? failed : worked).push(threads[i].thread_id);
+    if (outcome.own) own.push(threads[i].thread_id);
   }
   console.log(
     "Keep logging, hourly: checked " + checked + " of " + threads.length + " threads, logged " + plural_(logged, "email") +
       (failed.length ? ", " + failed.length + " failed" : "") + "."
   );
   if (checked && failed.length === checked) {
-    // Nothing worked: the Gmail API off, a sign-in ERPNext refuses, ERPNext failing. One strike for
-    // the run, and none for its threads, which are not what is broken.
+    // Nothing worked. One strike for the run. A thread ERPNext refused or failed on its own account
+    // (more than 100 emails, an error in ERPNext) still gets its own strike, or a list where every
+    // thread fails for its own reason would never shrink. Not for what says nothing about the thread:
+    // the Gmail API off, a sign-in or rate refusal, an answer that is not ERPNext's.
     console.log("Keep logging, hourly: every thread it tried failed, so the run counts as failed.");
+    countThreadFailures_(own, []);
     return "failed";
   }
   countThreadFailures_(failed, worked);
@@ -1236,29 +1246,38 @@ function threadFailures_() {
 }
 
 /**
- * One kept-logged thread of an hourly run: ``{logged, fatal, failed}``, ``fatal`` an error code or "",
- * ``failed`` when Gmail would not hand it over or ERPNext refused or failed it. A thread deleted from
- * Gmail, or with every email in the Trash or Spam, ends its watch, so it stops holding a turn.
+ * One kept-logged thread of an hourly run: ``{logged, fatal, failed, own}``, ``fatal`` an error code
+ * or "", ``failed`` when Gmail would not hand it over or ERPNext refused or failed it, ``own`` when
+ * that failure was ERPNext's answer about this thread (ownError_). A thread deleted from Gmail, or
+ * with every email in the Trash or Spam, ends its watch, so it stops holding a turn; one whose
+ * destination is out of the person's reach leaves the hourly list.
  */
 function tickThread_(threadId, started) {
   var thread;
   try {
     thread = apiThread_(threadId);
   } catch (err) {
-    if (/not found|404/i.test(String(err))) return endGoneThread_(threadId, "it is no longer in Gmail");
+    if (threadGone_(err)) return endGoneThread_(threadId, "it is no longer in Gmail");
     console.log("Keep logging, hourly: a thread could not be read from Gmail: " + err);
-    return { logged: 0, fatal: "", failed: true };
+    return { logged: 0, fatal: "", failed: true, own: false };
   }
   if (!thread.messages.length) return endGoneThread_(threadId, "every email of it is in the Trash or Spam");
   var r = call_("lookup", { thread_id: thread.id, messages: thread.messages, account: null, hourly: 1 });
   if (!r.ok) {
     var fatal = TICK_FATAL.indexOf(r.error) >= 0 ? r.error : "";
     if (!fatal) console.log("Keep logging, hourly: ERPNext answered " + r.error + " for a thread.");
-    return { logged: 0, fatal: fatal, failed: !fatal };
+    return { logged: 0, fatal: fatal, failed: !fatal, own: !fatal && ownError_(r.error) };
   }
   if (!r.watch) {
     forgetHourly_(threadId);
-    return { logged: 0, fatal: "", failed: false };
+    return { logged: 0, fatal: "", failed: false, own: false };
+  }
+  if (!r.watch.account || r.watch.reachable === false) {
+    // Nothing can be logged there until the person acts on the card (4.6), so reading it every hour
+    // gains nothing. It leaves the list; the watch stays, and opening the thread says why.
+    forgetHourly_(threadId);
+    console.log("Keep logging, hourly: a thread's destination is out of reach, so it leaves the hourly list.");
+    return { logged: 0, fatal: "", failed: false, own: false };
   }
   var left = WATCH_TICK_SECONDS - (Date.now() - started) / 1000 - 5;
   var caught;
@@ -1267,11 +1286,12 @@ function tickThread_(threadId, started) {
   } catch (err) {
     // A body Gmail would not hand over: nothing of this thread was logged, so the next run tries again.
     console.log("Keep logging, hourly: a thread's new emails could not be read: " + err);
-    return { logged: 0, fatal: "", failed: true };
+    return { logged: 0, fatal: "", failed: true, own: false };
   }
   if (caught.notice) console.log("Keep logging, hourly: " + caught.notice);
   var fatal = TICK_FATAL.indexOf(caught.error) >= 0 ? caught.error : "";
-  return { logged: caught.logged, fatal: fatal, failed: !!caught.error && !fatal };
+  var failed = !!caught.error && !fatal;
+  return { logged: caught.logged, fatal: fatal, failed: failed, own: failed && ownError_(caught.error) };
 }
 
 function endGoneThread_(threadId, why) {
@@ -1279,7 +1299,28 @@ function endGoneThread_(threadId, why) {
   var r = call_("unwatch", { thread_id: threadId });
   console.log("Keep logging, hourly: a thread is no longer kept logged: " + why + ".");
   var fatal = !r.ok && TICK_FATAL.indexOf(r.error) >= 0 ? r.error : "";
-  return { logged: 0, fatal: fatal, failed: !r.ok && !fatal };
+  return { logged: 0, fatal: fatal, failed: !r.ok && !fatal, own: false };
+}
+
+/**
+ * Whether an ERPNext error code is about the thread itself (more than 100 emails, an error in ERPNext
+ * on it), not about reaching ERPNext: a sign-in that may pass (invalid_token), a rate limit, or an
+ * answer that is not ERPNext's (http_*). Only the former counts against the thread in a run where
+ * every thread failed.
+ */
+function ownError_(code) {
+  return !!code && code !== "invalid_token" && code !== "rate_limited" && !/^http_/.test(String(code));
+}
+
+/**
+ * Whether a Gmail API error says the thread is gone: Gmail's own "Requested entity was not found.",
+ * or the error's HTTP code 404. Never "404" anywhere in the text: a 403's Cloud project number or a
+ * 429's timestamp can hold it, and a false "gone" ends the watch.
+ */
+function threadGone_(err) {
+  var details = err && err.details;
+  if (details && Number(details.code) === 404) return true;
+  return /Requested entity was not found\./.test(String((err && err.message) || err));
 }
 
 /**
@@ -1414,6 +1455,15 @@ function ensureWatchTrigger_() {
     return true;
   } catch (err) {
     console.log("Keep logging, hourly: no trigger: " + err);
+    return false;
+  }
+}
+
+/** Whether this person's hourly trigger exists. Makes nothing. */
+function hasWatchTrigger_() {
+  try {
+    return ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === "onWatchTick"; });
+  } catch (err) {
     return false;
   }
 }

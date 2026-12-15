@@ -49,8 +49,10 @@ placeholder until merge.
   verified gets this far, so the stamp is also the TEST check's proof that
   `ScriptApp.getIdentityToken()` works inside a time-driven trigger, which Google does not document.
 - **The add-on's hourly trigger**, `onWatchTick`: one per person, `everyHours(1)`, made when the box is
-  on and the person opens a kept-logged thread on their list, or the home card while the list is not
-  empty. Each run sends `watched` its list, reads only IDs that are on it and look like Gmail's,
+  on and the person opens a kept-logged thread on their list. The home card never makes it: it says
+  only whether it runs (third review of #1636: the home card re-armed a trigger that had just deleted
+  itself after three failed runs, so a lookup ERPNext failed every hour restarted on every look at the
+  sidebar). Each run sends `watched` its list, reads only IDs that are on it and look like Gmail's,
   whatever ERPNext answers, through the Gmail API advanced service (`Users.Threads.get`; files and
   large bodies through `Users.Messages.Attachments.get`), asks `lookup` which emails are new, and goes
   through the same catch-up as opening the thread (`catchUp_`): bodies only for emails marked new and
@@ -70,24 +72,41 @@ placeholder until merge.
   the Cloud project every read throws, and the second review of #1636 found each such run counted as
   working, firing the trigger every hour forever. Review found the first version deleted it only on a few ERPNext
   refusals, so a lasting 403 or a throwing `getIdentityToken()` would have fired it every hour forever,
-  out of reach of the box. Opening a kept-logged thread makes it again, with a fresh count. `unwatch`
+  out of reach of the box. Opening a kept-logged thread on the list makes it again, with a fresh
+  count. `unwatch`
   and `undo` report `remaining_watches`, and the add-on deletes the trigger and empties the list at 0,
   as it does when the person turns capture off.
 - **A thread deleted from Gmail, or with every email in the Trash or Spam, ends its watch**
-  (`unwatch`) and leaves the list, so it no longer holds one of the run's twenty turns forever. A
-  thread Gmail cannot read just then, or whose lookup or log ERPNext refuses or fails, waits for the
-  next run; **one that fails three runs in a row while others work leaves the list** (count in
-  `hourly_thread_failures`), so it does not write an Error Log every hour. It stays kept logged, and
-  opening it still catches up.
+  (`unwatch`) and leaves the list, so it no longer holds one of the run's twenty turns forever.
+  Deleted means Gmail's own "Requested entity was not found." or an error whose code is 404
+  (`threadGone_`). The third review of #1636 found the second version matched `/not found|404/i`
+  anywhere in the error, so a 403 naming a Cloud project number such as 840404123456 (or a 429 with a
+  timestamp holding those digits) would have unwatched every thread in one run. A thread Gmail cannot
+  read just then, or whose lookup or log ERPNext refuses or fails, waits for the next run; **one that
+  fails three runs in a row leaves the list** (count in `hourly_thread_failures`), so it does not
+  write an Error Log every hour. It stays kept logged, and opening it still catches up. While other
+  threads work, every failure counts against the thread. In a run where every thread failed, only
+  ERPNext's refusal or failure of that thread itself counts (`ownError_`: `failed`, `too_many` and
+  the like), so a list ERPNext refuses thread by thread empties in three runs; an answer that is not
+  ERPNext's (`http_*`), `rate_limited`, `invalid_token` and a Gmail error count only against the run.
+  The third review found that in the second version such a run counted against no thread, so the
+  list never shrank.
+- **A thread whose destination is out of reach leaves the list** (third review of #1636): when the
+  person can no longer open the record, or it now belongs to another Account, the lookup says so
+  (`reachable: false`), nothing could be logged there, and reading the thread every hour would be for
+  nothing. The watch stays and it is no failure; opening the thread shows why, and its card does not
+  offer **Check it every hour too** while it is out of reach.
 - **A closed record is skipped by the hourly check** (the operations manager's pick, 2026-12-15): an
   Opportunity that is Lost or Closed Won, or a Project that is Completed or Cancelled, by the test the
-  card's "closed" uses (`rules.is_open`). With nobody looking, the run reads and sends no body for
+  card's "closed" uses (`rules.is_open`). With nobody looking, the run decodes and sends no body for
   it, logs nothing, and marks nothing logged; the watch and the list stay, and it is no failure (no
   strike, no Error Log). Its lookup still stamps **Last Hourly Check**, so it gives up its turn.
   Opening the thread still catches up, as in v1.928.0, with the card saying the record is closed; a
   record that reopens is checked hourly again. ERPNext holds the line too: `log_watched(...,
   hourly=True)` to a closed record the person can read lands nothing and answers `ok` with `skipped:
-  "closed"` (one they can no longer read is refused and ends the watch, as on open).
+  "closed"`. It asks whether the record is closed only after `can_read` and `target_belongs` pass
+  (third review of #1636), so one they can no longer read, or one now another Account's, is refused
+  and ends the watch, as on open, rather than skipped quietly for ever.
 - **`TEST_SITE_USERS`**, a script property: the Google addresses it lists use TEST, everyone else
   stays on `ERP_URL` or prod. Script properties are shared by every deployment, so `ERP_URL` cannot
   point one tester at TEST. **Every card of an add-on pointed anywhere but prod names the site in
@@ -99,7 +118,7 @@ placeholder until merge.
   seven-scope manifest to paste.
 - `scripts/test_gmail_addon_hourly.mjs` runs the real `Code.gs` against a fake Gmail API, trigger
   service, user properties and ERPNext, in its own CI step; the shared harness gained a thread ID and
-  a real user-properties store. The pytest suite gains 19 tests, including ones that fail the build
+  a real user-properties store. The pytest suite gains 20 tests, including ones that fail the build
   if `Code.gs` makes any Gmail API call other than the two above, or writes the list from anywhere but
   the three clicks.
 
@@ -115,7 +134,7 @@ placeholder until merge.
 - The card says "…and about once an hour while Gmail is closed, unless the record is closed" only
   when the thread is on the list and the person's trigger exists, so someone who has not granted the
   new scopes is not told it runs. On a closed record it says "…but not hourly while the record is
-  closed", and the home card says "while their record is open".
+  closed", and the home card says "while their record is open", only while the trigger exists.
 - `mine` returns each watch's `thread_id`, so the home card's **Stop** takes the thread off the list
   too.
 - The manifest test's word check for `headers` now looks for a `headers:` request option, because the

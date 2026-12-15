@@ -1592,6 +1592,7 @@ def log_watched(user, cfg, thread_id, messages, hourly=False):
 		hourly
 		and target
 		and can_read(target["doctype"], target["name"], user)
+		and target_belongs(target["doctype"], target["name"], where["account"])
 		and not _record_state(target)[1]
 	):
 		# The hourly run never logs to a closed record (the operations manager's pick, 2026-12-15): no
@@ -1599,7 +1600,8 @@ def log_watched(user, cfg, thread_id, messages, hourly=False):
 		# the watch stays, so opening the thread still catches up, where the card says the record is
 		# closed and the person decides, and a record that reopens is checked hourly again. An ``ok``,
 		# not a refusal: the add-on counts a refusal as a failed thread. (A record the person can no
-		# longer open falls through to log_thread, which refuses it and ends the watch, as on open.)
+		# longer open, or one now another Account's, falls through to log_thread, which refuses it and
+		# ends the watch, as on open.)
 		return {"ok": True, "skipped": "closed", "results": [], "logged": 0, "landed_on": None}
 	try:
 		out = log_thread(user, cfg, thread_id, messages, where["account"], target, watched=True)
