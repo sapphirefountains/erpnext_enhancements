@@ -422,8 +422,9 @@ MAX_WATCHES = 50
 WATCH_RUN_CAP = 20
 
 #: A Gmail thread ID the hourly check may be asked to read (v1.929.0): sixteen lowercase hex digits,
-#: which every Gmail thread ID since 2004 is. The add-on applies the same pattern.
-HOURLY_THREAD_ID = re.compile(r"^[0-9a-f]{16}$")
+#: which every Gmail thread ID since 2004 is. The add-on applies the same pattern. Matched with
+#: ``fullmatch``: ``match`` with ``$`` also accepts a trailing newline.
+HOURLY_THREAD_ID = re.compile(r"[0-9a-f]{16}")
 
 
 def hourly_thread_ids(value):
@@ -434,7 +435,7 @@ def hourly_thread_ids(value):
 		return []
 	out = []
 	for item in value:
-		if isinstance(item, str) and HOURLY_THREAD_ID.match(item) and item not in out:
+		if isinstance(item, str) and HOURLY_THREAD_ID.fullmatch(item) and item not in out:
 			out.append(item)
 			if len(out) >= MAX_WATCHES:
 				break

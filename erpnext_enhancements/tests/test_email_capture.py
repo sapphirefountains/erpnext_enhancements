@@ -3242,6 +3242,8 @@ def _hex(i):
 def test_the_hourly_list_keeps_only_gmail_thread_ids(rules):
 	a, b = _hex(1), _hex(2)
 	assert rules.hourly_thread_ids([a, b, a, "t1", "../me", a.upper(), 7, None, a + "0"]) == [a, b]
+	# The whole string, not a prefix: a regex "$" also matches before a final newline.
+	assert rules.hourly_thread_ids([a + "\n", "\n" + a, a + " "]) == []
 	assert rules.hourly_thread_ids(None) == [] and rules.hourly_thread_ids(a) == [], "a list or nothing"
 	assert len(rules.hourly_thread_ids([_hex(i) for i in range(80)])) == rules.MAX_WATCHES
 
@@ -3394,6 +3396,64 @@ def test_the_endpoint_routes_the_hourly_check(env, monkeypatch):
 	]
 
 
+def test_a_refused_or_failed_hourly_lookup_still_stamps_its_thread(env, monkeypatch):
+	"""A thread ERPNext refuses every hour (more than 100 emails, say) or fails on would keep its old
+	stamp and hold the first place of every run. The stamp is written after the rollback, so it stays;
+	and a stamp that fails changes nothing about the answer."""
+	cfg = _settings_cfg(env, watch_hourly=True)
+	monkeypatch.setattr(env.capture, "load_config", lambda: cfg)
+	monkeypatch.setattr(env.capture, "identify", lambda token, c: STAFF)
+	order = []
+	env.frappe.db.rollback = lambda *a, **k: order.append("rollback")
+	env.frappe.log_error = lambda *a, **k: order.append("log")
+	monkeypatch.setattr(
+		env.capture, "mark_hourly_check", lambda user, c, t: order.append(("stamp", user, c is cfg, t))
+	)
+	hourly = {"thread_id": _hex(1), "messages": [], "hourly": 1}
+	for exc, code, before in [
+		(env.capture.CaptureRefused("too_many", "This thread has more than 100 emails."), "too_many", []),
+		(KeyError("subject"), "failed", ["log"]),
+		(env.frappe.ValidationError("bad"), "invalid", ["log"]),
+	]:
+
+		def boom(*a, _exc=exc, **k):
+			raise _exc
+
+		monkeypatch.setattr(env.capture, "describe", boom)
+		order.clear()
+		assert env.api.addon("lookup", "tok", hourly)["error"] == code
+		assert order == ["rollback", *before, ("stamp", STAFF, True, _hex(1))], code
+	# Not the hourly trigger's lookup: nothing is stamped.
+	order.clear()
+	env.api.addon("lookup", "tok", {"thread_id": _hex(1), "messages": []})
+	assert order == ["rollback", "log"]
+
+	# Nobody signed in, or over the person's rate: nothing is stamped either.
+	def unverified(*a, **k):
+		raise env.rules.IdentityRefused("unverified", "Your Google sign-in could not be checked.")
+
+	def too_fast(*a, **k):
+		raise env.frappe.RateLimitExceededError("slow down")
+
+	for target, name, refuse in [
+		(env.capture, "identify", unverified),
+		(env.api, "enforce_user_rate", too_fast),
+	]:
+		with monkeypatch.context() as m:
+			m.setattr(target, name, refuse)
+			order.clear()
+			assert env.api.addon("lookup", "tok", hourly)["ok"] is False
+			assert order == ["rollback"], name
+	# A stamp that fails is swallowed: the lookup's own answer goes back.
+	monkeypatch.setattr(env.capture, "describe", lambda *a, **k: {"ok": True, "new_count": 0})
+
+	def stamp_fails(*a, **k):
+		raise env.frappe.ValidationError("row gone")
+
+	monkeypatch.setattr(env.capture, "mark_hourly_check", stamp_fails)
+	assert env.api.addon("lookup", "tok", hourly) == {"ok": True, "new_count": 0}
+
+
 def test_the_add_on_without_the_hourly_check_is_the_same_manifest_minus_its_scopes():
 	"""``appsscript.before-hourly.json`` is what the Apps Script project runs until the admin has
 	accepted the two new scopes (docs section 7): deploying the full manifest before that would ask
@@ -3429,7 +3489,13 @@ def test_the_hourly_list_is_the_persons_own():
 	tick = bare.split("function watchTick_(", 1)[1].split("\nfunction ", 1)[0]
 	assert 'call_("watched", { thread_ids: allowed })' in tick
 	assert "allowed.indexOf(x.thread_id) >= 0" in tick and "HOURLY_THREAD_ID.test(" in tick
-	assert '"unverified"' in bare.split("var TICK_FATAL", 1)[1].split("\n", 1)[0]
+	fatal = bare.split("var TICK_FATAL", 1)[1].split("\n", 1)[0]
+	assert '"unverified"' in fatal
+	# A token Google's certificates or a deploy's cache flush refused once is one strike, not the end.
+	assert '"invalid_token"' not in fatal
+	# Spam is never read into a log: a spoofed reply must not land on a record.
+	api_thread = bare.split("function apiThread_(", 1)[1].split("\nfunction ", 1)[0]
+	assert "!m.isDraft() && !m.isInTrash() && !m.isSpam()" in api_thread
 
 
 def test_the_hourly_check_reads_only_threads_on_the_persons_list():

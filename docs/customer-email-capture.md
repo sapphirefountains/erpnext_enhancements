@@ -293,8 +293,11 @@ logged (4.6) is also checked about once an hour while Gmail is closed.
   Apps Script user properties, the list of threads the hourly check may read. Only the person's own
   click puts a thread on it, always the thread open in Gmail: **Keep logging** (the tick by **Log**,
   or the button), or **Check it every hour too**, which the card offers on a thread kept logged before
-  v1.929.0 reached their add-on. **Stop**, **Undo** that ends the watch, a watch that ends at log
-  time, and turning capture off take threads off it. ERPNext is sent the list and can only narrow it:
+  v1.929.0 reached their add-on. **Stop**, **Undo** on the thread, and the person's own **Turn email
+  capture off for me** take threads off it before ERPNext is even asked, so a broken or hostile
+  ERPNext cannot keep a thread on it; so does a watch that ends at log time. When capture is turned
+  off for the person any other way (a System Manager), the list stays, but ERPNext has nothing to hand
+  out and the trigger deletes itself on its next run. ERPNext is sent the list and can only narrow it:
   it answers which of those to check now and which it no longer watches. The add-on then reads only
   IDs that are on the list and look like Gmail thread IDs (sixteen hex digits), whatever ERPNext
   answers.
@@ -311,25 +314,33 @@ logged (4.6) is also checked about once an hour while Gmail is closed.
      `hourly`, as the catch-up on open does (4.6): never an email taken out of ERPNext earlier, and
      nothing at all for a thread ERPNext now skips, whose watch ends instead. ERPNext logs them
      exactly as in 4.6: same skip rules, same read checks, to where the person's newest capture on the
-     thread went; the add-on sends no Account or record. Drafts and trashed messages are left out, and
-     so are inline images. A large body that Gmail hands over separately is fetched too, so no email is
-     logged without its text;
+     thread went; the add-on sends no Account or record. Drafts, trashed messages and messages in
+     **Spam** are left out (a spoofed reply Gmail flagged must not land on a customer's record with
+     nobody looking), and so are inline images. A large body that Gmail hands over separately is
+     fetched too, so no email is logged without its text;
   4. uploads their attachments, within what is left of the run.
 
   A run stops after about **4 minutes** (Apps Script allows 6); what is left waits for the next one.
   A thread is stamped when it is looked up, not when it is handed out, so the threads a run did not
-  reach come first next time. A thread deleted from Gmail, or with every email in the Trash, ends its
-  watch, so it stops holding a turn; one Gmail cannot read just then waits for the next run.
+  reach come first next time; and whatever the lookup answers, so a thread ERPNext refuses (more than
+  100 emails, say) or fails on gives up its turn too. A thread deleted from Gmail, or with every email
+  in the Trash or Spam, ends its watch, so it stops holding a turn. One that fails (Gmail would not
+  hand it over, or ERPNext refused or failed it) waits for the next run; one that fails **three runs
+  in a row** while others work leaves the list, so it cannot write an Error Log every hour. It stays
+  kept logged when opened, and its card offers **Check it every hour too** again.
 - **It deletes its own trigger** when ERPNext says there is nothing it may do: the box is unticked,
   capture is off for everyone or for the person, the person has no kept-logged thread on the list, or
   the sign-in is refused (`disabled`, `not_configured`, `unknown_client`, `wrong_domain`,
-  `unverified`, `no_account`, `invalid_token`, `opt_in`, `turned_off`, `hourly_off`). Also when the
-  list is empty, without asking ERPNext. And after **three failed runs in a row**: anything that
-  throws (the ID token, the fetch, Gmail) or an answer that is not ERPNext's (a rate limit, a 403,
-  404 or 502), so an outage or a revoked grant cannot keep it firing every hour. A run that works
-  resets the count. **Stop** on the last thread, **Undo** that ends the last watch, and turning
-  capture off in the panel delete it at once. Opening a kept-logged thread on the list makes it
-  again.
+  `unverified`, `no_account`, `opt_in`, `turned_off`, `hourly_off`). Also when the list is empty,
+  without asking ERPNext. And after **three failed runs in a row**: anything that throws (the ID
+  token, the fetch, Gmail), an answer that is not ERPNext's (a rate limit, a 403, 404 or 502),
+  `invalid_token` (it can pass: Google's certificates failed to load, or a deploy emptied ERPNext's
+  cache of them), or a run in which **every thread it tried failed** (with the Gmail API off in the
+  Cloud project, every read fails). So an outage cannot keep it firing every hour. A run that works
+  resets the count. A run Google itself refuses, for a revoked grant say, never reaches the add-on's
+  code, so the add-on cannot count it (section 8). **Stop** on the last thread, **Undo** that ends
+  the last watch, and turning capture off in the panel delete it at once. Opening a kept-logged
+  thread on the list makes it again.
 - **The card says so.** "…each time you open it, and about once an hour while Gmail is closed." It
   claims the hourly part only when the thread is on the list and the trigger exists, so a person who
   has not granted the new scopes is told the truth.
@@ -439,10 +450,12 @@ An OAuth client ID is not a secret: Google prints it in every token it issues fo
   it. It reads them one at a time by ID, with their attachments: no search, list, label or history
   call, which `test_email_capture.py` pins. It reads them in Google, as the person, and sends ERPNext
   only what Log would send. **What a compromised ERPNext could still do**: answer that every email of
-  a listed thread is new, and so receive the full text of the threads the person chose to keep logged
-  hourly, which are threads whose emails it was being sent anyway, including one taken out of ERPNext
-  earlier. It cannot reach any other thread of the mailbox. `script.scriptapp` lets the add-on create
-  and delete its own triggers, nothing more. The add-on still cannot send, change or delete mail.
+  a listed thread is new, and so receive the full text **and the attachments** of the threads the
+  person chose to keep logged hourly, which are threads whose emails it was being sent anyway,
+  including one taken out of ERPNext earlier. It could also delay or withhold the checks, and learn
+  which threads are on the list. It cannot reach any other thread of the mailbox, and it cannot keep
+  a thread on the list: Stop and Undo take it off in the add-on first. `script.scriptapp` lets the
+  add-on create and delete its own triggers, nothing more. The add-on still cannot send, change or delete mail.
 
 ## 7. Setup: the operations manager's clicks
 
@@ -655,11 +668,16 @@ work mailbox. Use your own work account throughout: the test deployment is yours
     - On TEST, the record you logged to: the reply is on its timeline, with its attachments.
 
     **What failure looks like.** **Last Hourly Check** stays empty, and the execution's log reads
-    "ERPNext answered invalid_token." (the token was not issued inside a trigger); the trigger then
-    deletes itself. Or the log reads "Keep logging, hourly: the run failed: …" with an authorization
-    error; after three such runs in a row the trigger deletes itself ("3 runs in a row failed"). Either way, W2 cannot
-    work as built: report it, leave the box unticked on prod, and skip steps 39–43. Catch up on open
-    (4.6) is not affected.
+    "ERPNext answered invalid_token." (the token was not issued inside a trigger), or "Keep logging,
+    hourly: the run failed: …" with an authorization error. After three such runs in a row the
+    trigger deletes itself ("3 runs in a row failed"). Either way, W2 cannot work as built: report
+    it, leave the box unticked on prod, and skip steps 39–43. Catch up on open (4.6) is not affected.
+
+    **A setup gap, not a failure of W2**: the log reads "a thread could not be read from Gmail: …"
+    (the Gmail API is not enabled, or not in the project the script uses) and then "every thread it
+    tried failed, so the run counts as failed". **Last Hourly Check** stays empty here too, because
+    the thread was never looked up. After three such runs the trigger deletes itself. Do step 28, then
+    open the test thread with the panel to make the trigger again, and go back to step 35.
 38. **Removing the trigger**, if it misbehaves or once the check is done, any one of these:
     - **script.google.com/home/triggers** → the `onWatchTick` row → **⋮ → Delete trigger**. The sure way,
       and the one to use if runs fail;
@@ -731,7 +749,11 @@ for example after the project in step 6 was changed.
   Google does not document. Also unseen: which deployment's code a trigger made from the test
   deployment runs (expected: the code it was made from), that the Gmail API's messages read the
   same as `GmailApp`'s for bodies in other charsets (the executed test covers one), and that a large
-  body arrives by `attachmentId` as the Gmail API documents (the executed test feeds one).
+  body arrives by `attachmentId` as the Gmail API documents (the executed test feeds one). And what a
+  **revoked grant** does to the trigger: Google refuses such a run before `onWatchTick` starts, so the
+  add-on's own failure count never sees it. Expected: Google stops the trigger, or it fails every
+  hour in the Executions list until someone deletes it (step 38). Check on TEST by removing the
+  add-on's access at myaccount.google.com → Security → Third-party access, then watching Executions.
 - **The `hd` claim.** Google includes `hd` in ID tokens for Workspace accounts; capture refuses a token
   without it. Step 9–10 proves it for Apps Script's tokens.
 

@@ -100,6 +100,7 @@ def addon(action=None, id_token=None, payload=None):
 		payload = {}
 	if not isinstance(id_token, str) or not id_token:
 		return _refused("invalid_token", _("Your Google sign-in was not sent. Reopen the add-on."))
+	stamp = []
 	try:
 		cfg = capture.load_config()
 		if not cfg.enabled:
@@ -107,6 +108,8 @@ def addon(action=None, id_token=None, payload=None):
 		user = capture.identify(id_token, cfg)
 		frappe.set_user(user)
 		enforce_user_rate("email_capture_addon", PER_USER_HOURLY, 3600, user=user)
+		if action == "lookup" and payload.get("hourly") in (1, True, "1"):
+			stamp.append((user, cfg, payload.get("thread_id")))
 		return _dispatch(action, user, cfg, payload)
 	except (rules.IdentityRefused, capture.CaptureRefused) as e:
 		return _refused(e.reason, e.message)
@@ -126,15 +129,25 @@ def addon(action=None, id_token=None, payload=None):
 			_("Something went wrong in ERPNext. The details are in the Error Log."),
 			"Email capture: the add-on's request failed",
 		)
+	finally:
+		if stamp:
+			_stamp_hourly_check(*stamp[0])
+
+
+def _stamp_hourly_check(user, cfg, thread_id):
+	"""The hourly trigger's lookup of one kept-logged thread (v1.929.0) stamps it as checked, whatever
+	the lookup answered. It runs in ``addon``'s ``finally``, after ``_refused`` rolled the request
+	back, so a thread ERPNext refuses (more than 100 emails, say) or fails on still gives up its turn,
+	rather than holding the first place of every run. Never raises: the answer is already decided."""
+	try:
+		capture.mark_hourly_check(user, cfg, thread_id)
+	except Exception:
+		pass  # a stamp that fails only leaves the thread's turn where it was
 
 
 def _dispatch(action, user, cfg, p):
 	if action == "lookup":
-		out = capture.describe(user, cfg, p.get("thread_id"), p.get("messages"), p.get("account"))
-		if p.get("hourly") in (1, True, "1"):
-			# The hourly trigger's lookup of one kept-logged thread (v1.929.0) stamps it as checked.
-			capture.mark_hourly_check(user, cfg, p.get("thread_id"))
-		return out
+		return capture.describe(user, cfg, p.get("thread_id"), p.get("messages"), p.get("account"))
 	if action == "log":
 		if p.get("watched") in (1, True, "1"):
 			# Where they go is ERPNext's to say (the person's newest capture on the thread), so the

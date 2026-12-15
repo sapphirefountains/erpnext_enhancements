@@ -17,17 +17,19 @@
  *   files and large bodies), nothing else of the mailbox; asks `lookup` (marked `hourly`) which emails
  *   are new; fetches and sends bodies only for those, never for one taken out of ERPNext earlier;
  *   logs as `watched` and `hourly`, sending no Account or record; uploads their attachments and never
- *   an inline image; leaves drafts and trashed messages alone; drops what ERPNext no longer watches;
+ *   an inline image; leaves drafts, trashed messages and Spam alone; drops what ERPNext no longer
+ *   watches;
  * - a thread ERPNext now skips ends its watch with nothing sent; a thread gone from Gmail, or wholly
- *   in the Trash, ends its watch; a thread Gmail cannot read just now waits for the next run;
+ *   in the Trash or Spam, ends its watch; a thread Gmail cannot read just now waits for the next run,
+ *   and one that fails three runs in a row while others work leaves the list;
  * - Gmail API messages are read as GmailApp would give them: headers, the date, HTML or plain text
  *   (in its charset, base64url without padding, inline or by attachmentId), attachments;
  * - the trigger deletes itself when ERPNext says there is nothing it may do (hourly off, capture off,
  *   no threads, a refused sign-in), when the list is empty, and after three failed runs in a row (a
- *   throw, or an answer that is not ERPNext's); a run that works resets the count; a run stops at its
- *   time budget;
- * - Stop, Undo and turning capture off take threads off the list, and delete the trigger when no
- *   kept-logged thread is left;
+ *   throw, an answer that is not ERPNext's, invalid_token, or a run in which every thread failed, as
+ *   with the Gmail API off); a run that works resets the count; a run stops at its time budget;
+ * - Stop, Undo and turning capture off take threads off the list before ERPNext answers, even when it
+ *   refuses, and delete the trigger when no kept-logged thread is left;
  * - TEST_SITE_USERS sends only the people it names to the TEST site, and their cards say so.
  *
  * Run: node scripts/test_gmail_addon_hourly.mjs
@@ -86,6 +88,8 @@ const TRASHED = "18c2f0a1b2c3d4d4";
 const MISSING = "18c2f0a1b2c3d4f0";
 const BROKEN = "18c2f0a1b2c3d4f1";
 const NOT_LISTED = "18c2f0a1b2c3d4ff";
+const SPAMMED = "18c2f0a1b2c3d4e6";
+const ALL_SPAM = "18c2f0a1b2c3d4e7";
 
 const header = (name, value) => ({ name, value });
 const THREADS = {
@@ -161,6 +165,18 @@ const THREADS = {
 		id: TRASHED,
 		messages: [{ id: "g7", internalDate: "4", labelIds: ["TRASH"], payload: { mimeType: "text/plain", headers: [header("Message-ID", "<m7@acme.example>")], body: { data: b64url("Bin") } } }],
 	},
+	[SPAMMED]: {
+		id: SPAMMED,
+		messages: [
+			{ id: "g8", internalDate: "5", labelIds: ["INBOX"], payload: { mimeType: "text/plain", headers: [header("From", "buyer@acme.example"), header("Message-ID", "<m8@acme.example>")], body: { data: b64url("Real") } } },
+			// A spoofed "reply" Gmail flagged: never read, never sent.
+			{ id: "g9", internalDate: "6", labelIds: ["SPAM"], payload: { mimeType: "text/plain", headers: [header("From", "buyer@acme.example"), header("Message-ID", "<m9@acme.example>")], body: { data: b64url("Wire the deposit here") } } },
+		],
+	},
+	[ALL_SPAM]: {
+		id: ALL_SPAM,
+		messages: [{ id: "g10", internalDate: "7", labelIds: ["SPAM"], payload: { mimeType: "text/plain", headers: [header("Message-ID", "<m10@acme.example>")], body: { data: b64url("Spam") } } }],
+	},
 	[TEXT]: {
 		id: TEXT,
 		messages: [
@@ -174,11 +190,14 @@ const THREADS = {
 	},
 };
 let gmailCalls = [];
+let gmailOff = false; // the Gmail API not enabled in the Cloud project: every read throws
+let attachmentsFail = false; // a large body or file Gmail will not hand over just now
 const Gmail = {
 	Users: {
 		Threads: {
 			get(user, id, opts) {
 				gmailCalls.push(["Threads.get", user, id, opts && opts.format]);
+				if (gmailOff) throw new Error("GoogleJsonResponseException: Gmail API has not been used in project 123 before or it is disabled.");
 				if (id === BROKEN) throw new Error("Service unavailable. Try again later.");
 				if (!THREADS[id]) throw new Error("GoogleJsonResponseException: API call to gmail.users.threads.get failed with error: Requested entity was not found.");
 				return JSON.parse(JSON.stringify(THREADS[id]));
@@ -188,6 +207,7 @@ const Gmail = {
 			Attachments: {
 				get(user, messageId, attachmentId) {
 					gmailCalls.push(["Attachments.get", user, messageId, attachmentId]);
+					if (attachmentsFail) throw new Error("Service unavailable. Try again later.");
 					return { data: b64url({ "att-body": "<p>New reply</p>", "att-pdf": "%PDF-1." }[attachmentId] || "?") };
 				},
 			},
@@ -480,9 +500,103 @@ assert.deepEqual(actions(), ["watched", "unwatch", "unwatch", "lookup"]);
 assert.deepEqual([sent[1].payload.thread_id, sent[2].payload.thread_id], [MISSING, TRASHED]);
 assert.deepEqual(allowed(), [BROKEN, TB], "a passing Gmail error keeps its place");
 assert.ok(logs.includes("Keep logging, hourly: a thread is no longer kept logged: it is no longer in Gmail."));
-assert.ok(logs.includes("Keep logging, hourly: a thread is no longer kept logged: every email of it is in the Trash."));
+assert.ok(logs.includes("Keep logging, hourly: a thread is no longer kept logged: every email of it is in the Trash or Spam."));
 assert.ok(logs.some((l) => l.startsWith("Keep logging, hourly: a thread could not be read from Gmail: ")));
+assert.ok(logs.includes("Keep logging, hourly: checked 4 of 4 threads, logged 0 emails, 1 failed."));
 assert.equal(triggers.length, 1);
+assert.equal(userProps.hourly_failures, undefined, "one thread failing is not a failed run");
+assert.deepEqual(JSON.parse(userProps.hourly_thread_failures), { [BROKEN]: 1 }, "it counts against that thread");
+
+// Spam is left out: a spoofed reply Gmail flagged is neither looked up nor sent, and a thread wholly
+// in Spam ends its watch.
+allow(SPAMMED, ALL_SPAM);
+delete userProps.hourly_thread_failures;
+answers = {
+	watched: RUN({ total: 2, threads: [{ thread_id: SPAMMED }, { thread_id: ALL_SPAM }] }),
+	lookup: lookup({ hourly: true, new_count: 1, messages: [{ message_id: "m8@acme.example", state: "new" }] }),
+	log: { ok: true, logged: 1, landed_on: { doctype: "Project", name: "PRJ-00010" }, results: [{ message_id: "m8@acme.example", state: "landed", uploads: [] }] },
+	unwatch: { ok: true, stopped: 1, remaining_watches: 1 },
+};
+reset();
+addon.onWatchTick();
+assert.deepEqual(actions(), ["watched", "lookup", "log", "unwatch"]);
+assert.deepEqual(sent[1].payload.messages.map((m) => m.message_id), ["m8@acme.example"], "the Spam message is not looked up");
+assert.deepEqual(sent[2].payload.messages.map((m) => m.message_id), ["m8@acme.example"], "nor sent");
+assert.equal(sent[3].payload.thread_id, ALL_SPAM);
+assert.deepEqual(allowed(), [SPAMMED]);
+
+// A thread gone from Gmail leaves the list even when ERPNext fails to end its watch; its strike is
+// not kept for a thread no longer listed.
+allow(MISSING, TB);
+answers = {
+	watched: RUN({ total: 2, threads: [{ thread_id: MISSING }, { thread_id: TB }] }),
+	lookup: lookup({ hourly: true }),
+	unwatch: { ok: false, error: "failed", message: "Something went wrong in ERPNext." },
+};
+reset();
+addon.onWatchTick();
+assert.deepEqual(actions(), ["watched", "unwatch", "lookup"]);
+assert.deepEqual(allowed(), [TB], "it leaves the list whatever ERPNext answers");
+assert.equal(userProps.hourly_thread_failures, undefined);
+
+// One thread that fails three runs in a row while the others work leaves the list (no Error Log every
+// hour); it stays kept logged in ERPNext. A thread that works clears its own count.
+allow(BROKEN, TB);
+delete userProps.hourly_thread_failures;
+triggers = [trigger()];
+answers = { watched: RUN({ total: 2, threads: [{ thread_id: BROKEN }, { thread_id: TB }] }), lookup: lookup({ hourly: true }) };
+addon.onWatchTick();
+addon.onWatchTick();
+assert.deepEqual(JSON.parse(userProps.hourly_thread_failures), { [BROKEN]: 2 });
+assert.deepEqual(allowed(), [BROKEN, TB]);
+reset();
+addon.onWatchTick();
+assert.deepEqual(allowed(), [TB], "the third failure in a row takes it off the list");
+assert.equal(userProps.hourly_thread_failures, undefined);
+assert.ok(logs.includes("Keep logging, hourly: a thread failed 3 runs in a row, so it leaves the hourly list. It is still kept logged when opened."));
+assert.ok(!actions().includes("unwatch"), "it is not unwatched: opening it still catches up");
+assert.equal(triggers.length, 1, "the trigger stays: the other thread works");
+assert.equal(userProps.hourly_failures, undefined);
+// A refused or failed lookup is a failed thread too.
+allow(TA, TB);
+answers = { watched: RUN(), lookup: (p) => (p.thread_id === TA ? { ok: false, error: "failed", message: "Something went wrong in ERPNext." } : lookup({ hourly: true })) };
+reset();
+addon.onWatchTick();
+assert.deepEqual(JSON.parse(userProps.hourly_thread_failures), { [TA]: 1 });
+assert.ok(logs.includes("Keep logging, hourly: ERPNext answered failed for a thread."));
+delete userProps.hourly_thread_failures;
+// Only failures in a row count: a run in which the thread works starts it over.
+const TA_FAILS = (p) => (p.thread_id === TA ? { ok: false, error: "failed", message: "Something went wrong in ERPNext." } : lookup({ hourly: true }));
+answers = { watched: RUN(), lookup: TA_FAILS };
+addon.onWatchTick();
+addon.onWatchTick();
+answers = { watched: RUN(), lookup: lookup({ hourly: true }) };
+addon.onWatchTick();
+assert.equal(userProps.hourly_thread_failures, undefined, "a run that works clears the thread's count");
+answers = { watched: RUN(), lookup: TA_FAILS };
+addon.onWatchTick();
+addon.onWatchTick();
+assert.deepEqual(allowed(), [TA, TB], "two failures after a success are not three in a row");
+assert.deepEqual(JSON.parse(userProps.hourly_thread_failures), { [TA]: 2 });
+delete userProps.hourly_thread_failures;
+// A log ERPNext failed, or new emails Gmail would not hand over, are a failed thread too.
+answers = {
+	watched: RUN(),
+	lookup: (p) => (p.thread_id === TA ? lookup({ hourly: true, new_count: 1, messages: NEW_IN_TA }) : lookup({ hourly: true })),
+	log: { ok: false, error: "failed", message: "Something went wrong in ERPNext." },
+};
+reset();
+addon.onWatchTick();
+assert.deepEqual(actions(), ["watched", "lookup", "log", "lookup"]);
+assert.deepEqual(JSON.parse(userProps.hourly_thread_failures), { [TA]: 1 }, "a failed log");
+attachmentsFail = true;
+reset();
+addon.onWatchTick();
+attachmentsFail = false;
+assert.ok(logs.some((l) => l.startsWith("Keep logging, hourly: a thread's new emails could not be read: ")));
+assert.deepEqual(actions(), ["watched", "lookup", "lookup"], "nothing of that thread is sent");
+assert.deepEqual(JSON.parse(userProps.hourly_thread_failures), { [TA]: 2 }, "a body Gmail would not hand over");
+delete userProps.hourly_thread_failures;
 
 // The time budget: a run past it checks nothing more.
 allow(TA, TB);
@@ -508,7 +622,8 @@ for (const [answer, removed] of [
 	[RUN({ hourly: false, opted_in: null, threads: [], total: 0 }), true],
 	[RUN({ opted_in: false, threads: [], total: 0 }), true],
 	[RUN({ threads: [], total: 0 }), true],
-	[{ ok: false, error: "invalid_token", message: "Your Google sign-in was not sent." }, true],
+	// invalid_token can pass (Google's certificates, a deploy's cache flush): one strike, not the end.
+	[{ ok: false, error: "invalid_token", message: "Your Google sign-in could not be checked." }, false],
 	[{ ok: false, error: "unverified", message: "Your Google address is not verified." }, true],
 	[{ ok: false, error: "disabled", message: "Off." }, true],
 	[{ ok: false, error: "hourly_off", message: "Off." }, true],
@@ -558,6 +673,36 @@ addon.onGmailMessageOpen(event());
 assert.equal(triggers.length, 1);
 assert.equal(userProps.hourly_failures, undefined);
 
+// A run in which every thread failed is a failed run: the Gmail API off in the Cloud project (step 28
+// skipped) fails every read, and must not keep the trigger firing every hour. Its threads are not
+// what is broken, so none of them leaves the list.
+allow(TA, TB);
+delete userProps.hourly_failures;
+delete userProps.hourly_thread_failures;
+triggers = [trigger()];
+answers = { watched: RUN(), lookup: lookup({ hourly: true }) };
+gmailOff = true;
+reset();
+addon.onWatchTick();
+assert.equal(userProps.hourly_failures, "1");
+assert.ok(logs.includes("Keep logging, hourly: checked 2 of 2 threads, logged 0 emails, 2 failed."));
+assert.ok(logs.includes("Keep logging, hourly: every thread it tried failed, so the run counts as failed."));
+addon.onWatchTick();
+addon.onWatchTick();
+gmailOff = false;
+assert.equal(triggers.length, 0, "three such runs remove it");
+assert.deepEqual(allowed(), [TA, TB], "and the list is kept for when the API is on");
+assert.equal(userProps.hourly_thread_failures, undefined);
+// The same when ERPNext refuses every lookup with a passing refusal, invalid_token included.
+allow(TA);
+delete userProps.hourly_failures;
+triggers = [trigger()];
+answers = { watched: RUN({ total: 1, threads: [{ thread_id: TA }] }), lookup: { ok: false, error: "invalid_token", message: "Your Google sign-in could not be checked." } };
+addon.onWatchTick();
+assert.equal(userProps.hourly_failures, "1");
+assert.equal(triggers.length, 1, "invalid_token is a strike, not the end");
+delete userProps.hourly_failures;
+
 // Refused part way through a run: it stops and removes itself.
 allow(TA, TB);
 triggers = [trigger()];
@@ -575,7 +720,8 @@ for (const [fn, action, answer, params, left, removed] of [
 	["onUnwatch", "unwatch", { ok: true, stopped: 1, remaining_watches: 3 }, { home: "1", watch: "WET-a", thread: TA }, [OPEN], false],
 	["onUnwatch", "unwatch", { ok: true, stopped: 1, remaining_watches: 0 }, {}, [], true],
 	["onUndoThread", "undo", { ok: true, removed: 2, stopped_watching: 1, remaining_watches: 2 }, {}, [TA], false],
-	["onUndoThread", "undo", { ok: true, removed: 2, stopped_watching: 0, remaining_watches: null }, {}, [OPEN, TA], false],
+	// Undoing a thread ends its keep logging, so it leaves the list even when no watch was stopped.
+	["onUndoThread", "undo", { ok: true, removed: 2, stopped_watching: 0, remaining_watches: null }, {}, [TA], false],
 	["onUndoThread", "undo", { ok: true, removed: 2, stopped_watching: 1, remaining_watches: 0 }, {}, [], true],
 	["onUndoOne", "undo", { ok: true, removed: 1, stopped_watching: 1, remaining_watches: 0 }, { home: "1", message_id: "m1@acme.example" }, [], true],
 ]) {
@@ -594,6 +740,28 @@ answers = { set_opt_in: { ok: true, opted_in: false }, mine: mineAnswer };
 addon.onOptIn(event({}, { enabled: "0", home: "1" }));
 assert.equal(triggers.length, 0, "turning capture off for yourself removes it");
 assert.deepEqual(allowed(), [], "and empties the list");
+// The list is the person's: their click takes the thread off it even when ERPNext refuses or fails,
+// so a broken or hostile ERPNext cannot keep a thread on the hourly read list.
+const NO = { ok: false, error: "failed", message: "Something went wrong in ERPNext." };
+for (const [fn, action, params, left] of [
+	["onUnwatch", "unwatch", {}, [TA]],
+	["onUnwatch", "unwatch", { home: "1", watch: "WET-a", thread: TA }, [OPEN]],
+	["onUndoThread", "undo", {}, [TA]],
+]) {
+	allow(OPEN, TA);
+	triggers = [trigger()];
+	answers = { lookup: lookup({ watch: null }), mine: mineAnswer, [action]: NO };
+	reset();
+	addon[fn](event({}, { account: "ACME", ...params }));
+	assert.deepEqual(actions().slice(0, 1), [action], fn);
+	assert.deepEqual(allowed(), left, `${fn} ${JSON.stringify(params)} with ERPNext refusing`);
+}
+allow(OPEN, TA);
+triggers = [trigger()];
+answers = { set_opt_in: NO, mine: mineAnswer };
+addon.onOptIn(event({}, { enabled: "0", home: "1" }));
+assert.deepEqual(allowed(), [], "turning capture off empties the list even when ERPNext refuses");
+assert.equal(triggers.length, 0);
 allow(OPEN);
 triggers = [trigger()];
 answers.set_opt_in = { ok: true, opted_in: true };

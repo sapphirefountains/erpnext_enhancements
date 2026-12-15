@@ -27,8 +27,10 @@ placeholder until merge.
 - **The person's own list of threads the hourly check may read**, kept by the add-on in their Apps
   Script user properties. Only the person's own click puts a thread on it, always the thread open in
   Gmail: **Keep logging** (the tick by **Log**, or the button), or **Check it every hour too**, a new
-  button on a thread kept logged before this version. **Stop**, **Undo** that ends the watch, a watch
-  that ends at log time and turning capture off take threads off it. Review of #1636 asked for it:
+  button on a thread kept logged before this version. **Stop**, **Undo** and turning capture off for
+  yourself take threads off it before ERPNext is even asked, whatever it answers, so an ERPNext that
+  refuses or fails cannot keep a thread on the list; a watch that ends at log time does too. Review
+  of #1636 asked for it:
   in the first version the trigger read whatever thread IDs ERPNext returned, and the block list was
   enforced only on the server, so a compromised prod (August 2026) could have directed every watcher's
   trigger to read any thread of their mailbox, hourly.
@@ -36,11 +38,14 @@ placeholder until merge.
   sends its list (`thread_ids`) and ERPNext can only narrow it. It answers with at most
   `WATCH_RUN_CAP` (20) of the person's own kept-logged threads among those IDs, the least recently
   checked first, and names the IDs it no longer watches (`unknown`), which the add-on drops. Only
-  Gmail thread IDs (sixteen hex digits) are read from the list (`rules.hourly_thread_ids`). A person
+  Gmail thread IDs (sixteen hex digits, the whole string: `fullmatch`, since a regex `$` also
+  matches before a final newline) are read from the list (`rules.hourly_thread_ids`). A person
   with capture off gets none.
 - **Last Hourly Check**, a read-only field of Watched Email Thread, stamped when the trigger looks a
   thread up (`lookup` with `hourly`, `email_capture.mark_hourly_check`), not when it is handed out:
-  threads a run never reached for lack of time keep their turn. Only a request whose ID token ERPNext
+  threads a run never reached for lack of time keep their turn. It is stamped whatever the lookup
+  answers, by `api/email_capture.addon` after its rollback, so a thread ERPNext refuses every hour
+  (more than 100 emails, say) gives up its turn instead of holding the first place of every run. Only a request whose ID token ERPNext
   verified gets this far, so the stamp is also the TEST check's proof that
   `ScriptApp.getIdentityToken()` works inside a time-driven trigger, which Google does not document.
 - **The add-on's hourly trigger**, `onWatchTick`: one per person, `everyHours(1)`, made when the box is
@@ -50,23 +55,30 @@ placeholder until merge.
   large bodies through `Users.Messages.Attachments.get`), asks `lookup` which emails are new, and goes
   through the same catch-up as opening the thread (`catchUp_`): bodies only for emails marked new and
   not withdrawn, nothing at all for a thread now skipped, whose watch ends. ERPNext logs them exactly
-  as a catch-up on open. Drafts, trashed messages and inline images are left out. A run stops after
+  as a catch-up on open. Drafts, trashed messages, Spam and inline images are left out: a spoofed
+  "reply" that Gmail put in Spam is never read into a log. A run stops after
   about four minutes. Gmail API messages are wrapped to read like `GmailApp`'s (headers, date, HTML or
   plain text in its charset, attachments), and their bodies are decoded only when read, so only new
   emails' bodies are fetched.
 - **The trigger deletes itself** when ERPNext says there is nothing it may do (the box is off, capture
   is off for everyone or the person, the person keeps no listed thread, or the sign-in is refused,
   `unverified` included), when the list is empty, and after **three failed runs in a row**. The whole
-  run is inside one `try`: a throw from the ID token, the fetch or Gmail, or an answer that is not
-  ERPNext's (a rate limit, 403, 404, 502), counts as a failure, in the person's user properties, and a
-  run that works resets the count. Review found the first version deleted it only on a few ERPNext
+  run is inside one `try`: a throw from the ID token, the fetch or Gmail, an answer that is not
+  ERPNext's (a rate limit, 403, 404, 502), or `invalid_token`, which can pass (Google's certificates,
+  a deploy's cache flush), counts as a failure, in the person's user properties, and a run that works
+  resets the count. **So does a run in which every thread it tried failed**: with the Gmail API off in
+  the Cloud project every read throws, and the second review of #1636 found each such run counted as
+  working, firing the trigger every hour forever. Review found the first version deleted it only on a few ERPNext
   refusals, so a lasting 403 or a throwing `getIdentityToken()` would have fired it every hour forever,
   out of reach of the box. Opening a kept-logged thread makes it again, with a fresh count. `unwatch`
   and `undo` report `remaining_watches`, and the add-on deletes the trigger and empties the list at 0,
   as it does when the person turns capture off.
-- **A thread deleted from Gmail, or with every email in the Trash, ends its watch** (`unwatch`) and
-  leaves the list, so it no longer holds one of the run's twenty turns forever. A thread Gmail cannot
-  read just then waits for the next run.
+- **A thread deleted from Gmail, or with every email in the Trash or Spam, ends its watch**
+  (`unwatch`) and leaves the list, so it no longer holds one of the run's twenty turns forever. A
+  thread Gmail cannot read just then, or whose lookup or log ERPNext refuses or fails, waits for the
+  next run; **one that fails three runs in a row while others work leaves the list** (count in
+  `hourly_thread_failures`), so it does not write an Error Log every hour. It stays kept logged, and
+  opening it still catches up.
 - **`TEST_SITE_USERS`**, a script property: the Google addresses it lists use TEST, everyone else
   stays on `ERP_URL` or prod. Script properties are shared by every deployment, so `ERP_URL` cannot
   point one tester at TEST. **Every card of an add-on pointed anywhere but prod names the site in
@@ -78,7 +90,7 @@ placeholder until merge.
   seven-scope manifest to paste.
 - `scripts/test_gmail_addon_hourly.mjs` runs the real `Code.gs` against a fake Gmail API, trigger
   service, user properties and ERPNext, in its own CI step; the shared harness gained a thread ID and
-  a real user-properties store. The pytest suite gains 15 tests, including ones that fail the build
+  a real user-properties store. The pytest suite gains 16 tests, including ones that fail the build
   if `Code.gs` makes any Gmail API call other than the two above, or writes the list from anywhere but
   the three clicks.
 

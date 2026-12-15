@@ -41,13 +41,15 @@
  *   scope would let it read the whole mailbox, so the add-on holds the line itself: the person's own
  *   list of threads the check may read, in their UserProperties. Only their own Keep logging click
  *   (or "Check it every hour too" on a thread kept logged before) puts the open thread on it; Stop,
- *   Undo and turning capture off take it off. Each run sends that list to ERPNext, which can only
- *   narrow it, and reads only IDs that are on it and look like Gmail thread IDs, through the Gmail
- *   API (Users.Threads.get, and Users.Messages.Attachments.get for files and large bodies). New
- *   emails are logged as opening the thread would. The trigger deletes itself when ERPNext says there
- *   is nothing it may do, when the list is empty, and after TICK_MAX_FAILURES failed runs in a row;
- *   opening a kept-logged thread makes it again. Without the script.scriptapp scope no trigger is
- *   made and nothing changes.
+ *   Undo and the person turning capture off take it off, before ERPNext is even asked. Each run sends
+ *   that list to ERPNext, which can only narrow it, and reads only IDs that are on it and look like
+ *   Gmail thread IDs, through the Gmail API (Users.Threads.get, and Users.Messages.Attachments.get
+ *   for files and large bodies). New emails are logged as opening the thread would; drafts, Trash and
+ *   Spam are left out. The trigger deletes itself when ERPNext says there is nothing it may do, when
+ *   the list is empty, and after TICK_MAX_FAILURES failed runs in a row, a run in which every thread
+ *   failed included; a thread that fails that many runs in a row on its own leaves the list.
+ *   Opening a kept-logged thread makes the trigger again. Without the script.scriptapp scope no
+ *   trigger is made and nothing changes.
  * - Any site but prod is named in every card's header, so a tester left in TEST_SITE_USERS sees it.
  * - The ERPNext site is https://erp.sapphirefountains.com unless the script property ERP_URL
  *   names another (the TEST site, for a test deployment). Both are in appsscript.json's
@@ -103,16 +105,26 @@ var TEST_ERP_URL = "https://beta.erp.sapphirefountains.com";
 /** Seconds one hourly run may spend before it stops; Apps Script ends any run at six minutes. */
 var WATCH_TICK_SECONDS = 240;
 
-/** ERPNext answers after which the hourly trigger deletes itself: it could not do anything anyway. */
-var TICK_FATAL = ["disabled", "not_configured", "unknown_client", "wrong_domain", "unverified", "no_account", "invalid_token", "opt_in", "turned_off", "hourly_off"];
+/**
+ * ERPNext answers after which the hourly trigger deletes itself: it could not do anything anyway.
+ * invalid_token is not one: it can pass (Google's certificates failed to load, or a deploy emptied
+ * ERPNext's cache of them), so it counts as a failed run instead.
+ */
+var TICK_FATAL = ["disabled", "not_configured", "unknown_client", "wrong_domain", "unverified", "no_account", "opt_in", "turned_off", "hourly_off"];
 
 /**
- * Hourly runs in a row that may fail (a throw, or an answer that is not ERPNext's) before the trigger
- * deletes itself, so an outage, a revoked grant or a site that answers 403 cannot keep it firing
- * forever. Opening a kept-logged thread with the panel makes it again.
+ * Hourly runs in a row that may fail before the trigger deletes itself: a throw, an answer that is
+ * not ERPNext's, invalid_token, or a run in which every thread it tried failed (the Gmail API off in
+ * the Cloud project fails each Threads.get). So an outage or a site that answers 403 cannot keep it
+ * firing forever. A run Google itself refuses (a revoked grant, say) never reaches onWatchTick, so
+ * it cannot count that one; section 8 of the doc lists it as unchecked. Opening a kept-logged thread
+ * with the panel makes the trigger again. One thread that fails this many runs in a row, while
+ * others work, leaves the person's hourly list instead (THREAD_FAILURES_KEY), so it does not write
+ * an Error Log every hour; it is still kept logged when opened.
  */
 var TICK_MAX_FAILURES = 3;
 var TICK_FAILURES_KEY = "hourly_failures";
+var THREAD_FAILURES_KEY = "hourly_thread_failures";
 
 /**
  * The person's own list of Gmail threads the hourly check may read (v1.929.0), in their
@@ -171,14 +183,15 @@ function onHomeRefresh(e) {
 
 function onOptIn(e) {
   var on = param_(e, "enabled") === "1";
-  var r = call_("set_opt_in", { enabled: on ? 1 : 0 });
-  if (!r.ok) return update_(errorCard_(r));
-  var note = on ? "Email capture is on for you." : "Email capture is off for you.";
   if (!on) {
-    // ERPNext ended every kept-logged thread of the person.
+    // The hourly list is the person's own: it empties on their click, whatever ERPNext answers.
+    // ERPNext ends every kept-logged thread of the person.
     forgetAllHourly_();
     removeWatchTrigger_();
   }
+  var r = call_("set_opt_in", { enabled: on ? 1 : 0 });
+  if (!r.ok) return update_(errorCard_(r));
+  var note = on ? "Email capture is on for you." : "Email capture is off for you.";
   if (param_(e, "home") === "1") return update_(homeCard_(note), note);
   return update_(threadCard_(e, "", note), note);
 }
@@ -257,9 +270,10 @@ function onHourly(e) {
 function onUnwatch(e) {
   var home = param_(e, "home") === "1";
   var threadId = home ? param_(e, "thread") : readThread_(e, false).id;
+  // Off the hourly list first, whatever ERPNext answers: the list is the person's, not ERPNext's.
+  forgetHourly_(threadId);
   var r = call_("unwatch", home ? { name: param_(e, "watch") } : { thread_id: threadId });
   if (!r.ok) return update_(errorCard_(r));
-  forgetHourly_(threadId);
   var note = r.stopped ? "Stopped. New emails on that thread are no longer logged for you." : "It was already stopped.";
   if (r.remaining_watches === 0) stopHourly_();
   return update_(home ? homeCard_(note) : threadCard_(e, param_(e, "account"), note), note);
@@ -279,13 +293,12 @@ function onUploadRest(e) {
 function onUndoThread(e) {
   var thread = readThread_(e, false);
   var ids = thread.messages.map(function (m) { return m.message_id; }).filter(Boolean);
+  // Undo ends keep logging on the thread, so it leaves the hourly list first, whatever ERPNext answers.
+  forgetHourly_(thread.id);
   var r = call_("undo", { message_ids: ids });
   if (!r.ok) return update_(errorCard_(r));
   var note = "Removed " + plural_(r.removed, "email") + " from ERPNext. Gmail still has them.";
-  if (r.stopped_watching) {
-    note += " Keep logging is off for this thread.";
-    forgetHourly_(thread.id);
-  }
+  if (r.stopped_watching) note += " Keep logging is off for this thread.";
   if (r.remaining_watches === 0) stopHourly_();
   return update_(threadCard_(e, param_(e, "account"), note), note);
 }
@@ -494,9 +507,9 @@ function threadCard_(e, account, notice, browse, catchUp) {
  */
 function catchUp_(thread, r, opts) {
   if (r.status === "skip") {
+    forgetHourly_(thread.id);
     var stop = call_("unwatch", { thread_id: thread.id });
     if (!stop.ok) return { notice: stop.message || "", changed: false, error: stop.error, logged: 0 };
-    forgetHourly_(thread.id);
     return { notice: "Stopped keeping this thread logged. " + (SKIP[r.reason] || "It is not logged any more."), changed: true, error: "", logged: 0 };
   }
   // Where it goes is out of reach (the card says so): the person can no longer open the Account or
@@ -1137,6 +1150,8 @@ function watchTick_() {
   });
   var checked = 0;
   var logged = 0;
+  var failed = [];
+  var worked = [];
   for (var i = 0; i < threads.length; i++) {
     if ((Date.now() - started) / 1000 > WATCH_TICK_SECONDS) break;
     var outcome = tickThread_(threads[i].thread_id, started);
@@ -1147,14 +1162,63 @@ function watchTick_() {
     }
     checked++;
     logged += outcome.logged;
+    (outcome.failed ? failed : worked).push(threads[i].thread_id);
   }
-  console.log("Keep logging, hourly: checked " + checked + " of " + threads.length + " threads, logged " + plural_(logged, "email") + ".");
+  console.log(
+    "Keep logging, hourly: checked " + checked + " of " + threads.length + " threads, logged " + plural_(logged, "email") +
+      (failed.length ? ", " + failed.length + " failed" : "") + "."
+  );
+  if (checked && failed.length === checked) {
+    // Nothing worked: the Gmail API off, a sign-in ERPNext refuses, ERPNext failing. One strike for
+    // the run, and none for its threads, which are not what is broken.
+    console.log("Keep logging, hourly: every thread it tried failed, so the run counts as failed.");
+    return "failed";
+  }
+  countThreadFailures_(failed, worked);
   return "ok";
 }
 
 /**
- * One kept-logged thread of an hourly run: ``{logged, fatal}``, ``fatal`` an error code or "". A thread
- * deleted from Gmail, or with every email in the Trash, ends its watch, so it stops holding a turn.
+ * A thread that fails TICK_MAX_FAILURES runs in a row while others work leaves the hourly list: it is
+ * still kept logged when the person opens it, and its card offers "Check it every hour too" again.
+ */
+function countThreadFailures_(failed, worked) {
+  var counts = threadFailures_();
+  worked.forEach(function (id) { delete counts[id]; });
+  failed.forEach(function (id) {
+    var n = Number(counts[id] || 0) + 1;
+    if (n < TICK_MAX_FAILURES) {
+      counts[id] = n;
+      return;
+    }
+    delete counts[id];
+    forgetHourly_(id);
+    console.log("Keep logging, hourly: a thread failed " + n + " runs in a row, so it leaves the hourly list. It is still kept logged when opened.");
+  });
+  var listed = hourlyThreads_();
+  Object.keys(counts).forEach(function (id) { if (listed.indexOf(id) < 0) delete counts[id]; });
+  try {
+    var props = PropertiesService.getUserProperties();
+    if (Object.keys(counts).length) props.setProperty(THREAD_FAILURES_KEY, JSON.stringify(counts));
+    else props.deleteProperty(THREAD_FAILURES_KEY);
+  } catch (err) {
+    console.log("Keep logging, hourly: a thread's failures could not be counted: " + err);
+  }
+}
+
+function threadFailures_() {
+  try {
+    var counts = JSON.parse(PropertiesService.getUserProperties().getProperty(THREAD_FAILURES_KEY) || "{}");
+    return counts && typeof counts === "object" && !Array.isArray(counts) ? counts : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+/**
+ * One kept-logged thread of an hourly run: ``{logged, fatal, failed}``, ``fatal`` an error code or "",
+ * ``failed`` when Gmail would not hand it over or ERPNext refused or failed it. A thread deleted from
+ * Gmail, or with every email in the Trash or Spam, ends its watch, so it stops holding a turn.
  */
 function tickThread_(threadId, started) {
   var thread;
@@ -1163,14 +1227,18 @@ function tickThread_(threadId, started) {
   } catch (err) {
     if (/not found|404/i.test(String(err))) return endGoneThread_(threadId, "it is no longer in Gmail");
     console.log("Keep logging, hourly: a thread could not be read from Gmail: " + err);
-    return { logged: 0, fatal: "" };
+    return { logged: 0, fatal: "", failed: true };
   }
-  if (!thread.messages.length) return endGoneThread_(threadId, "every email of it is in the Trash");
+  if (!thread.messages.length) return endGoneThread_(threadId, "every email of it is in the Trash or Spam");
   var r = call_("lookup", { thread_id: thread.id, messages: thread.messages, account: null, hourly: 1 });
-  if (!r.ok) return { logged: 0, fatal: TICK_FATAL.indexOf(r.error) >= 0 ? r.error : "" };
+  if (!r.ok) {
+    var fatal = TICK_FATAL.indexOf(r.error) >= 0 ? r.error : "";
+    if (!fatal) console.log("Keep logging, hourly: ERPNext answered " + r.error + " for a thread.");
+    return { logged: 0, fatal: fatal, failed: !fatal };
+  }
   if (!r.watch) {
     forgetHourly_(threadId);
-    return { logged: 0, fatal: "" };
+    return { logged: 0, fatal: "", failed: false };
   }
   var left = WATCH_TICK_SECONDS - (Date.now() - started) / 1000 - 5;
   var caught;
@@ -1179,17 +1247,19 @@ function tickThread_(threadId, started) {
   } catch (err) {
     // A body Gmail would not hand over: nothing of this thread was logged, so the next run tries again.
     console.log("Keep logging, hourly: a thread's new emails could not be read: " + err);
-    return { logged: 0, fatal: "" };
+    return { logged: 0, fatal: "", failed: true };
   }
   if (caught.notice) console.log("Keep logging, hourly: " + caught.notice);
-  return { logged: caught.logged, fatal: TICK_FATAL.indexOf(caught.error) >= 0 ? caught.error : "" };
+  var fatal = TICK_FATAL.indexOf(caught.error) >= 0 ? caught.error : "";
+  return { logged: caught.logged, fatal: fatal, failed: !!caught.error && !fatal };
 }
 
 function endGoneThread_(threadId, why) {
-  var r = call_("unwatch", { thread_id: threadId });
   forgetHourly_(threadId);
+  var r = call_("unwatch", { thread_id: threadId });
   console.log("Keep logging, hourly: a thread is no longer kept logged: " + why + ".");
-  return { logged: 0, fatal: !r.ok && TICK_FATAL.indexOf(r.error) >= 0 ? r.error : "" };
+  var fatal = !r.ok && TICK_FATAL.indexOf(r.error) >= 0 ? r.error : "";
+  return { logged: 0, fatal: fatal, failed: !r.ok && !fatal };
 }
 
 /**
@@ -1199,7 +1269,9 @@ function endGoneThread_(threadId, why) {
  */
 function apiThread_(threadId) {
   var t = Gmail.Users.Threads.get("me", threadId, { format: "full" });
-  var gmail = (t.messages || []).map(apiMessage_).filter(function (m) { return !m.isDraft() && !m.isInTrash(); });
+  // Drafts, Trash and Spam are left out: a spoofed reply Gmail flagged must not land on a customer's
+  // record with nobody looking.
+  var gmail = (t.messages || []).map(apiMessage_).filter(function (m) { return !m.isDraft() && !m.isInTrash() && !m.isSpam(); });
   return {
     id: t.id,
     subject: gmail.length ? gmail[0].getSubject() : "",
@@ -1235,6 +1307,7 @@ function apiMessage_(msg) {
     getDate: function () { return new Date(Number(msg.internalDate)); },
     isDraft: function () { return labels.indexOf("DRAFT") >= 0; },
     isInTrash: function () { return labels.indexOf("TRASH") >= 0; },
+    isSpam: function () { return labels.indexOf("SPAM") >= 0; },
     // GmailApp's getBody() is the text of a plain-text email; so is this.
     getBody: function () {
       var html = body("html");
