@@ -818,8 +818,12 @@ class ProdPinTests(unittest.TestCase):
 		self.assertEqual(called, [f"ls-remote {APP_REPO_URL} refs/heads/main"])
 
 	def test_the_token_is_read_from_an_answer_over_several_lines(self):
-		"""Google's APIs print their JSON over several lines; the token is read from either shape."""
-		answer = '{\n  "token": "%s",\n  "expirationTime": "2026-12-16T00:00:00Z"\n}' % READ_TOKEN
+		"""Google's APIs print their JSON over several lines; the token is read from either shape. The
+		value sits on the line after its key, with CRLF line ends, so this fails if the line ends are not
+		taken out first."""
+		answer = '{\r\n  "token":\r\n    "%s",\r\n  "expirationTime": "2026-12-16T00:00:00Z"\r\n}' % (
+			READ_TOKEN
+		)
 		result, called, _ = self.run_pin("prod", PIN_SHA, PIN_SHA, STUB_ANSWER=answer)
 		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 		self.assertIn(f"PIN=[{PIN_SHA}] TOKEN=[held]", result.stdout)

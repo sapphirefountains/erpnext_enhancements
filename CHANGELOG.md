@@ -30,7 +30,10 @@ tests never saw it because they run the script on a CI runner, where `python3` i
 - **`infra/cloudbuild-upstream-auto.yaml` runs `upstream_auto.py` on the Python gcloud names**
   (`gcloud info --format='value(basic.python_location)'`) when the image has no `python3`. The
   scheduled Frappe/ERPNext update runs in the same image and would have stopped on its first run
-  with "python3: command not found". With neither, it refuses in words before it starts. A read-only
+  with "python3: command not found". With neither, or with gcloud failing, it refuses in words
+  before it starts. It also sets `SSL_CERT_FILE` to the image's certificate bundle (the one curl uses)
+  unless something set it already, because gcloud's Python carries its own OpenSSL, which may not look
+  in Debian's store, and `upstream_auto.py` makes its HTTPS calls with urllib. A read-only
   probe build in the same image found gcloud's Python at
   `/usr/lib/google-cloud-sdk/platform/bundledpythonunix/bin/python3` (3.14.11), and every module
   `upstream_auto.py` imports loads with it; it uses the standard library only.
