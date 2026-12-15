@@ -12,21 +12,21 @@
  *   ERPNext checks against Google's certificates and the client IDs in Email Capture Settings.
  *   The token travels in the JSON body: ERPNext refuses an Authorization header it does not know.
  *   There is no API key, password or other secret in this project, and none may be added.
- * - Email Templates (v1.922.0): "Reply with a template" on an open thread, and "Insert a template"
+ * - Email Templates (v1.924.0): "Reply with a template" on an open thread, and "Insert a template"
  *   in the compose window, put an ERPNext Email Template into a Gmail draft, rendered by ERPNext as
  *   the person against a record of the thread's Account. Nothing is sent or stored: the person edits
  *   the draft and sends it from Gmail. The compose window shares only the draft's recipients
  *   (draftAccess METADATA), and the add-on writes into a draft only when the person presses a button.
- * - Personal templates (v1.925.0) sign with the person's own name, title and phone. A reply draft
+ * - Personal templates (v1.926.0) sign with the person's own name, title and phone. A reply draft
  *   made here carries no Gmail signature, so it signs in full; Insert asks, because the draft may
  *   already hold the person's signature, and remembers the answer in their user properties.
- * - The record picker (v1.926.0): once the Account is known (matched, picked from several, or found
+ * - The record picker (v1.927.0): once the Account is known (matched, picked from several, or found
  *   by "Search Accounts by name"), "Find another record" lists that Account's Opportunities,
  *   Projects, Service jobs or Events, open ones first, closed ones on a tick, with a search box.
  *   Gmail cards have no search-as-you-type, so a search is a button (or a change of the type) that
  *   redraws the card. ERPNext lists only records the person can read, and Log refuses one that is
  *   not the Account's.
- * - Keep logging (v1.927.0): "Keep logging new emails on this thread" (a tick next to Log, or a button
+ * - Keep logging (v1.928.0): "Keep logging new emails on this thread" (a tick next to Log, or a button
  *   once something is logged) makes ERPNext remember the thread for this person. Each time they open
  *   it, or press Refresh, its new emails are logged before the card draws, through the same Log, to
  *   where their newest capture on the thread went. ERPNext decides that place; the add-on sends no
@@ -271,13 +271,15 @@ function onDraftReplyAll(e) {
 /**
  * "Insert": the rendered template goes in at the cursor of the open draft, with its subject if asked.
  * The draft may already hold the person's Gmail signature, so a personal template signs with their
- * title and phone only when the tick says so; the choice is remembered for next time.
+ * title and phone only when the tick says so. The choice is remembered for next time, but only from
+ * an insert of a template that signs (r.signs): a team template ignores the tick, so inserting one
+ * must not overwrite what the person chose for their personal ones.
  */
 function onInsertTemplate(e) {
   var signOff = input_(e, "full_sign_off") === "1" ? "full" : "name";
-  rememberSignOff_(signOff);
   var r = call_("render_template", { choice: input_(e, "template_choice"), sign_off: signOff });
   if (!r.ok) return notify_(r.message || "Something went wrong.");
+  if (r.signs) rememberSignOff_(signOff);
   var builder = CardService.newUpdateDraftActionResponseBuilder().setUpdateDraftBodyAction(
     CardService.newUpdateDraftBodyAction()
       .addUpdateContent(r.html, CardService.ContentType.MUTABLE_HTML)
@@ -727,7 +729,11 @@ function templateCard_(r, mode, recipientsJson) {
         CardService.newSelectionInput()
           .setType(CardService.SelectionInputType.CHECK_BOX)
           .setFieldName("full_sign_off")
-          .addItem("Sign with my title and phone (untick if your Gmail signature has them)", "1", rememberedSignOff_() === "full")
+          .addItem(
+            "Personal templates: sign with my title and phone (untick if your Gmail signature has them)",
+            "1",
+            rememberedSignOff_() === "full"
+          )
       );
       section.addWidget(button_("Insert", "onInsertTemplate", {}, true));
     } else {

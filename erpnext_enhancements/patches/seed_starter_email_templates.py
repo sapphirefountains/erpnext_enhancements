@@ -1,4 +1,4 @@
-"""Seed the starter Email Templates of the personal email library (v1.921.0).
+"""Seed the starter Email Templates of the personal email library (v1.923.0).
 
 Option P1 of ``docs/email-templates-plan.md``, picked by the operations manager on 2026-12-15: a
 shared library of short emails a person sends a customer themselves (a quote follow-up, a visit
@@ -22,5 +22,5 @@ from erpnext_enhancements.email_library import STARTER_TEMPLATES, seed_templates
 
 
 def execute():
-	# v1.925.0: the loop moved to email_library.seed_templates, which the personal seed shares.
+	# v1.926.0: the loop moved to email_library.seed_templates, which the personal seed shares.
 	seed_templates(STARTER_TEMPLATES, "seed_starter_email_templates")

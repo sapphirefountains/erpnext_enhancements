@@ -21,7 +21,7 @@ Pinned here:
 * the two hooks a captured email must never reach: the Vertex AI reply draft and accounting intake;
 * the endpoint: it refuses before any work without a valid identity, runs as the token's person,
   empties the form data, and answers every refusal in one shape;
-* Email Templates in Gmail (``crm_enhancements/addon_templates.py``, v1.922.0): only templates named
+* Email Templates in Gmail (``crm_enhancements/addon_templates.py``, v1.924.0): only templates named
   "Team - Title" with ``use_html`` off are offered; each once per record of its DocType on the matched
   Account that the person can read; an Account, Contact or record they cannot read is never offered
   or rendered, and every check runs before the record is loaded; no capture opt-in is needed;
@@ -1510,7 +1510,7 @@ def test_the_add_on_asks_only_for_the_open_thread():
 		[
 			"https://www.googleapis.com/auth/gmail.addons.execute",
 			"https://www.googleapis.com/auth/gmail.addons.current.message.readonly",
-			# v1.922.0, Email Templates: the compose window's recipients, and writing into a draft.
+			# v1.924.0, Email Templates: the compose window's recipients, and writing into a draft.
 			"https://www.googleapis.com/auth/gmail.addons.current.message.metadata",
 			"https://www.googleapis.com/auth/gmail.addons.current.action.compose",
 			"https://www.googleapis.com/auth/script.external_request",
@@ -1687,9 +1687,13 @@ class _TitleMeta:
 class _Template:
 	"""Enough of an Email Template: the read check and frappe's own ``get_formatted_email``."""
 
-	def __init__(self, name, reference_doctype=None, use_html=0, readable=True, calls=None):
+	def __init__(self, name, reference_doctype=None, use_html=0, readable=True, calls=None, response=""):
 		self.name, self.reference_doctype, self.use_html = name, reference_doctype, use_html
 		self.readable, self.calls = readable, calls if calls is not None else []
+		self.subject, self.response, self.response_html = "", response, ""
+
+	def get(self, field, default=None):
+		return getattr(self, field, default)
 
 	def check_permission(self, ptype="read"):
 		self.calls.append(("check_permission", self.name, ptype))
@@ -1788,6 +1792,7 @@ def templates_world(env, world, monkeypatch):
 				row["use_html"],
 				readable=name not in world.unreadable_templates,
 				calls=world.template_calls,
+				response=row.get("response", ""),
 			)
 		world.loaded.append((doctype, name))
 		return _Record(doctype, name, world.hidden, world.record_calls)
@@ -1983,6 +1988,24 @@ def test_render_template_sets_the_sign_off_for_that_render_only(env, templates_w
 	assert env.frappe.flags.get("ee_sign_off") is None, "a failed render left the sign-off set"
 
 
+def test_render_template_says_whether_the_template_signs(env, templates_world):
+	# A personal template calls ee_sign_off(), so the add-on's tick matters for it and is worth
+	# remembering; a team template does not, so the answer says so and the tick is left alone.
+	t = templates_world.t
+	answer = t.render_template(STAFF, choice="Sales - Thanks for reaching out::::", sign_off="name")
+	assert answer["ok"] and answer["signs"] is False
+	templates_world.templates.append(
+		{
+			"name": "Personal - After our visit or call",
+			"reference_doctype": None,
+			"use_html": 0,
+			"response": "<p>Talk soon,<br>{{ ee_sign_off() }}</p>",
+		}
+	)
+	answer = t.render_template(STAFF, choice="Personal - After our visit or call::::", sign_off="name")
+	assert answer["ok"] and answer["signs"] is True
+
+
 def test_the_add_on_asks_for_a_full_sign_off_on_a_reply_and_the_ticked_one_on_insert(env, monkeypatch):
 	code = (ADDON / "Code.gs").read_text(encoding="utf-8")
 	bare = re.sub(r"/\*.*?\*/", "", code, flags=re.DOTALL)
@@ -1992,6 +2015,11 @@ def test_the_add_on_asks_for_a_full_sign_off_on_a_reply_and_the_ticked_one_on_in
 	assert 'sign_off: "full"' in reply
 	assert 'input_(e, "full_sign_off") === "1" ? "full" : "name"' in insert and "sign_off: signOff" in insert
 	assert '.setFieldName("full_sign_off")' in bare and 'rememberedSignOff_() === "full"' in bare
+	# The tick is remembered only from a template that signs, and only after a render that worked: a
+	# team template ignores it, so inserting one must not overwrite the person's choice.
+	assert "if (r.signs) rememberSignOff_(signOff);" in insert
+	assert insert.index("call_(") < insert.index("rememberSignOff_(")
+	assert insert.count("rememberSignOff_(") == 1 and reply.count("rememberSignOff_(") == 0
 	# The endpoint hands it on.
 	asked = []
 	monkeypatch.setattr(
@@ -2033,7 +2061,7 @@ def test_the_endpoint_routes_templates_without_asking_about_opt_in(env, template
 	assert env.api.addon("templates", "tok", {})["error"] == "bad_request"
 
 
-# ------------------------------------------------------------------- the record picker (v1.926.0)
+# ------------------------------------------------------------------- the record picker (v1.927.0)
 #
 # Once an Account is set, the add-on lists that Account's Opportunities, Projects, Service jobs or
 # Events, open first, closed on request, with a search. Pinned: the kinds follow the Project Type,
@@ -2544,7 +2572,7 @@ def test_the_add_on_offers_exactly_the_kinds_erpnext_lists(rules):
 	assert code.count("setOnChangeAction(find)") == 2
 
 
-# ------------------------------------------------------------- keeping a thread logged (v1.927.0)
+# ------------------------------------------------------------- keeping a thread logged (v1.928.0)
 
 COLLEAGUE = "test-service@sapphirefountains.com"
 
@@ -2989,7 +3017,7 @@ def test_the_add_on_catches_up_only_where_it_should():
 	assert 'call_("log", { thread_id: thread.id, messages: thread.messages, watched: 1 })' in code
 
 
-# ------------------------------------------- what review asked of keep logging (v1.927.0, review)
+# ------------------------------------------- what review asked of keep logging (v1.928.0, review)
 
 
 def test_withdrawn_email_keeps_only_the_message_id_and_is_made_by_code():

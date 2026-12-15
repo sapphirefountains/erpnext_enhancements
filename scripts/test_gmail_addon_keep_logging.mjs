@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The Gmail add-on's "Keep logging" (v1.927.0), executed rather than grepped.
+ * The Gmail add-on's "Keep logging" (v1.928.0), executed rather than grepped.
  *
  * Loads the real `gmail_addon/Code.gs` through `gmail_addon_harness.mjs` and answers its ERPNext
  * calls with a fake. Pinned:

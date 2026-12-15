@@ -350,7 +350,7 @@ def pick_target(candidates, matched_contacts=(), thread_target=None, explicit=No
 	return {"target": None, "how": "none", "choices": choices}
 
 
-# --- the record picker (v1.926.0) ----------------------------------------------------------------
+# --- the record picker (v1.927.0) ----------------------------------------------------------------
 
 #: What the add-on's record picker can list. ``all`` is every kind at once.
 RECORD_KINDS = ("all", "opportunity", "project", "service", "event")
@@ -412,7 +412,7 @@ def picker_listing(records, kind, query="", include_closed=False, limit=25):
 	}
 
 
-# --- keeping a thread logged (v1.927.0) -------------------------------------------------------
+# --- keeping a thread logged (v1.928.0) -------------------------------------------------------
 
 #: Threads one person may keep logged at once. The home card lists them all, each with its Stop.
 MAX_WATCHES = 50

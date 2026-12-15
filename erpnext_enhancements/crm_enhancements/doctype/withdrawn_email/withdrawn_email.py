@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Withdrawn Email: an email taken out of ERPNext, by Message-ID only (v1.927.0).
+"""Withdrawn Email: an email taken out of ERPNext, by Message-ID only (v1.928.0).
 
 ``crm_enhancements.email_capture.withdraw`` writes one whenever a captured email is removed: an undo
 in the Gmail add-on, a deleted Captured Email row, or a deleted Communication. A kept-logged Gmail

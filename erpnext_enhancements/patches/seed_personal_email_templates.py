@@ -1,4 +1,4 @@
-"""Seed the personal 1-on-1 Email Templates (v1.925.0).
+"""Seed the personal 1-on-1 Email Templates (v1.926.0).
 
 The operations manager asked on 2026-12-15 for templates a person uses to write to one customer
 that read as a note from them, not as a mailing: after a visit or call, checking in on a quote, a

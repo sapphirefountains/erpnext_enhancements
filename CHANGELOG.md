@@ -7,14 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.927.0] - 2026-12-15
+## [1.928.0] - 2026-12-15
 
 "Keep logging" in the Gmail add-on: new emails on a thread already logged follow it into ERPNext
 each time the person opens the thread. This is W1 of the watcher options in
 `docs/customer-email-capture.md` section 11, picked by the operations manager on 2026-12-15 ("Both,
 hourly after TEST"); W2, the hourly check, is a separate release that stays switched off until
 TEST proves it. MINOR: two new DocTypes, two add-on actions and a mode of `log`. Stacked on #1633
-(v1.926.0); the number is a placeholder until merge.
+(v1.927.0); the number is a placeholder until merge.
 
 ### Added
 
@@ -98,12 +98,12 @@ adds an hourly check for that, behind its own switch.
   (Watched Email Thread, Withdrawn Email) on the deploy. Until the new version, everyone's add-on works as before.
 - **Not yet clicked through in Gmail.** Section 8 of the same document lists the check.
 
-## [1.926.0] - 2026-12-15
+## [1.927.0] - 2026-12-15
 
 "Log to ERPNext" in Gmail can log a thread to any Opportunity, Project, Service job or Event of the
 Account, closed ones included, also when no Account matched and the person found it by name. Asked
 for by the operations manager on 2026-12-15. MINOR: one new add-on action and a new part of the
-thread card. Stacked on #1631 (v1.925.0); the number is a placeholder until merge.
+thread card. Built on the personal templates (#1631).
 
 ### Added
 
@@ -169,11 +169,11 @@ closed Service jobs and Events); they belong to no Account and still cannot be o
 - **Not yet clicked through in Gmail.** Section 8 of the same document lists the check.
 - Quotations are not a record type: capture has never logged to one. Adding them is a separate change.
 
-## [1.925.0] - 2026-12-15
+## [1.926.0] - 2026-12-15
 
 Personal 1-on-1 email templates: emails a person writes to one customer that read as a note from
 them, not as a mailing. Asked for by the operations manager on 2026-12-15, on top of the template
-library (v1.921.0) and the templates in Gmail (v1.922.0), which this is stacked on. MINOR: four
+library (v1.923.0) and the templates in Gmail (v1.924.0), which this is stacked on. MINOR: four
 seeded templates, one Jinja global, one add-on option. Nothing is sent by any of it.
 
 ### Added
@@ -182,18 +182,23 @@ seeded templates, one Jinja global, one add-on option. Nothing is sent by any of
   `patches/seed_personal_email_templates.py`): *After our visit or call* and *Finding a time to
   visit* (offered on a Contact or an Account), *Checking in on your quote* (a Quotation) and *Thank
   you* (a Project). Each greets by first name, says what it has to in a few short paragraphs, leaves
-  the parts only the sender knows in [square brackets], and closes with a word on its own line and the
-  sender's own sign-off. No heading, bold, link, button, logo, footer or unsubscribe line, and never a
+  the parts only the sender knows in [square brackets], and closes with a word and the sender's own
+  sign-off under it, one paragraph a line apart (`<p>Thanks,<br>{{ ee_sign_off() }}</p>`). No heading, bold, link, button, logo, footer or unsubscribe line, and never a
   team or company sign-off: `tests/test_email_library.py` holds each to that shape (45 words a
   paragraph at most, 130 in all), as well as to every rule the starter templates keep. Every value
-  they draw on may be blank without leaving a gap.
+  they draw on may be blank without leaving a gap. Neither the quote nor the thank-you claims what the
+  record may not bear out: Gmail offers draft Quotations (`docstatus < 2`) and Projects of any status,
+  so the one asks about "your quote", never "the quote I sent you", and the other thanks the customer
+  for choosing us, never "now that it is finished".
 - **`ee_sign_off()`**, the sign-off: the sender's full name, title and phone from their User and
   Employee records, one per line, or their first name alone when the draft will carry their signature
   anyway. Escaped, because a person types their own title; never raises.
   - **Gmail, Draft reply:** in full, because a draft the add-on makes carries no Gmail signature.
-  - **Gmail, Insert:** as the person ticks **Sign with my title and phone**, on until they untick it
-    and then remembered in their own Apps Script user properties. The compose window may already hold
-    their Gmail signature, which the add-on cannot see.
+  - **Gmail, Insert:** as the person ticks **Personal templates: sign with my title and phone**, on
+    until they untick it and then remembered in their own Apps Script user properties, but only from
+    an insert of a template that signs: `render_template` answers `signs` (`email_library.signs_off`),
+    so inserting a team template, which ignores the tick, never overwrites the choice. The compose
+    window may already hold their Gmail signature, which the add-on cannot see.
   - **The Desk composer:** first name alone when they have an ERPNext email signature, which the
     composer adds below the message; in full otherwise.
 
@@ -202,18 +207,159 @@ seeded templates, one Jinja global, one add-on option. Nothing is sent by any of
 - `addon_templates.render_template` takes `sign_off` and sets `frappe.flags.ee_sign_off` for that
   one render, clearing it after, even when the render raises: `frappe.flags` lasts the whole request.
 - The starter seed's loop moved to `email_library.seed_templates`, which both seeds call. The patch
-  for the starters has already run wherever v1.921.0 is installed, so this changes nothing there.
+  for the starters has already run wherever v1.923.0 is installed, so this changes nothing there.
 
 ### For the operations manager
 
-- **Merge #1625 and #1627 first.** This branch is stacked on #1627.
+- **Stacked on #1625 and #1627**, both merged (v1.923.0 and v1.924.0).
 - **After the deploy, two clicks on the Google side:** paste the new `Code.gs` into the Apps Script
   project and deploy a new version (`docs/customer-email-capture.md`, "Updating the add-on for the
   personal templates"). No new scope, so no consent-screen or Admin console step. Until then the
   add-on asks for no sign-off and ERPNext signs by the Desk's rule.
 - **Not yet clicked through in Gmail.** Section 8 of the same document lists the check.
 
-## [1.922.0] - 2026-12-15
+### Notes
+
+- **Why the closing word and the sign-off share a paragraph.** `ee_sign_off()` is `""` for
+  Administrator and for a user with no name, and a paragraph of its own would then reach the customer
+  as an empty one. In one paragraph the most left over is a `<br>` at the end of the closing line,
+  which draws nothing. A caveat: the Desk's Text Editor (Quill) turns a `<br>` inside a paragraph into
+  two paragraphs when someone edits the template there and saves, so a template edited that way goes
+  back to two; the email editor keeps it as written. Only a nameless sender would see the difference.
+
+## [1.925.0] - 2026-12-15
+
+Plan a Trip: a room card can now add a new hotel, give a hotel its address, or correct the
+address, without leaving the page. The operations manager asked for it: a hotel booked for the
+first time meant leaving the trip for the Supplier form and then the Address form. On 2026-12-15
+no hotel on production had an address, neither the 4 used on trips nor the 15 hotel vendors
+QuickBooks brought over, so every room printed a bare hotel name on the itinerary, the Trip
+Sheet, the contacts card and the trip emails.
+
+MINOR: four new endpoints and one patch. No schema change and no new Custom Field.
+
+### Added
+
+- **`travel_management/hotels.py`**, four endpoints:
+  - `create_hotel` (POST) makes the hotel's **Supplier** (`supplier_type` Company, group
+    **Lodging** when the site has it, the address's country). It then makes its **Address**
+    (title the hotel's name, type Billing, primary, one Dynamic Link to the Supplier) and sets
+    `supplier_primary_address` to that Address.
+    - The order matters. ERPNext refuses a primary address that is not already linked to the
+      Supplier (`validate_primary_contact_and_address`).
+    - The link matters too. Trip Accommodation's `address` is fetched from
+      `supplier_primary_address`, so an Address that is only linked prints on no trip.
+  - `save_hotel_address` (POST) gives a hotel its first address, or corrects the one it has.
+    - A correction edits the hotel's Address in place.
+    - **Not when that Address also serves anyone else**: a Customer, a Lead or another Supplier
+      linked to it, or a Project that names it in any Link-to-Address field (its Primary Address,
+      its Customer / Lead Address; the fields are read from Project's meta, Custom Fields
+      included). A Project takes its site and its Time Kiosk point from those, and is re-geocoded
+      when the Address changes. A room card speaks only for the hotel, so the hotel gets a new Address of
+      its own, the primary-address link moves to it, and the shared one is left exactly as it was.
+      The new one is not flagged `is_primary_address`: flagging it would make Frappe unflag the
+      shared one for the other parties too (`Address.validate_preferred_address`).
+    - A first address at the same place as one the hotel already has on file uses that one,
+      rather than making a second.
+    - A correction must name the Address the page was shown. If someone else has changed the
+      hotel's primary address since, the request is refused rather than editing the wrong record.
+  - `use_hotel_address` (POST) makes an Address already linked to the hotel, but never named as
+    its primary address, the primary one. Nothing on the Address changes.
+  - `get_hotel` (GET) returns the room card's line under a hotel: its address, its phone, how many
+    trips have a room there, whether the address is shared, the addresses it has on file when
+    none is its primary one, and which buttons the person may see.
+- **The room card**:
+  - *Add a new hotel*. The Hotel box's own "Create a new Supplier" opens the same form.
+  - *Add its address* for a hotel with none; *Change address* for one that has one.
+  - A hotel with addresses linked to it but none made its main address lists them with *Use this
+    address*, above *Add a different address*.
+  - The form has a *Find the address* box with the app's Google address autocomplete. A
+    suggestion fills the street, suite, city, state, ZIP and country boxes and the map point. When
+    the suggestion names a place, it also fills an empty hotel name.
+  - A suggestion with no street (a town or an area) fills the city and the rest but keeps no map
+    point, because the point would be the town's.
+  - Every box can be typed by hand. That is also the fallback with no Maps key, or none with
+    Places on it: the autocomplete box is then a plain text box.
+  - Before a correction, the card says which trips it changes, with the count. For a shared
+    address it says the hotel gets its own instead.
+- **Which trips show the new address, and when.** A room on a trip holds the name of its hotel's
+  Address, fetched from `supplier_primary_address` each time the trip is saved.
+  - **A correction made in place** shows at once on every trip whose room holds that Address.
+  - **A hotel's first address, or a hotel made here**, shows at once on the trip open on the page
+    (its next save stores it) and wherever a trip falls back to the hotel's own address for a
+    room with none: the contacts card, the Map and the Trip Sheet's hotel list. A trip saved
+    earlier, while the hotel had no address, keeps a blank address on its room until it is saved
+    again. Until then its itinerary and calendar invite show the hotel's name with no address.
+  - **A correction that gives the hotel a new Address** (the shared case): trips saved earlier
+    keep the old Address on their rooms until each is saved again.
+- **Duplicates are checked before anything is made**, over every Supplier the person can read.
+  No hotel on production had a Supplier Group, so the check cannot be limited to one.
+  - The same name, in any case or spacing, is refused: a Supplier's name is its record name.
+  - These are offered with *Use this one*, and a new hotel is made only after *No, it's a
+    different hotel: add it*:
+    - a similar name: the same words once "Hotel", "Inn", "The" and the like are set aside; or
+      one name's words inside the other's, when that is at least two words; or a near-miss
+      spelling;
+    - a Supplier with an Address at the same place: Google's place id, or the same street in the
+      same city.
+  - Changing the name or the street after the check makes the page check again.
+  - A switched-off Supplier is named only for the same name.
+- **Patch `seed_lodging_supplier_group`**: the Supplier Group **Lodging**, under "All Supplier
+  Groups", insert-only and wrapped so it cannot raise. It moves no existing Supplier into it.
+  It writes one production record; the operations manager approved it on 2026-12-15.
+- **`tests/test_travel_hotels.py`**, 87 bench-free tests with their own CI step. They cover the
+  rules, the three writing endpoints against a stub site (a shared Address left untouched, one a
+  Project names counted as shared, an
+  address on file used rather than copied), the permission refusals, and the page's method names,
+  classes and wording.
+
+### Security
+
+- **The endpoints run on the person's own permissions and grant none.** No `ignore_permissions`
+  anywhere; a test fails the build on one.
+  - Each endpoint first requires the right to plan trips (Travel Trip create).
+  - Adding a hotel also requires Supplier create and write and Address create. The page hides its
+    buttons on the same three rights.
+  - Correcting a shared address requires Address create and Supplier write, since that is what it
+    does. Correcting an unshared one requires write on that Address.
+  - Every insert and save is then permission-checked as usual.
+  - On production the staff who book travel already have these rights through their purchasing
+    and accounts roles. That is how the existing hotels were made. Someone without them is told
+    to ask purchasing or accounts.
+- **The one write that is not a document save** is the primary-address link: a `db_set` after an
+  explicit write check on the Supplier. ERPNext's own `Supplier.create_primary_address` sets it
+  the same way. A full `save()` would re-run every validation on a vendor QuickBooks imported,
+  and an old record failing one would refuse the address for an unrelated reason.
+- Only the seven address fields reach the Address from the request. Each is trimmed and capped
+  at 140 characters, and the hotel's name at 120, since it is also the Address's title and
+  "<title>-Billing-1" must fit a record name. The country must be one on file and the phone must
+  look like one. A place id is kept only with a usable point.
+- Every value a refusal repeats back (a country, an address, a hotel's name) is HTML-escaped, and
+  so is the hotel's name in the page's confirmation messages.
+- A corrected address drops a Google point and place id. A hand-placed point (source "Manual") is
+  kept. This is the Address form's own rule, so a map pin never outlives the address it was
+  picked for.
+
+### Notes
+
+- **No phone number from Google.** The autocomplete asks Google only for the address, the point
+  and the place id; a place's phone number is a dearer field on every pick. So the front desk
+  phone is typed by hand. No Google key, API restriction or IAM setting changes.
+- **QuickBooks.** Nothing in this app pushes a Supplier to QuickBooks.
+  - A later QuickBooks Vendor pull with exactly this name links to the hotel made here
+    (`mapping._match_supplier`).
+  - A differently spelled one becomes a second Supplier, which Record Matching offers to link.
+  - So the hotel's real name, the one on its bills, is worth typing.
+- **Existing hotels stay ungrouped.** Filing them under Lodging is a data change on production
+  and is not part of this release.
+- **Supplier read is enough to see a hotel's address** on the room card, as before this release.
+- **Google spells some countries differently from ERPNext** ("Türkiye", "Czechia"). The refusal
+  names the country it was given, and the person picks ERPNext's spelling in the Country box.
+- **The same-address check reads every Address in the city that starts with the same house
+  number**, uncapped, so a match cannot be missed in a big city. With no house number it reads
+  the whole city.
+
+## [1.924.0] - 2026-12-15
 
 Email Templates inside Gmail, through the email capture add-on: option P2 of
 `docs/email-templates-plan.md`, picked by the operations manager on 2026-12-15. Staff write most
@@ -287,12 +433,12 @@ template in the Desk under the same naming without a release.
 
 - **Merge v1.921.0 (#1625) first.** This branch is stacked on it; its templates are what Gmail offers.
 - **After the deploy, five clicks on the Google side** add the two scopes to the installed add-on:
-  `docs/customer-email-capture.md`, section 7, "Already installed before v1.922.0" (consent screen,
+  `docs/customer-email-capture.md`, section 7, "Already installed before v1.924.0" (consent screen,
   paste the two files, new deployment version, Marketplace SDK scopes, accept them in the Admin
   console). If the add-on has not been set up yet, the ordinary setup there now lists seven scopes.
 - **Not yet clicked through in Gmail.** Section 8 of the same document lists what to check.
 
-## [1.921.0] - 2026-12-15
+## [1.923.0] - 2026-12-15
 
 The personal email library: a shared set of starter Email Templates with merge fields, the helpers
 they need, and one house signature for every member of staff. Options P1 and S1 of
@@ -366,6 +512,344 @@ section, "Personal email: templates and signatures", with the rules.
 - Each person who wants the signature opens **My Settings → Email signature** once.
 - **Not checked in a browser or on a bench yet.** Still to try: the composer picker on a real record,
   the dialog's copy into a real Gmail signature, and the seed on TEST.
+
+## [1.922.0] - 2026-12-15
+
+The payroll company now takes each period's hours as its **employer timesheet CSV**, not the XLSX
+workbook WP-8 has written since v1.241.0. The CSV has different columns: no Qualified OT, and a Per
+Diem column. This release writes that file, byte for byte, from a new **Payroll Hours Period**
+document. The person running payroll checks the period there and completes it before downloading.
+The firm's name and codes also leave this repository, which is public. MINOR: two DocTypes, a
+Single, two Employee fields and two endpoints. No patch.
+
+### Added
+
+- **Payroll Hours Period** (`workforce/doctype/payroll_hours_period`), one per semi-monthly period,
+  named `PAY-<first day>`.
+  - **On creation.** It fills one line per employee on the file from the records:
+    - Regular and Overtime from the time clock;
+    - PTO from approved Time Off Requests;
+    - holiday hours from the paid holiday list;
+    - S/H and the healthcare stipend from the Employee record.
+  - **Typed figures.** The person running payroll types the columns ERPNext holds nothing for:
+    Bonus, Commission, Additional Hourly hours, Services and Per Diem.
+  - **Corrections survive a refresh.** Typing over an hours or stipend figure ticks the line's
+    **Keep Typed Hours**, and **Refresh from Records** leaves that line's figures alone. A refresh
+    never touches the typed amounts, keeps hand-added lines and adds anyone new. It drops an
+    untyped line only for someone no longer on the file.
+    - The form ticks the box as the person types. The server ticks it too on any save that
+      changes an hours or stipend figure (`mark_typed_lines`), so hours written through the API,
+      a data import or a script are kept as well. A save made by a refresh ticks nothing, and
+      neither does a change to a typed amount.
+  - **Pay date.** It defaults to the period end plus three days, moved back off a weekend or a paid
+    holiday, and stays editable.
+  - **Check Before Export.**
+    - What blocks the file:
+      - a blank setting;
+      - a missing payroll number;
+      - a time clock entry still Open or Paused;
+      - an edit waiting for approval;
+      - someone employed in the period with no line;
+      - a duplicate line.
+    - What to look at:
+      - auto-closed entries;
+      - Kremio sign-out flags;
+      - edits sent back;
+      - people left off on purpose;
+      - a salaried join or departure mid-period;
+      - holiday hours withheld for want of an Employment Type;
+      - a period with no clocked hours;
+      - a file that would now differ from the one last downloaded (a SHA-256 fingerprint).
+  - **Download Payroll File** (`export_csv`, POST, gated on `_may_export`). It refuses while
+    anything blocks, unless the settings allow it. It stamps the period Exported with who, when and
+    how many times, and needs a reason on every download after the first. A comment records each
+    download. Nothing sends the file anywhere.
+  - **Deleting.** Once a period is Exported it is the record of what the firm was sent, so only a
+    System Manager can delete it (`on_trash`). A Draft deletes as usual.
+- **`workforce/payroll_timesheet.py`**, frappe-free: the file itself.
+  - CRLF after every line, including the last, and no byte-order mark.
+  - The seven-row header block, with the firm and client codes quoted.
+  - The three-row column header.
+  - One row per employee from row 11, sorted by last name, written `Last  First M.`.
+  - Eleven value columns in the firm's order. Hours have two decimals and amounts four; a zero is
+    written as nothing.
+  - A `Totals` row of `=Sum(D11:Dn)` formulas.
+  - The firm's own file name, `EmployerTimeSheet M-D-YYYY to M-D-YYYY.csv`.
+  - It refuses, rather than escapes, a comma, quote or line break in any text, and a name starting
+    with `=`, `+`, `-` or `@`. The firm's file never quotes a name, and a spreadsheet runs a leading
+    `=`.
+  - Checked against a real file from the firm, locally: rebuilt from its own values, the output was
+    identical to the byte. That file is not in the repository, and neither is anything from it.
+- **Payroll Export Settings** (Single).
+  - The firm's name, firm code, employer name, client code and pay schedule. They ship blank, and the
+    file is refused while any is blank.
+  - Hours rounding per interval: exact, nearest quarter hour, or nearest 6 minutes, half up.
+  - Salaried hours per period (86.67), and whether PTO and holidays come out of it.
+  - Which Time Off types are paid (all but Unpaid) and PTO hours per day.
+  - The paid holiday list, holiday hours per day, and who gets them (full-time hourly, or all
+    hourly).
+  - Pay-date offset, and whether a blocked file may be downloaded anyway.
+  - `get_payroll_settings()` falls back to `DEFAULTS` for a field with no stored value and never
+    writes one, so it is right before anyone has saved the Single (the CLAUDE.md Singles trap).
+    `DEFAULTS` is checked against the JSON.
+  - It falls back to `DEFAULTS` whole only for `DoesNotExistError` or a missing table, that is
+    before the migrate that creates the doctype. Any other failure raises. A lock wait or a
+    dropped connection must not quietly pay a period under the default rounding and paid-PTO rules.
+- **Employee fields:**
+  - **Middle Initial (payroll file)** (`custom_payroll_middle_initial`), so the firm's name format
+    needs no change to `employee_name`. Blank falls back to Middle Name's first letter.
+  - **Leave Off the Payroll File** (`custom_payroll_exclude`), for someone the firm does not pay.
+    Every period lists them, so leaving somebody off is always on purpose.
+
+### Changed
+
+- **`workforce/payroll_export.py` now only reads.**
+  - It adds PTO and holiday hours.
+  - Who is on the file is now everyone employed at any point in the period, plus anyone with hours,
+    less those left off.
+  - `worked_hours` and `overtime_split` round each interval as the settings say.
+    `overtime.interval_hours` takes an interval's pre-rounded `hours` when given, so Regular plus
+    Overtime adds up to the rounded total.
+- **`download_payroll_workbook`** now gives only the internal workbook (Internal Costing and Waiting
+  for Approval), and declares `methods=["GET"]`. The whitelist ratchet ceiling drops from 350 to
+  349.
+- **The Payroll Hours Export report** is the read-only view.
+  - Its Qualified OT column is gone, and PTO and Holiday are filled.
+  - Its buttons are **Open Payroll Hours Period** and **Download Internal Workbook**.
+  - An Emp Num left blank now stops the file, rather than exporting with a blank first column.
+
+### Removed
+
+- The firm's old XLSX layout: `HEADER_ROWS`, `workbook_rows`, the `COL_*` positions,
+  `sheet_name`, and the firm's own sheet in the workbook.
+- The constants `FIRM_NAME`, `FIRM_CODE`, `CLIENT_CODE`, `EMPLOYER_NAME` and `PAY_SCHEDULE`.
+
+### Security
+
+- **Pay data cannot be shared or emailed from ERPNext.** Neither Payroll Hours Period nor Payroll
+  Export Settings gives any role Share or Email, HR Manager and Accounts Manager included. The
+  file reaches the firm only when a person uploads it.
+- **The payroll firm's identifiers are out of the working tree.**
+  - Its name, firm code and client code are gone from code, tests, docs and the two older CHANGELOG
+    entries that named them.
+  - So are the example employee numbers and the stipend amount in the docs and patch notes.
+  - `tests/test_field_systems.py` fails the build if the constants come back or the settings ship
+    with a default.
+  - **They remain in git history** until the repository goes private.
+  - Still to do: `quickbooks_online/core/supplier_group_corrections.json` names the firm as a
+    Supplier. It is QuickBooks matching data, so it is left alone here.
+
+### Tests
+
+- `tests/test_payroll_timesheet_csv.py` (pytest, no stub, own CI step, 29 tests).
+  - The whole file byte for byte, on invented employees and codes.
+  - Line ends, field counts, totals ranges, column order and number formats.
+  - Name format and sort, and every refusal.
+  - File name, periods, pay date, rounding, PTO and holiday hours.
+- `tests/test_payroll_hours_period.py` (pytest, own frappe stub, own CI step, 42 tests).
+  - A refresh keeps typed amounts, kept hours and hand-added lines, and drops only untyped stale
+    lines.
+  - Each block and note.
+  - The download's stamp, fingerprint and reason.
+  - The role gate.
+  - The settings' `DEFAULTS` equal the JSON.
+  - The settings fall back to `DEFAULTS` before the doctype or its table exists, and raise on any
+    other failure; stored values win and a blank falls back.
+  - No role can share or email a period or the settings.
+  - Only a System Manager deletes an Exported period.
+  - Hours written through the API or an import tick Keep Typed Hours; a refresh and a typed amount
+    do not, and a refresh excuses only its own save.
+  - Every value column is computed or typed, and is a field of the line.
+  - The form script marks the same columns as typed as the server.
+- `tests/test_field_systems.py` drops the old layout's checks. It now pins:
+  - no hard-coded firm identifier;
+  - no premium arithmetic in any payroll file;
+  - both new endpoints are POST.
+- `tests/test_time_edit_approval.py` checks the held hours against `build_rows`, not the removed
+  workbook builder.
+
+### Deploy
+
+- `bench migrate` creates the doctypes and the two Employee fields.
+- **Nothing is usable until Payroll Export Settings is filled in.** That means the firm's
+  identifiers and the paid holiday list.
+- **Check the Employee records before the first period.** Payroll numbers, S/H, stipends and middle
+  initials. Those values are held only in the site; the operations manager has the list.
+
+## [1.921.0] - 2026-12-15
+
+Hardening: on the VMs, each account now sees only its own processes. Out of the box, Debian lets
+every account read every other account's processes, command lines included. Two things stop that:
+- `/proc` mounted with `hidepid=invisible`;
+- a D-Bus policy that keeps systemd's own process lists to root.
+
+MINOR: a new root script, a startup-script step and a new key in `bench_update.sh state`. Nothing
+changes on a VM until the operations manager runs the script there (TEST first, then production)
+or a Terraform apply carries the new startup script. No schema change, no patch.
+
+### Security
+
+- **`infra/configs/proc_hidepid.sh`** (new, run as root) mounts `/proc` with
+  `hidepid=invisible,gid=<procview>`. A process's `/proc` entry is then visible only to its own
+  account, to root holding `CAP_SYS_PTRACE`, and to the group `procview`.
+  - **Why the group.** systemd treats a system-wide `hidepid` as unsupported, because a root
+    service without `CAP_SYS_PTRACE` is shut out with everyone else.
+    - systemd-logind is one: its `CapabilityBoundingSet` at systemd 252 (Debian 12) lacks it, and it
+      must see the process an SSH sign-in comes from.
+    - polkit, where it is installed, must see the process that asks it.
+  - **What the script does first.** It gives both services the group through a drop-in
+    (`SupplementaryGroups=procview`).
+    - polkitd switches to its own account itself and resets its groups from `/etc/group` as it does
+      (polkit 122, `become_user`), so the drop-in alone would not reach it. Its account joins the
+      group as well.
+    - The script restarts whatever it changed. It remounts `/proc` only once every running one of
+      them carries the group.
+    - A refusal leaves `/proc` as it was. So does a main process that systemd cannot report: an
+      unanswered question is not taken for a stopped service.
+- **systemd's own process lists go to root alone.**
+  - hidepid alone would not hide a command line. PID 1 lists any unit's processes, each with its
+    command line, to any account that calls `GetUnitProcesses` or a unit's `GetProcesses` over
+    D-Bus. systemd 252's own bus policy allows both to every account, and PID 1 reads the command
+    lines as root (`append_process`, `src/core/dbus-unit.c`).
+  - The script writes `/etc/dbus-1/system.d/procview-systemd1.conf`, which denies both methods in
+    the default context, and reloads dbus.
+    - dbus 1.14 reads `/etc/dbus-1/system.d` after systemd's policy in `/usr/share`, so the denial
+      wins for every account.
+    - systemd's own `user="root"` policy is applied after every default one, so root is still
+      answered.
+  - After the remount, the script asks for a process list as `nobody` and as root. It fails unless
+    `nobody` is refused and root is answered: a bus that answers nobody at all proves nothing.
+  - As a plain account, `systemctl status` and `loginctl` now show no process list. `sudo` does.
+- **What else was checked: nothing else needs an exception.**
+  - The Google guest agent and its siblings, the OS Config agent and both Ops Agent subagents run as
+    root with no capability limit.
+  - journald and systemd itself hold `CAP_SYS_PTRACE`.
+  - sshd, cron and `sudo` (the deploy account's `sudo -u frappe` too) run as root, and their PAM
+    session reaches logind, which has the group.
+  - fail2ban is not installed.
+  - Every bench process (honcho, gunicorn, workers, Redis) runs as `frappe` and reads only
+    `frappe`'s own processes, frappe 16.63.2 included. systemd does the restarts.
+  - The table is in the runbook.
+- **Runbook process checks now run under `sudo`, with `-l`, not `-a`.**
+  - Under hidepid a plain account sees only its own processes. So every "nothing is running" check
+    would pass whatever was running:
+    - "no development server: good" (`production-web-tier.md`, `test-environment.md`);
+    - the guard in front of TEST's `webserver_host` change, which exists to refuse while a
+      development server runs;
+    - `docs/error-log-runbook.md`'s stale-lock check, whose "no matching process" leads to deleting
+      the lock. Its `ps aux` is gone too.
+  - `-l` prints a process's ID and name, never its arguments.
+  - Each pattern brackets a letter (`[f]rappe serve`). Under `sudo` the pattern is also on `sudo`'s
+    own command line, so `pgrep -f` would always find it, and a guard would never let anyone
+    through.
+- **`startup_script.sh` runs the script at every boot**, from the app checkout like the realip and
+  Ops Agent files.
+  - It is deliberately **not** in `/etc/fstab`. A boot that went wrong with an fstab entry would go
+    wrong at every boot after, and only a sign-in could take it out.
+  - Instead, the instance metadata attribute `proc-hidepid=off` and a reset always undo the mount,
+    with no sign-in.
+  - That attribute is the way back, so only a clear answer hides anything: a 404 (no attribute) or
+    any other value, within 3 tries, read with `curl -i` as `bench-hold` is. An unclear answer
+    leaves every process visible for that boot and logs a WARNING.
+  - A failure is a WARNING in `/var/log/startup-script.log`, never the end of the boot.
+  - `--off` undoes both halves at once.
+- **`bench_update.sh state`** carries `"proc"` in its bench line. It only reports. Nothing refuses
+  on it. The values:
+  - `hidden`: both halves are in place;
+  - `partly`: `/proc` is hidden but the bus policy is missing;
+  - `visible`;
+  - `unknown`: `findmnt` cannot say.
+- **Runbook:** `infra/docs/process-privacy.md`.
+  - TEST first, from a second SSH session while the first stays open.
+  - Then production, then the Terraform apply of both states so a reboot keeps it.
+  - It holds the commands to hide processes, to check, and to undo: `--off`, or the metadata switch
+    with a reset.
+- **Tests.**
+  - `tests/test_proc_hidepid.py` (new, its own CI step) runs the script against stand-ins for
+    systemctl, busctl, runuser, mount, findmnt, getent, groupadd and gpasswd, a scratch `/proc`, and
+    scratch `/etc/systemd/system` and `/etc/dbus-1/system.d`.
+    - It covers the order: group, membership, drop-in, restart, gate, mount, bus policy.
+    - It covers refusals: logind or polkitd lacking the group, an unreadable main process, a bus
+      that ignores the policy or answers nobody, and a failed write that must leave no temporary
+      file behind.
+    - It covers a second run that changes only the mount, `--check`, `--off` and root.
+    - It parses the policy file.
+    - It runs the startup-script block against a stand-in metadata server (404, a value, `off`, no
+      answer, a 503), and runs shellcheck.
+    - It holds every runbook under `infra/docs` and `docs` to `sudo pgrep`, no printed arguments,
+      and a pattern that cannot match `sudo` itself.
+  - `tests/test_upstream_auto.py` gains `state`'s `proc` key, and holds its policy path to the
+    script's.
+
+## [1.920.3] - 2026-12-15
+
+The guard that keeps Kremio Connect's MCP server off (v1.914.0) missed the first save of Kremio
+Settings on install, so the TEST dry run stored `enable_mcp` 1. The request guard held: every MCP route
+answered 404 throughout, and the switch was set to 0 by hand. PATCH: one hook entry, comments and
+tests. No schema change, no patch.
+
+### Fixed
+
+- **The Kremio Settings guard also runs on `before_validate`** (`hooks.py`, `kremio_actions/mcp_guard.py`).
+  The first save of the settings on install is frappe's, not Kremio's.
+  - frappe v16.63.2 `installer.install_app` calls `add_to_installed_apps`, which during an install runs
+    `post_install` → `init_singles` **before** the app's `after_install`.
+  - `init_singles` saves `frappe.new_doc()` for every Single with no `tabSingles` rows, so Kremio
+    Settings with its JSON defaults, `enable_mcp` 1 among them. It saves under `flags.ignore_validate`,
+    and `Document.run_before_save_methods` runs `before_validate` and then returns, so the guard,
+    hooked on `validate` alone, never saw it.
+  - Kremio's own "MCP starts off beside Frappe Assistant Core" rule never ran either, because by
+    `after_install` every field was already stored.
+  - Because MCP then read as on, Kremio's install also created its MCP Tool and Prompt rows (43 and 7
+    on TEST). They do nothing while the switch is 0.
+  - The handler now runs on both events. During an install, migrate or patch it stores the switches 0,
+    as it already did on `validate`, so the first stored value of `enable_mcp` is 0. Outside them it
+    refuses, whether or not the save ignores validation. On an ordinary save the second call finds
+    nothing on. The site-config kill switch `allow_kremio_mcp` still lifts both.
+  - The hooks.py comment and the module docstring said the 1 came from Kremio's own `after_install`.
+    They now say where it comes from.
+  - `tests/test_kremio_mcp_guard.py` runs the doc-event half of frappe v16.63.2's save over the handlers
+    hooks.py registers:
+    - an `init_singles`-style save during install is stored off;
+    - with the `validate` entry alone, that same save keeps the 1 (the regression);
+    - an `ignore_validate` save outside setup is refused;
+    - an ordinary setup save is stored off once;
+    - an ordinary save that turns a switch on is still refused;
+    - the kill switch lifts both events.
+
+    The wiring tests expect both events. Against the old hooks entry, four tests fail.
+- **Not changed here:** Kremio Connect's own install rule. That fix belongs in kremio-connect.
+  Production does not have Kremio Connect yet, and this release must be live there before it does.
+
+## [1.920.2] - 2026-12-15
+
+The operations manager asked for email templates in ERPNext, both for branded mass campaigns and for
+the personal emails staff send every day. This release is the research and the options, not a build.
+PATCH: one new document and an index line. No code, schema or patch change.
+
+### Added
+
+- **`docs/email-templates-plan.md`**: the options to pick from, with what each costs to build, what the
+  operations manager sets up, and the risks. Read from prod (read-only), from frappe `v16.63.2`, erpnext
+  `v16.62.0` and the newsletter app's `version-16` branch, and from the domain's public DNS. Findings
+  worth keeping whatever is picked:
+  - Staff sent one email from the Desk composer in 90 days. They write from Gmail, so a template
+    library pays off only if it reaches Gmail; the Gmail add-on (v1.911.0, not yet switched on) can
+    reach it with two more Gmail scopes.
+  - frappe emits no `List-Unsubscribe` or `List-Unsubscribe-Post` header anywhere, the one-click pair
+    Gmail and Yahoo require of marketing mail. The newsletter app renders one message for everybody and
+    sends it in a fixed 600px box, outside this app's email shell. Its Email Group "Import from" reads
+    a Contact's first email field, `email_id`, so it misses the Contacts whose address is in
+    `custom_email`.
+  - Because the Email Account has "Send unsubscribe message" on, every email a person sends from the
+    Desk composer ends with "Leave this conversation", and one click silently stops later ERPNext email
+    to that address about that record.
+  - A global Email Unsubscribe row stops every email to an address, contracts and payment links
+    included, so a marketing unsubscribe must never write one.
+  - frappe has no hourly or daily send limit; pacing is the sender's job.
+  - 93% of sent email is marked Read: image proxies and privacy preloading fire the open pixel, so
+    opens are not a measure of reading.
+- `docs/README.md` lists the new document.
 
 ## [1.920.1] - 2026-12-15
 
@@ -46282,7 +46766,7 @@ was not in the repo, not reproducible on a rebuilt VM, and nothing would notice 
   `workforce/overtime.py` (frappe-free) splits an employee's hours by FLSA workweek
   (`overtime_week_start`, `overtime_weekly_hours`; defaults Sunday and 40; no daily OT in
   Utah; an interval is credited whole to the day it starts, as `worked_hours` always has). The
-  Shaw & Nielsen sheet keeps its exact 14-column contract — `Regular Hours` and `Overtime
+  payroll provider's sheet keeps its exact 14-column contract — `Regular Hours` and `Overtime
   Hours` now carry the split; `Qualified OT` stays blank because it is the federal figure and
   the firm's — and the workbook gains a second sheet, **Internal Costing**, marked never to be
   sent: position, tier, pay type, rate, regular and OT hours, straight-time gross ((reg + OT)
@@ -70244,8 +70728,8 @@ export (WP-8). Everything ships **off by default** behind settings toggles.
   thumbnails inline, no knowledge of the field operation required. Featured Jobs sorts
   upcoming work first so photography can be arranged *before* the crew leaves.
 
-- **Payroll hours export (WP-8).** `workforce/payroll_export.py` reproduces the Shaw &
-  Nielsen semi-monthly workbook (firm `SHAWA2530`, client `5813`) from Job Interval data —
+- **Payroll hours export (WP-8).** `workforce/payroll_export.py` reproduces the payroll
+  provider's semi-monthly workbook (firm and client codes redacted in v1.922.0) from Job Interval data —
   header block, three-row stacked column header, 14 fixed-position columns, Totals row,
   sheet name — transcribed from a real submitted file rather than inferred. Salaried
   employees report a flat 86.67 hours (2080 / 24). Adds a `Payroll Hours Export` report with

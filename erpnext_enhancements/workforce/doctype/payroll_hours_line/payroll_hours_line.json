@@ -1,0 +1,197 @@
+{
+ "actions": [],
+ "creation": "2026-12-15 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "employee",
+  "emp_num",
+  "employee_label",
+  "classification",
+  "column_break_who",
+  "keep_typed_values",
+  "clocked_hours",
+  "source_note",
+  "hours_section",
+  "regular_hours",
+  "overtime_hours",
+  "pto_hours",
+  "column_break_hours",
+  "holiday_hours",
+  "additional_hourly_hours",
+  "amounts_section",
+  "healthcare_stipend",
+  "bonus",
+  "commission",
+  "column_break_amounts",
+  "reimbursement",
+  "services",
+  "per_diem"
+ ],
+ "fields": [
+  {
+   "columns": 2,
+   "description": "Blank only for someone the payroll company pays who has no Employee record yet: then type the number and the name.",
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "label": "Employee",
+   "options": "Employee"
+  },
+  {
+   "description": "The payroll company's employee number, from the Employee record.",
+   "fieldname": "emp_num",
+   "fieldtype": "Data",
+   "label": "Emp Num"
+  },
+  {
+   "columns": 2,
+   "description": "As the payroll company prints it: last name, two spaces, first name, middle initial.",
+   "fieldname": "employee_label",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Name on File"
+  },
+  {
+   "columns": 1,
+   "fieldname": "classification",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "S/H",
+   "options": "\nH\nS"
+  },
+  {
+   "fieldname": "column_break_who",
+   "fieldtype": "Column Break"
+  },
+  {
+   "columns": 1,
+   "default": "0",
+   "description": "Ticked as soon as an hours or stipend figure is typed in. Refresh from Records then leaves this line's hours, PTO, holiday and stipend alone.",
+   "fieldname": "keep_typed_values",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Keep Typed Hours"
+  },
+  {
+   "description": "What the time clock recorded, for review. Not in the file.",
+   "fieldname": "clocked_hours",
+   "fieldtype": "Float",
+   "label": "Clocked Hours",
+   "precision": "2",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_note",
+   "fieldtype": "Small Text",
+   "label": "Where the Figures Came From",
+   "read_only": 1
+  },
+  {
+   "fieldname": "hours_section",
+   "fieldtype": "Section Break",
+   "label": "Hours"
+  },
+  {
+   "columns": 1,
+   "fieldname": "regular_hours",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Regular Hours",
+   "non_negative": 1,
+   "precision": "2"
+  },
+  {
+   "columns": 1,
+   "fieldname": "overtime_hours",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Overtime Hours",
+   "non_negative": 1,
+   "precision": "2"
+  },
+  {
+   "columns": 1,
+   "fieldname": "pto_hours",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "PTO Hours",
+   "non_negative": 1,
+   "precision": "2"
+  },
+  {
+   "fieldname": "column_break_hours",
+   "fieldtype": "Column Break"
+  },
+  {
+   "columns": 1,
+   "fieldname": "holiday_hours",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Holiday Hours",
+   "non_negative": 1,
+   "precision": "2"
+  },
+  {
+   "fieldname": "additional_hourly_hours",
+   "fieldtype": "Float",
+   "label": "Additional Hourly Hours",
+   "non_negative": 1,
+   "precision": "2"
+  },
+  {
+   "fieldname": "amounts_section",
+   "fieldtype": "Section Break",
+   "label": "Amounts"
+  },
+  {
+   "columns": 1,
+   "fieldname": "healthcare_stipend",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Healthcare Stipend"
+  },
+  {
+   "fieldname": "bonus",
+   "fieldtype": "Currency",
+   "label": "Bonus"
+  },
+  {
+   "fieldname": "commission",
+   "fieldtype": "Currency",
+   "label": "Commission"
+  },
+  {
+   "fieldname": "column_break_amounts",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Employee reimbursements are paid through QuickBooks, so this normally stays empty.",
+   "fieldname": "reimbursement",
+   "fieldtype": "Currency",
+   "label": "Reimbursement"
+  },
+  {
+   "fieldname": "services",
+   "fieldtype": "Currency",
+   "label": "Services"
+  },
+  {
+   "fieldname": "per_diem",
+   "fieldtype": "Currency",
+   "label": "Per Diem (Taxable)"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-15 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Workforce",
+ "name": "Payroll Hours Line",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

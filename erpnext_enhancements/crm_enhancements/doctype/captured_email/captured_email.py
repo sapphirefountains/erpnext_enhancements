@@ -15,7 +15,7 @@ with Captured Email". Capture only ever points a row at a Communication it creat
 delete anyone else's email. Undo in the add-on deletes permanently, with no copy kept in Deleted
 Document, because the usual reason to undo is that the email should not be here at all.
 
-**Deleting a row also ends its logger's watch on the thread** (v1.927.0). The email is new again to
+**Deleting a row also ends its logger's watch on the thread** (v1.928.0). The email is new again to
 the thread, so the add-on would otherwise log it straight back the next time the thread is opened.
 And it records the Message-ID as a **Withdrawn Email**, because a colleague may keep the same
 conversation logged from their own mailbox: no watch logs it again, only a person's Log.

@@ -47,7 +47,7 @@ Things this module is careful about:
 * **No Email Account on a captured Communication.** Frappe makes a Contact for every unknown
   address when the Communication's Email Account has ``create_contact`` ticked, and the site's only
   account has it ticked. With no account, it never can.
-* **Keeping a thread logged (v1.927.0) adds no second way in.** A watched thread's new emails go
+* **Keeping a thread logged (v1.928.0) adds no second way in.** A watched thread's new emails go
   through :func:`log_thread`, with its skip rules and its read checks, to where the person's newest
   capture on the thread went (:func:`_watch_destination`). The add-on sends no Account or record
   for it. Anything that would make a re-log wrong ends the watch first: an undo or a deleted email
@@ -898,7 +898,7 @@ def describe(user, cfg, thread_id, messages, account=None):
 def _proposed(a):
 	"""The proposal for the panel, with its title and status. A subject tag or an earlier capture can
 	name a closed record, which is not among the open candidates, so the panel would otherwise have
-	nothing to show for it (before v1.926.0 it fell back to "The Account only" without a word)."""
+	nothing to show for it (before v1.927.0 it fell back to "The Account only" without a word)."""
 	if not a.proposal["target"]:
 		return None
 	doctype, name = a.proposal["target"]
@@ -1373,7 +1373,7 @@ def search_accounts(user, query):
 	return {"ok": True, "items": [{"name": r.name, "title": r.customer_name or r.name} for r in rows]}
 
 
-# --- keeping a thread logged (v1.927.0) --------------------------------------------------------
+# --- keeping a thread logged (v1.928.0) --------------------------------------------------------
 
 
 def _watch_row(user, thread_id):

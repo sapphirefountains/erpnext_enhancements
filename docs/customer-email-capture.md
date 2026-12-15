@@ -145,7 +145,7 @@ without a bench). `crm_enhancements/email_capture.py` does the lookups and the w
    The person sees the proposal, with the reason, and can pick another open record or the Account
    alone before logging, or find any other record of the Account (4.5). Today 85 Accounts have an
    open record: **59 have exactly one** and 26 have several.
-4. **Which Projects are the Account's** (v1.926.0): those whose customer is the Account, and those
+4. **Which Projects are the Account's** (v1.927.0): those whose customer is the Account, and those
    made from one of the Account's Opportunities, even when the Project names another customer. On
    2026-12-15 that second group was 22 Projects: 21 billed to a different Account, such as a
    contractor on the owner's job (2 of them Active), and one with no customer. The card shows them
@@ -159,7 +159,7 @@ without a bench). `crm_enhancements/email_capture.py` does the lookups and the w
    `custom_opportunity` names the Opportunity while the Opportunity names a different Project; it is
    still offered under its own customer's Account.
 5. **A proposal that is not open is still shown.** A subject tag or an earlier capture can name a
-   Completed Project. Log always accepted one; before v1.926.0 the card did not list it and picked
+   Completed Project. Log always accepted one; before v1.927.0 the card did not list it and picked
    **The Account only** instead, silently.
 
 ### 4.4 Landing
@@ -187,7 +187,7 @@ without a bench). `crm_enhancements/email_capture.py` does the lookups and the w
   cannot lose one. An upload cut short (an add-on click has about 30 seconds) shows "Upload N
   attachments" on the panel until it is finished.
 
-### 4.5 Picking any record of the Account (v1.926.0)
+### 4.5 Picking any record of the Account (v1.927.0)
 
 Asked for by the operations manager on 2026-12-15: when the proposal is wrong, or nothing matched,
 the person can still log to the right Opportunity or Project.
@@ -219,7 +219,7 @@ the person can still log to the right Opportunity or Project.
 - **Not offered:** Quotations (capture has never logged to one), and the 227 Projects with no
   customer and no Opportunity (86 of them closed Service jobs and Events), which belong to no Account.
 
-### 4.6 Keep logging a thread (v1.927.0)
+### 4.6 Keep logging a thread (v1.928.0)
 
 Picked by the operations manager on 2026-12-15 (W1 in section 11): new emails on a thread already
 logged follow it into ERPNext when the person opens the thread.
@@ -348,7 +348,7 @@ An OAuth client ID is not a secret: Google prints it in every token it issues fo
   the full email on its timeline. That is the same audience as today's pasted Comment, but with the
   whole body. So the rule for staff is: **log a thread only if everyone who can open that Account may
   read it.**
-- **Templates (v1.922.0) store nothing and send nothing.** **Reply with a template** sends the open
+- **Templates (v1.924.0) store nothing and send nothing.** **Reply with a template** sends the open
   thread's headers, as opening it already does; **Insert a template** sends the draft's To and Cc
   addresses, which is all the compose window shares (`draftAccess: METADATA`: never the draft's text).
   ERPNext renders the template as the person, against a record they can read, with the fields they
@@ -377,9 +377,9 @@ in `gmail_addon/` at the top of this repository. Test against TEST first (steps 
    support email, developer contact. Under **Data access** (scopes), add these seven:
    - `https://www.googleapis.com/auth/gmail.addons.execute`
    - `https://www.googleapis.com/auth/gmail.addons.current.message.readonly`
-   - `https://www.googleapis.com/auth/gmail.addons.current.message.metadata` (v1.922.0: the compose
+   - `https://www.googleapis.com/auth/gmail.addons.current.message.metadata` (v1.924.0: the compose
      window's recipients, for **Insert a template**)
-   - `https://www.googleapis.com/auth/gmail.addons.current.action.compose` (v1.922.0: writing a
+   - `https://www.googleapis.com/auth/gmail.addons.current.action.compose` (v1.924.0: writing a
      template into a draft)
    - `https://www.googleapis.com/auth/script.external_request`
    - `https://www.googleapis.com/auth/userinfo.email`
@@ -441,10 +441,10 @@ in `gmail_addon/` at the top of this repository. Test against TEST first (steps 
 17. Each person turns it on once: Gmail side panel → **ERPNext email capture** → **Turn on email
     capture for me**.
 
-### Already installed before v1.922.0
+### Already installed before v1.924.0
 
-v1.922.0 adds **Reply with a template** and **Insert a template**, which need the two scopes marked
-v1.922.0 in step 2. An add-on that was set up with five scopes needs these clicks once, after the
+v1.924.0 adds **Reply with a template** and **Insert a template**, which need the two scopes marked
+v1.924.0 in step 2. An add-on that was set up with five scopes needs these clicks once, after the
 release reaches prod:
 
 18. **APIs & Services → OAuth consent screen → Data access**: add the two new scopes. Save.
@@ -464,9 +464,9 @@ release reaches prod:
 request refused at once); untick one person's **Email Capture User** row (it stays off until a System
 Manager ticks it again: section 6); uninstall the app in the Admin console.
 
-### Updating the add-on for the personal templates (v1.925.0)
+### Updating the add-on for the personal templates (v1.926.0)
 
-v1.925.0 changes `Code.gs` only: **Insert a template** gains a **Sign with my title and phone** tick
+v1.926.0 changes `Code.gs` only: **Insert a template** gains a **Sign with my title and phone** tick
 for the personal templates, and **Draft reply** asks ERPNext to sign them in full. No new scope (the
 choice is kept with the Properties service the add-on already uses for `ERP_URL`), so no consent-screen
 or Admin console step. After the release reaches prod:
@@ -478,9 +478,9 @@ or Admin console step. After the release reaches prod:
 Until step 22, everyone else's add-on asks for no sign-off, and ERPNext signs personal templates by
 the Desk's rule: first name alone for a person with an ERPNext email signature, in full otherwise.
 
-### Updating the add-on for the record picker (v1.926.0)
+### Updating the add-on for the record picker (v1.927.0)
 
-v1.926.0 changes `Code.gs` and adds one read-only action on the ERPNext side. No new scope, so no
+v1.927.0 changes `Code.gs` and adds one read-only action on the ERPNext side. No new scope, so no
 consent-screen, Marketplace SDK or Admin console step. After the release reaches prod:
 
 23. **Apps Script project**: paste the new `Code.gs`. Try it from your test deployment on a customer
@@ -490,9 +490,9 @@ consent-screen, Marketplace SDK or Admin console step. After the release reaches
 
 Until step 24, everyone else's add-on works as before.
 
-### Updating the add-on for keep logging (v1.927.0)
+### Updating the add-on for keep logging (v1.928.0)
 
-v1.927.0 changes `Code.gs` and adds two DocTypes, **Watched Email Thread** and **Withdrawn Email**,
+v1.928.0 changes `Code.gs` and adds two DocTypes, **Watched Email Thread** and **Withdrawn Email**,
 which `bench migrate` creates on the deploy. No new scope (the add-on still reads only the thread that is open), so no
 consent-screen, Marketplace SDK or Admin console step. After the release reaches prod:
 
@@ -512,23 +512,23 @@ for example after the project in step 6 was changed.
   has been clicked through in Gmail. Step 10 is that check.
 - **Attachment download by a teammate without a Communication role**, from the Account's timeline:
   check on TEST in step 10 with a second account.
-- **Templates in Gmail (v1.922.0) are not clicked through either.** Check on TEST: **Reply with a
+- **Templates in Gmail (v1.924.0) are not clicked through either.** Check on TEST: **Reply with a
   template** on a customer thread opens a reply draft to the customer (also when the last message on
   the thread is your own); **Insert a template** in a new email to a customer offers that Account's
   records, puts the text at the cursor and, ticked, sets the subject. The compose window's form input
   reaching **Insert** is the one Google behaviour the code assumes without a document to cite.
-- **Personal templates (v1.925.0) are not clicked through.** Check on TEST: **Draft reply** with
+- **Personal templates (v1.926.0) are not clicked through.** Check on TEST: **Draft reply** with
   "Personal - After our visit or call" ends with your full name, title and phone and no second
   signature. Then **Insert** it into a new email whose Gmail signature is on: with the tick off,
   it signs with your first name above the signature, and the tick stays off the next time. That a
   draft the add-on makes carries no Gmail signature is the Google behaviour this assumes.
-- **The record picker (v1.926.0) is not clicked through.** Check on TEST: on a thread whose Account
+- **The record picker (v1.927.0) is not clicked through.** Check on TEST: on a thread whose Account
   has a Completed Project, pick **Project**, tick **Include closed and finished ones**, pick it and
   **Log**; it lands there. A search that finds nothing says so. On a thread with no matching
   Account, **Search Accounts by name** → **Use** → the picker. Changing the type redraws the card at
   once (`setOnChangeAction`); the code assumes the Gmail phone apps do the same, and **Find** does
   the same job if they do not.
-- **Keep logging (v1.927.0) is not clicked through.** Check on TEST: log a customer thread with the
+- **Keep logging (v1.928.0) is not clicked through.** Check on TEST: log a customer thread with the
   tick on; the card says **Keep logging is on** and where. Reply to it from a second address, open the
   thread with the panel open: the reply is logged before the card draws, with a notice, and lands on
   the same record. **Undo** one email: the notice says keep logging is off. With a second account
@@ -562,24 +562,24 @@ for example after the project in step 6 was changed.
 |---|---|
 | `crm_enhancements/email_capture_rules.py` | Every rule that needs no database: address parsing, guards, block list, open records, subject tags, target choice, body and attachment caps, token claims. |
 | `crm_enhancements/email_capture.py` | Lookups and writes: settings, identity, Contact and Account matching, landing, sanitizing, attachments, undo, move, the two hook guards and the Communication `before_validate`, `validate` and `on_trash` hooks. |
-| `crm_enhancements/addon_templates.py` | Email Templates in Gmail (v1.922.0): which templates and records to offer for an email, and one template rendered as the person. |
+| `crm_enhancements/addon_templates.py` | Email Templates in Gmail (v1.924.0): which templates and records to offer for an email, and one template rendered as the person. |
 | `api/email_capture.py` | `addon` (the add-on's one URL) and the Desk Move button's two endpoints. |
 | `crm_enhancements/doctype/email_capture_settings/` | The settings (a Single, System Manager only). |
 | `crm_enhancements/doctype/email_capture_user/` | Who turned capture on, and who turned it off. |
 | `crm_enhancements/doctype/captured_email/` | One row per logged message; delete it to delete the email; Move button. |
-| `crm_enhancements/doctype/watched_email_thread/` | One row per person and thread kept logged (v1.927.0); delete it to stop. |
-| `crm_enhancements/doctype/withdrawn_email/` | The Message-ID of each email taken out of ERPNext, so that no watch logs it again (v1.927.0). |
+| `crm_enhancements/doctype/watched_email_thread/` | One row per person and thread kept logged (v1.928.0); delete it to stop. |
+| `crm_enhancements/doctype/withdrawn_email/` | The Message-ID of each email taken out of ERPNext, so that no watch logs it again (v1.928.0). |
 | `gmail_addon/` | The add-on: `appsscript.json` and `Code.gs`. |
 | `tests/test_email_capture.py` | The bench-free suite. |
 | `scripts/gmail_addon_harness.mjs` | Loads the real `Code.gs` in a node VM with a recording CardService, a fake Gmail thread and a fake ERPNext, for the two tests below. |
-| `scripts/test_gmail_addon_record_picker.mjs` | The record picker (v1.926.0), executed. |
-| `scripts/test_gmail_addon_keep_logging.mjs` | Keep logging (v1.927.0), executed. |
+| `scripts/test_gmail_addon_record_picker.mjs` | The record picker (v1.927.0), executed. |
+| `scripts/test_gmail_addon_keep_logging.mjs` | Keep logging (v1.928.0), executed. |
 
 ## 11. Watching a thread: options (researched 2026-12-15)
 
 The operations manager asked whether new emails on a thread already logged could be added to ERPNext
 automatically. They picked W1 and W2 on 2026-12-15, W2 only after TEST shows it works. **W1 is built
-in v1.927.0** as "Keep logging" (4.6). W2 follows in its own release, switched off until then. Facts
+in v1.928.0** as "Keep logging" (4.6). W2 follows in its own release, switched off until then. Facts
 from Google's documentation, read 2026-12-15:
 
 - A Workspace add-on has **no trigger for new mail** or for a message added to a thread. Its Gmail
