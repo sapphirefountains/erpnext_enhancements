@@ -221,6 +221,13 @@ SCHEDULE_PROBLEM = (
 	"Manager has approved it. Untick Schedule sending."
 )
 
+# Why a campaign does not start, or stops, while its Email Account copies every email elsewhere.
+# Lower case: it is one item of ``send_problems``' list and the reason in "Stopped: ...".
+COPIED_PROBLEM = (
+	"its Email Account copies every email to another address (Always BCC), and each copy would carry "
+	"the person's own Unsubscribe link: clear Always BCC on the account, or send from another one"
+)
+
 
 def content_unapproved(doc):
 	"""True when a campaign's content is not what was approved: no fingerprint, or another one.

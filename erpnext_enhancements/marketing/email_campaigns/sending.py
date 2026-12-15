@@ -192,9 +192,9 @@ def add_list_unsubscribe(email):
 	campaign sets ``frappe.flags.ee_list_unsubscribe`` around its own ``sendmail`` call, and this
 	acts only when that flag is set and the email has exactly that one recipient and no Cc.
 
-	A Bcc does not stop it: frappe adds the Email Account's "always Bcc" address before this runs,
-	and refusing on it would send every campaign email without its one-click headers. That copy then
-	carries the recipient's own unsubscribe link (docs/email-campaigns.md says so)."""
+	A Bcc does not stop it: frappe adds the Email Account's "always Bcc" address before this runs.
+	A campaign never sends through such an account (``copied_to``), so only *Send a test to me* can
+	arrive here with one, and that copy carries the tester's own link."""
 	wanted = getattr(frappe.flags, "ee_list_unsubscribe", None)
 	if not wanted:
 		return
@@ -216,6 +216,27 @@ def add_list_unsubscribe(email):
 # --- the campaign's life --------------------------------------------------------------------------
 
 
+def copied_to(doc):
+	"""The address the campaign's Email Account copies every email to (its *Always BCC*), or "".
+
+	frappe adds that address to every email the account sends (``QueueBuilder.prepare_email_content``,
+	frappe 16.63.2), as a copy of the very message the person gets: their own signed Unsubscribe
+	link and one-click headers included. Anyone pressing Unsubscribe in that mailbox, or a mail
+	client that does it for them, would unsubscribe the customer. So a campaign does not start, and
+	a sending one stops, while it is set. The account is the one frappe itself picks for the
+	campaign's sender. A lookup that fails reads as no copy: frappe's own send would then fail on
+	the same lookup before anything went out."""
+	try:
+		from frappe.email.doctype.email_account.email_account import EmailAccount
+
+		account = EmailAccount.find_outgoing(
+			match_by_email=doc.get("send_from") or None, match_by_doctype=CAMPAIGN
+		)
+	except Exception:
+		return ""
+	return str((account.get("always_bcc") if account else "") or "").strip()
+
+
 def _note(doc, text):
 	doc.add_comment("Info", frappe.utils.escape_html(text))
 
@@ -229,10 +250,15 @@ def start(doc):
 	takes the approval back to Draft. Writing Sending over it would have the job send the edited,
 	unapproved content. Under the lock, a save that comes later waits for it, then finds a Sending
 	campaign and is refused (``rules.edit_problem``); one that came first is what this reads, and
-	``send_problems`` refuses it. ``run_one`` checks the fingerprint again on every run."""
+	``send_problems`` refuses it. ``run_one`` checks the fingerprint again on every run.
+
+	It does not start while the campaign's Email Account copies every email elsewhere
+	(``copied_to``)."""
 	lock_status(doc.name)
 	doc = frappe.get_doc(CAMPAIGN, doc.name)
 	problems = rules.send_problems(doc.as_dict(), settings()["enabled"])
+	if copied_to(doc):
+		problems.append(rules.COPIED_PROBLEM)
 	if problems:
 		frappe.throw("<br>".join(frappe.utils.escape_html(p) for p in problems), title=_("Not sent"))
 	todo, _consents = outstanding(doc)
@@ -306,6 +332,10 @@ def run_one(name, values, budget):
 	if rules.content_unapproved(doc.as_dict()):
 		# Sending says an approval was checked once; this says the content is still what was approved.
 		stop(doc, "its content no longer matches what was approved", locked=True)
+		return 0
+	if copied_to(doc):
+		# Set on the account after the campaign started: nothing more goes out through it.
+		stop(doc, rules.COPIED_PROBLEM, locked=True)
 		return 0
 	recipients.sync(name)
 	counts = queue_counts(name)
