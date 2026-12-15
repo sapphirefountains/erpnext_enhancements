@@ -318,10 +318,17 @@ def account_projects(account):
 	"""``{Project: Opportunity or None}``: every Project that is the Account's.
 
 	A Project is the Account's when its ``customer`` is the Account, or when it was made from one of
-	the Account's Opportunities (the Project's ``custom_opportunity``, or the Opportunity's
-	``custom_created_project``). The value names that Opportunity when the Project was reached only
+	the Account's Opportunities. The value names that Opportunity when the Project was reached only
 	through it, so the panel can say so. On 2026-12-15, 22 Projects on prod were reached that way
 	only: 21 named another Account as their customer (2 of them Active) and one named none.
+
+	The two links (the Opportunity's ``custom_created_project``, the Project's
+	``custom_opportunity``) are plain editable Link fields, so one alone proves little: anyone who can
+	write one of this Account's Opportunities could point it at another Account's Project. So a
+	Project with a ``customer`` of its own counts through an Opportunity only when **both** links
+	agree; a Project with no customer counts through either. On 2026-12-15, 20 of the 21 with
+	another customer had both links agreeing; the one dropped was an Active Service job named only by
+	its own ``custom_opportunity``.
 
 	An ownership answer, not a listing: it reads without the person's permissions, and every caller
 	shows or writes only what :func:`can_read` or ``frappe.get_list`` then allows."""
@@ -333,23 +340,41 @@ def account_projects(account):
 	):
 		out[name] = None
 	created = frappe.db.has_column("Opportunity", "custom_created_project")
+	linked = frappe.db.has_column("Project", "custom_opportunity")
 	opportunities = frappe.get_all(
 		"Opportunity",
 		filters={"opportunity_from": "Customer", "party_name": account},
 		fields=["name", "custom_created_project"] if created else ["name"],
 		limit=ACCOUNT_RECORD_CAP,
 	)
+	if not opportunities:
+		return out
+	# Project -> the Opportunity of this Account that names it.
+	forward = {}
 	for row in opportunities:
 		if created and row.get("custom_created_project"):
-			out.setdefault(row.get("custom_created_project"), row.get("name"))
-	if opportunities and frappe.db.has_column("Project", "custom_opportunity"):
-		for row in frappe.get_all(
+			forward.setdefault(row.get("custom_created_project"), row.get("name"))
+	fields = ["name", "customer"] + (["custom_opportunity"] if linked else [])
+	rows = []
+	if forward:
+		rows += frappe.get_all(
+			"Project", filters={"name": ["in", list(forward)]}, fields=fields, limit=ACCOUNT_RECORD_CAP
+		)
+	if linked:
+		rows += frappe.get_all(
 			"Project",
 			filters={"custom_opportunity": ["in", [row.get("name") for row in opportunities]]},
-			fields=["name", "custom_opportunity"],
+			fields=fields,
 			limit=ACCOUNT_RECORD_CAP,
-		):
-			out.setdefault(row.get("name"), row.get("custom_opportunity"))
+		)
+	for row in rows:
+		name, back = row.get("name"), row.get("custom_opportunity") if linked else None
+		if not name or name in out:
+			continue
+		if not row.get("customer"):
+			out[name] = forward.get(name) or back
+		elif forward.get(name) and forward.get(name) == back:
+			out[name] = back
 	return out
 
 
@@ -397,6 +422,20 @@ def account_records(account):
 			}
 		)
 	return out
+
+
+def _readable_via(records, user):
+	"""Blank each record's ``via`` (the Opportunity a Project was reached through) that ``user``
+	cannot read, so the panel never shows an Opportunity's name to someone who may not open it."""
+	allowed = {}
+	for record in records:
+		via = record.get("via")
+		if via:
+			if via not in allowed:
+				allowed[via] = can_read("Opportunity", via, user)
+			if not allowed[via]:
+				record["via"] = None
+	return records
 
 
 def target_belongs(doctype, name, account):
@@ -496,18 +535,21 @@ def list_records(user, account, kind, query=None, include_closed=False):
 		"kind": kind,
 		"query": query,
 		"include_closed": include_closed,
-		"items": [
-			{
-				"doctype": r["doctype"],
-				"name": r["name"],
-				"status": r.get("status"),
-				"title": r.get("title"),
-				"via": r.get("via"),
-				"open": rules.is_open(r),
-			}
-			for r in listing["items"]
-			if can_read(r["doctype"], r["name"], user)
-		],
+		"items": _readable_via(
+			[
+				{
+					"doctype": r["doctype"],
+					"name": r["name"],
+					"status": r.get("status"),
+					"title": r.get("title"),
+					"via": r.get("via"),
+					"open": rules.is_open(r),
+				}
+				for r in listing["items"]
+				if can_read(r["doctype"], r["name"], user)
+			],
+			user,
+		),
 		"more": listing["more"],
 		"open_count": listing["open_count"],
 		"closed_count": listing["closed_count"],
@@ -811,16 +853,19 @@ def describe(user, cfg, thread_id, messages, account=None):
 		if a.suggestion
 		else None,
 		contacts=[{"name": n, "title": t} for n, t in titles("Contact", a.contacts).items()],
-		targets=[
-			{
-				"doctype": c["doctype"],
-				"name": c["name"],
-				"status": c["status"],
-				"title": c["title"],
-				"via": c.get("via"),
-			}
-			for c in a.candidates
-		],
+		targets=_readable_via(
+			[
+				{
+					"doctype": c["doctype"],
+					"name": c["name"],
+					"status": c["status"],
+					"title": c["title"],
+					"via": c.get("via"),
+				}
+				for c in a.candidates
+			],
+			user,
+		),
 		proposed=_proposed(a),
 	)
 	return out
