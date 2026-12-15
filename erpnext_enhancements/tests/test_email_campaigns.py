@@ -564,6 +564,13 @@ class FakeDB:
 				for r in self.tables["Contact Email"]
 				if _matches(q, "email_id", r["email_id"], wanted)
 			]
+		if q.startswith("select distinct email from `tabCampaign Recipient` where status = %(failed)s and"):
+			wanted = set(values["emails"])
+			return [
+				r["email"]
+				for r in self.tables["Campaign Recipient"]
+				if r.get("status") == values["failed"] and _matches(q, "email", r["email"], wanted)
+			]
 		if q.startswith("select email from `tabEmail Group Member` where unsubscribed = 1 and"):
 			wanted = {_ci(e) for e in values["emails"]}
 			return [
@@ -2153,6 +2160,24 @@ def test_lead_conditions(ar):
 	assert ar.recipe_problems({"commercial": 0, "residential": 0, "partnership": 0})
 
 
+def test_project_finished_within_has_a_limit_and_never_raises(ar):
+	today = datetime.date(2026, 12, 15)
+	for years in (0, None, "", 1, 100):
+		assert ar.recipe_problems({"finished_within_years": years}) == [], years
+	for years in (101, 2026, 5000, -1, "soon"):
+		(problem,) = ar.recipe_problems({"finished_within_years": years})
+		assert "from 0 (any time) to 100" in problem, years
+	# A value saved before the limit (or past it any other way) is read as the limit, not raised on:
+	# 2026 years back would be the year 0, which datetime.date refuses.
+	assert ar.finished_since(5000, today) == datetime.date(1926, 12, 15)
+	assert ar.finished_since(2, today) == datetime.date(2024, 12, 15)
+	assert ar.finished_since(-3, today) is None and ar.finished_since("soon", today) is None
+	_conditions, params = ar.account_conditions(
+		{"relationship": "Finished Project", "finished_within_years": 5000}, today
+	)
+	assert params["finished_since"] == datetime.date(1926, 12, 15)
+
+
 @pytest.mark.parametrize(
 	"address,ok",
 	[
@@ -2185,13 +2210,16 @@ def test_screening_leaves_each_address_out_for_its_first_reason(ar):
 			"x@dead.example",
 			"accounts@example.com",
 			"kim@unknown.example",
+			"bounced@example.com",
+			"both@example.com",
 		],
 		staff={"someone@gmail.com"},
 		internal_domains=["sapphire.test"],
 		blocked_domains=["example.net"],
 		supplier={"vendor@example.com"},
 		disabled={"gone@example.com", "ops@sapphire.test"},
-		refused={"no@example.com"},
+		refused={"no@example.com", "both@example.com"},
+		failed={"bounced@example.com", "both@example.com"},
 		mail={"example.com": True, "dead.example": False, "unknown.example": None},
 	)
 	assert keep == ["kim@unknown.example", "pat@example.com"], "an unchecked domain stays in"
@@ -2199,7 +2227,8 @@ def test_screening_leaves_each_address_out_for_its_first_reason(ar):
 	assert left["blocked domain"] == ["boss@payroll.example.net"]
 	assert left["supplier contact"] == ["vendor@example.com"]
 	assert left["disabled contact"] == ["gone@example.com"]
-	assert left["refused campaigns"] == ["no@example.com"]
+	assert left["refused campaigns"] == ["both@example.com", "no@example.com"], "a refusal is named first"
+	assert left["an earlier campaign email failed"] == ["bounced@example.com"]
 	assert left["broken address"] == ["broken@"]
 	assert left["no mail server"] == ["x@dead.example"]
 	assert left["role address"] == ["accounts@example.com"]
@@ -2449,6 +2478,16 @@ def test_the_campaigns_panel_refuses_other_doctypes_and_unreadable_records(env):
 		env.recipients.history("Contact", "C-1")
 
 
+def test_the_campaigns_panel_shows_nothing_to_someone_who_cannot_read_the_log(env):
+	# Reading a Customer is not reason enough to see every campaign's subject and recipients.
+	_people(env.db)
+	_logged(env, "pat@example.com", "Sent", "EQ-1").update(contact="C-1", customer="CUST-1")
+	assert env.recipients.history("Contact", "C-1")["rows"]
+	env.frappe.has_permission = lambda doctype, ptype="read", doc=None, **k: doctype != "Campaign Recipient"
+	for doctype, name in (("Contact", "C-1"), ("Customer", "CUST-1")):
+		assert env.recipients.history(doctype, name) == {"rows": []}, doctype
+
+
 def test_addresses_of_reads_every_field_and_the_contact_email_table(env):
 	_people(env.db)
 	assert env.consent.addresses_of("Contact", "C-2") == {"pat@example.com"}
@@ -2476,7 +2515,6 @@ def _recipe_finds(env, monkeypatch, found, mail=None, staff=frozenset()):
 	monkeypatch.setattr(env.audiences, "_staff", lambda: (set(staff), ["example.net"], ["spam.example"]))
 	monkeypatch.setattr(env.audiences, "_supplier_addresses", lambda: set())
 	monkeypatch.setattr(env.audiences, "_disabled_addresses", lambda: set())
-	monkeypatch.setattr(env.audiences, "_globally_unsubscribed", lambda: set())
 	monkeypatch.setattr(env.mx, "has_mail", lambda domains, **k: dict.fromkeys(domains, True) | (mail or {}))
 
 
@@ -2593,6 +2631,27 @@ def test_an_audience_never_fills_a_group_that_is_not_its_own(env, monkeypatch):
 	assert [r["email"] for r in env.db.tables["Email Group Member"]] == ["fan@example.com"]
 
 
+def test_an_address_a_campaign_email_failed_to_is_left_out(env, monkeypatch):
+	_recipe_finds(env, monkeypatch, ["pat@example.com", "gone@example.com", "sam@example.com"])
+	_logged(env, " Gone@Example.com", "Failed", campaign="NEWS-0")
+	_logged(env, "sam@example.com", "Sent", campaign="NEWS-0")
+	result = env.audiences.build({})
+	assert result["keep"] == ["pat@example.com", "sam@example.com"]
+	assert result["left_out"]["an earlier campaign email failed"] == ["gone@example.com"]
+	assert "1 left out: an earlier campaign email failed." in env.audience_rules.summary(
+		result["keep"], result["left_out"]
+	)
+
+
+def test_an_audience_saved_before_the_limit_is_refused_with_its_reason(env, monkeypatch):
+	_recipe_finds(env, monkeypatch, ["pat@example.com"])
+	doc = _audience(env, relationship="Finished Project", finished_within_years=5000)
+	for action in (env.audiences.check, env.audiences.fill):
+		with pytest.raises(ValidationError, match="from 0 \\(any time\\) to 100"):
+			action(doc.name)
+	assert not doc.get("last_checked_on")
+
+
 def test_check_changes_no_group(env, monkeypatch):
 	_recipe_finds(env, monkeypatch, ["pat@example.com"])
 	doc = _audience(env)
@@ -2681,3 +2740,4 @@ def test_the_panel_and_pixel_are_wired(env):
 	assert js.lstrip().startswith("//") and "(function () {" in js
 	assert "recipients.history" in js and 'type: "GET"' in js
 	assert "frappe.__ee_campaign_history_bound" in js, "registered once, whichever form loads it first"
+	assert '!frappe.model.can_read("Campaign Recipient")' in js, "no call for those who cannot read the log"

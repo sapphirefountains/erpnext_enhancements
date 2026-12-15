@@ -3,7 +3,8 @@
 
 // Email campaigns (v1.924.0): a Campaigns panel on the Contact, Lead and Account (Customer) forms.
 // One line per campaign email the record was sent, from the Campaign Recipient log, instead of a
-// Communication per email on the timeline. "Opened" is an indicator, not a fact: mail filters and
+// Communication per email on the timeline. Only for those who can read that log (System Manager,
+// Marketing Manager). "Opened" is an indicator, not a fact: mail filters and
 // privacy features fetch images on delivery.
 //
 // frappe joins every app's doctype_js for a DocType into one script, so nothing here is top level.
@@ -43,7 +44,8 @@
 	}
 
 	function load(frm) {
-		if (frm.is_new()) {
+		// The server answers no rows to anyone who cannot read the log; this spares them the call.
+		if (frm.is_new() || !frappe.model.can_read("Campaign Recipient")) {
 			return;
 		}
 		const name = frm.doc.name;

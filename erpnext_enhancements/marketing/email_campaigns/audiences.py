@@ -16,9 +16,10 @@ reads ``email_id``) misses them. ``consent.ADDRESS_FIELDS`` lists them all, and 
 
 **Always left out**, whatever the recipe: staff (every enabled System User, and the internal
 domains in Email Capture Settings), the block list there, supplier Contacts, disabled Contacts
-(``custom_disabled``), anyone who refused campaigns or is on frappe's global unsubscribe list, and
-anyone marked unsubscribed in the audience's own Email Group (that row is kept, never deleted, so a
-later fill cannot put them back).
+(``custom_disabled``), anyone who refused campaigns (on a Contact or Lead, as an unsubscribed member
+of any Email Group, or on frappe's Email Unsubscribe list), any address an earlier campaign email
+failed to (``recipients.failed``), and anyone marked unsubscribed in the audience's own Email Group
+(that row is kept, never deleted, so a later fill cannot put them back).
 Then the list check: broken addresses, domains with no mail server (``mx``), and, unless the
 audience says otherwise, role addresses such as ``accounts@``.
 """
@@ -29,7 +30,7 @@ import frappe
 from frappe import _
 
 from erpnext_enhancements.marketing.email_campaigns import audience_rules as ar
-from erpnext_enhancements.marketing.email_campaigns import consent, mx
+from erpnext_enhancements.marketing.email_campaigns import consent, mx, recipients
 
 DOCTYPE = "Campaign Audience"
 GROUP = "Email Group"
@@ -125,15 +126,6 @@ def _disabled_addresses():
 	return set(contact_addresses(names))
 
 
-def _globally_unsubscribed():
-	return {
-		ar.normalize(email)
-		for email in frappe.db.sql(
-			"select email from `tabEmail Unsubscribe` where global_unsubscribe = 1", pluck=True
-		)
-	}
-
-
 def _staff():
 	from erpnext_enhancements.crm_enhancements import email_capture
 
@@ -148,7 +140,8 @@ def build(recipe, check_mail=True, deadline=MX_DEADLINE, unsubscribed=()):
 	candidates = set(contact_addresses(_contacts_of_accounts(recipe, today))) | set(_lead_addresses(recipe))
 	staff, internal_domains, blocked_domains = _staff()
 	unsubscribed = {ar.normalize(a) for a in unsubscribed}
-	refused = consent.refused(candidates) | ((_globally_unsubscribed() | unsubscribed) & candidates)
+	# consent.refused covers frappe's Email Unsubscribe list and unsubscribed members of every group.
+	refused = consent.refused(candidates) | (unsubscribed & candidates)
 	mail = {}
 	if check_mail and candidates:
 		domains = {ar.domain_of(a) for a in candidates if ar.syntax_ok(a)}
@@ -161,6 +154,7 @@ def build(recipe, check_mail=True, deadline=MX_DEADLINE, unsubscribed=()):
 		supplier=_supplier_addresses() & candidates,
 		disabled=_disabled_addresses() & candidates,
 		refused=refused,
+		failed=recipients.failed(candidates),
 		mail=mail,
 		leave_out_roles=bool(frappe.utils.cint(recipe.get("leave_out_role_addresses", 1))),
 	)
@@ -235,6 +229,11 @@ def _unsubscribed_members(doc):
 
 
 def _build_for(doc, deadline=MX_DEADLINE):
+	# Refused on save too; this catches an audience saved before a rule, so a fill, a check and the
+	# refill at Start sending stop with the reason rather than an error from deep inside.
+	problems = ar.recipe_problems(doc.as_dict())
+	if problems:
+		frappe.throw("<br>".join(frappe.utils.escape_html(_(p)) for p in problems), title=_("Not filled"))
 	return build(doc.as_dict(), deadline=deadline, unsubscribed=_unsubscribed_members(doc))
 
 

@@ -110,8 +110,9 @@ From v1.924.0 each row also holds *Opened on* and *Open count* (from the pixel, 
 *Unsubscribed on*, when the person unsubscribed through that email's link. The Contact, Lead and
 Account forms show their rows in a **Campaigns** panel: a Contact's or Lead's rows are the ones
 naming it and the ones sent to any address it holds, so an email that went to the address before the
-record existed shows too; an Account's are the rows naming it. Anyone who can read the record sees
-its panel. The panel replaces the Communication per email frappe would otherwise put on each
+record existed shows too; an Account's are the rows naming it. The panel shows only to someone who
+can read the Campaign Recipient log (System Manager, Marketing Manager) as well as the record, because
+its rows name every campaign's subject and recipient. The panel replaces the Communication per email frappe would otherwise put on each
 timeline.
 
 ## Audiences
@@ -133,7 +134,7 @@ type ticked, neither Accounts nor Leads included) is refused when it is saved.
 |---|---|
 | Include Account contacts | Contacts linked to an Account (Customer) that is not disabled |
 | Relationship | Any Account, an active maintenance contract, a finished Project (Completed, Invoiced or Paid), either of those, or an open Opportunity (not Lost or Closed Won, nor ERPNext's own Converted or Closed, which its Quotation flow can still write) |
-| Project finished within (years) | 0 = any time. A number counts only Projects with an end date (actual, else expected). On 2026-12-15, 100 of 581 finished Projects had one, so a number leaves most out |
+| Project finished within (years) | 0 = any time, up to 100. A number counts only Projects with an end date (actual, else expected). On 2026-12-15, 100 of 581 finished Projects had one, so a number leaves most out |
 | Business size | Any (including never assessed), Small or larger, Medium or larger, Large. On 2026-12-15, 1,280 of 1,840 Accounts had no size, so any choice but Any leaves most out |
 | Account types | Commercial, Residential, Partnership; for Leads too, by their account type. All three ticked also takes in records with no type. On 2026-12-15, 209 of 226 Leads had no type, so unticking any type leaves most Leads out |
 | Include Leads | Open Leads (not Converted, Lost Quotation or Do Not Contact), or all but Do Not Contact |
@@ -149,10 +150,13 @@ Addresses come from every field that holds one: Contact `email_id`, `custom_emai
 2. the block list in Email Capture Settings;
 3. supplier contacts (a Contact linked to a Supplier);
 4. disabled Contacts (`custom_disabled`);
-5. anyone who refused campaigns, is on frappe's global unsubscribe list, or is marked unsubscribed in
-   the audience's own Email Group. A fill never deletes that member's row: it is what keeps the next
-   fill from adding them back, however they were unsubscribed;
-6. **the list check:** a broken address, a domain with no mail server, then role addresses.
+5. anyone who refused campaigns (see *Consent*: a Contact or Lead, an unsubscribed member of any
+   Email Group, frappe's Email Unsubscribe list), or is marked unsubscribed in the audience's own
+   Email Group. A fill never deletes that member's row: it is what keeps the next fill from adding
+   them back, however they were unsubscribed;
+6. any address an earlier campaign email failed to (a Failed row in the log). frappe keeps no bounce
+   record for mail sent over SMTP, so a bounce that comes back later as a message is not counted;
+7. **the list check:** a broken address, a domain with no mail server, then role addresses.
 
 *Check list* shows the count, what was left out and why, and the first ten people, and changes no
 group. *Fill Email Group* does the same and makes the group hold exactly that list.

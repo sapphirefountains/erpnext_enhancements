@@ -187,13 +187,39 @@ def counts(campaign):
 PANEL_FIELD = {"Contact": "contact", "Lead": "lead", "Customer": "customer"}
 
 
+def failed(emails):
+	"""The addresses among ``emails`` that a campaign email has failed to: a Failed row in the log.
+
+	That is a refusal at sending time (the mail server said no, or frappe queued nothing). frappe keeps
+	no bounce record of its own for mail sent over SMTP: Communication's "Bounced" is set only by an
+	email service's webhooks, so a bounce that comes back later as a message is not seen here."""
+	wanted = {str(e or "").strip().lower() for e in emails or ()} - {""}
+	found = set()
+	if not wanted or not available():
+		return found
+	wanted_list = sorted(wanted)
+	for start in range(0, len(wanted_list), 500):
+		for address in frappe.db.sql(
+			f"select distinct email from `tab{DOCTYPE}` where status = %(failed)s "
+			"and lower(trim(`email`)) in %(emails)s",
+			{"failed": FAILED, "emails": tuple(wanted_list[start : start + 500])},
+			pluck=True,
+		):
+			address = str(address or "").strip().lower()
+			if address in wanted:
+				found.add(address)
+	return found
+
+
 @frappe.whitelist(methods=["GET"])
 def history(doctype, name):
 	"""The campaign emails a Contact, Lead or Account (Customer) was sent, newest first.
 
-	Anyone who can read the record sees its rows. A Contact's or Lead's rows are the ones naming it
-	and the ones sent to any address it holds, so an email that went to the address before this
-	record existed shows here too."""
+	Only for someone who can read the Campaign Recipient log itself (System Manager and Marketing
+	Manager): the rows name each campaign's subject and recipients, and reading a Customer is not
+	reason enough to see those. Anyone else gets no rows, and the form shows no panel. A Contact's
+	or Lead's rows are the ones naming it and the ones sent to any address it holds, so an email
+	that went to the address before this record existed shows here too."""
 	field = PANEL_FIELD.get(doctype)
 	if not field or not isinstance(name, str) or not name:
 		frappe.throw(_("Campaign history is kept for Contacts, Leads and Accounts."))
@@ -202,7 +228,7 @@ def history(doctype, name):
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 	if not frappe.has_permission(doctype, "read", doc=name):
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
-	if not available():
+	if not available() or not frappe.has_permission(DOCTYPE, "read"):
 		return {"rows": []}
 	# ``field`` comes from PANEL_FIELD, never from the request.
 	conditions = [f"`{field}` = %(name)s"]

@@ -40,9 +40,11 @@ new Python package. Not run on a bench, and no email of any kind was sent while 
   start. (Campaigns are never scheduled: part 1 removed the newsletter app's scheduled send.)
 - **The list check.** Always left out, counted under the first reason that applies: staff (every
   enabled System User and Email Capture Settings' internal domains), its blocked domains, supplier
-  Contacts, disabled Contacts, anyone who refused campaigns or is on frappe's global unsubscribe list
-  or is marked unsubscribed in the audience's own group (a fill never deletes that row, so the next one
-  cannot add them back, however they were unsubscribed), a broken address, a domain with no mail server, and (on by default) role addresses such as
+  Contacts, disabled Contacts, anyone who refused campaigns (part 1's `consent.refused`: a Contact or
+  Lead, an unsubscribed member of any group, frappe's Email Unsubscribe list) or is marked
+  unsubscribed in the audience's own group (a fill never deletes that row, so the next one cannot add
+  them back, however they were unsubscribed), any address an earlier campaign email failed to (a
+  Failed row in the log), a broken address, a domain with no mail server, and (on by default) role addresses such as
   `accounts@`. The mail-server check (`mx.py`) asks the server's own resolver for each domain's MX
   record over UDP, by hand, because dnspython is not a frappe dependency and the deploy cannot install
   one. A null MX or a domain that does not exist means no; no MX but a domain that resolves means yes,
@@ -67,9 +69,10 @@ new Python package. Not run on a bench, and no email of any kind was sent while 
 - **The Campaigns panel** on the Contact, Lead and Account forms
   (`public/js/email_campaigns/campaign_history.js`, `recipients.history`). One line per campaign email:
   status, dates, opened (indicator) and unsubscribed. A Contact's or Lead's lines are the rows naming
-  it and the rows sent to any address it holds; an Account's are the rows naming it. Anyone who can
-  read the record sees its panel, checked against the DocType, then the record's existence, then the
-  record. The Newsletter's status line now counts opens and unsubscribes too.
+  it and the rows sent to any address it holds; an Account's are the rows naming it. It shows only to
+  someone who can read the Campaign Recipient log (System Manager, Marketing Manager) and the record,
+  checked against the DocType, then the record's existence, then the record. The Newsletter's status
+  line now counts opens and unsubscribes too.
 - **Campaign Recipient** gains *Opened on*, *Open count* and *Unsubscribed on*. An unsubscribe through
   a campaign's link stamps that campaign's row; the first date is kept.
 
@@ -83,13 +86,26 @@ new Python package. Not run on a bench, and no email of any kind was sent while 
   listed on three doctypes registers its handlers once. The section is cleared through
   `frm.dashboard.parent`, the wrapper frappe's `FormDashboard` keeps, so the Customer form's node harness
   (`scripts/test_customer_related_lists.mjs`) gives its stub form a dashboard with one.
-- The guard that nothing writes frappe's Email Unsubscribe now allows one read of it: an audience
-  leaves those addresses out.
+- The guard that nothing writes frappe's Email Unsubscribe still allows reading it; the audience's own
+  read of the global list went, because part 1's `consent.refused` now covers it.
 - *Open Opportunity* treats ERPNext's own Converted and Closed as closed too, beside Lost and Closed
   Won: ERPNext's Quotation flow can still write them onto a deal (none on prod on 2026-12-15).
-- **The panel is open to anyone who can read the record**, though the Campaign Recipient log itself is
-  readable only by System Manager and Marketing Manager. That is deliberate (whoever works the account
-  sees what was sent to it) and is the operations manager's to reverse: one `has_permission` line.
+- **Review fixes before merge.**
+  - **The panel showed every campaign's subject and recipient to anyone who could read a Customer.**
+    `recipients.history` read the log with raw SQL. It now answers no rows unless the user can read
+    Campaign Recipient (System Manager, Marketing Manager), and the form script does not call it for
+    anyone else.
+  - **"Project finished within" had no upper bound.** Past about 2025 years, `datetime.date` raised,
+    which broke *Check list*, *Fill Email Group* and the refill at *Start sending*. The recipe refuses
+    anything outside 0–100 on save, `finished_since` reads a larger stored value as 100, and a check,
+    fill or refill of an audience saved before the rule stops with the reason.
+  - **Addresses a campaign email failed to stayed in.** They are now left out, under their own reason
+    in the list check. frappe keeps no bounce record for mail sent over SMTP (Communication's
+    *Bounced* is set only by an email service's webhooks), so a bounce that comes back later as a
+    message is not seen.
+  - **Leading spaces** are handled in part 1's lookups (`lower(trim(column))`). A read-only check on
+    prod on 2026-12-15 found no address starting with whitespace, and none with a tab or newline, in
+    Contact, Lead, Contact Email or Email Unsubscribe; Email Group Member was empty.
 
 ## [1.923.0] - 2026-12-15
 
