@@ -425,6 +425,7 @@ def test_every_macro_link_opts_out_of_frappes_link_rule(macros):
 		("links", str(macros.links([("https://x.test", "A link")]))),
 		("table", str(macros.table(["H"], [[("https://x.test", "A link")]]))),
 		("item", str(macros.item("Install tiles", "5 days late", "https://x.test", "OPEN TASK"))),
+		("signature", str(macros.signature("A", "B", ["C"], "https://x.test", "x.test"))),
 		("shell footer", shell),
 	]
 	seen = 0
@@ -434,7 +435,35 @@ def test_every_macro_link_opts_out_of_frappes_link_rule(macros):
 			assert re.search(r'class="[^"]*\bbtn\b', tag), f"{where}: anchor without class=btn: {tag}"
 			missing = [p for p in FRAPPE_BTN_PROPERTIES if not _declares(style, p)]
 			assert not missing, f"{where}: frappe's .btn would supply {missing} to {tag}"
-	assert seen == 5, f"expected one anchor per source, found {seen} — has the scan broken?"
+	assert seen == 6, f"expected one anchor per source, found {seen} — has the scan broken?"
+
+
+# ---------------------------------------------------------------------------
+# The signature (v1.923.0, email_library.py). It is pasted into Gmail's signature
+# box and saved into a Text Editor field, so it is lines of text: a table there
+# becomes loose paragraphs, and a logo becomes an attachment.
+
+
+def test_signature_escapes_every_text_argument_once(macros):
+	out = str(macros.signature("A <b>", "Sales & Design", ["Mobile <1>"], "https://x.test/?a=1&b=2", "x & y"))
+	assert "A &lt;b&gt;" in out and "Sales &amp; Design" in out and "Mobile &lt;1&gt;" in out
+	assert "x &amp; y" in out
+	assert "&amp;amp;" not in out
+	assert 'href="https://x.test/?a=1&b=2"' in out, "the URL was escaped or altered"
+
+
+def test_signature_is_lines_not_layout(macros):
+	out = str(macros.signature("A", "B", ["C", "D"], "https://x.test", "x.test"))
+	for banned in ("<table", "<td", "<img", "max-width"):
+		assert banned not in out, banned
+	assert out.count("<br>") == 3, "name, role, phones and the web address are one line each"
+	assert "C · D" in out, "the phones share a line"
+
+
+def test_signature_drops_what_is_empty(macros):
+	assert str(macros.signature("", "", [], "", "")).strip() == ""
+	only_name = str(macros.signature("A", "", ["", None], "", "x.test"))
+	assert "<br>" not in only_name and "<a " not in only_name, "a label without a URL is no link"
 
 
 # ---------------------------------------------------------------------------

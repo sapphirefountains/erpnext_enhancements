@@ -1832,3 +1832,9 @@ erpnext_enhancements.patches.clear_blank_assign_json
 # each declared default only where tabSingles has no row (the v1.480.0 backfill's function, without its
 # one-time policy flips). Cannot raise; safe twice.
 erpnext_enhancements.patches.backfill_time_clock_notice_defaults
+# v1.923.0 -- the personal email library (email_library.py, option P1 of docs/email-templates-plan.md, the operations
+# manager 2026-12-15). Seeds 16 starter Email Templates the Desk composer's picker offers on the record each fits
+# ("Sales - Quote follow-up" on a Quotation, "Service - Your visit is scheduled" on a maintenance visit), each ONLY
+# when no template of that name exists, so an edited one is never put back. A template whose reference DocType the
+# site lacks is skipped and named. Nothing is sent by seeding them. Cannot raise, safe twice, prints what it did.
+erpnext_enhancements.patches.seed_starter_email_templates

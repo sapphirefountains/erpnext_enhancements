@@ -351,6 +351,14 @@ def pill(label, tone="info"):
 	return _macro("pill", label, tone)
 
 
+def signature(name, role, phones, url, url_label):
+	"""A person's email signature, as lines of text (``email_library`` draws it from their User and
+	Employee records). An unsafe URL drops the web address and keeps the rest."""
+	if not is_safe_url(url):
+		url, url_label = "", ""
+	return _macro("signature", name, role, list(phones or ()), url, url_label)
+
+
 def markdown(md_text):
 	"""Markdown rendered into the house style.
 
@@ -543,6 +551,53 @@ def ee_project(project, number=None):
 	``{{ ee_project(doc.get("project")) }}`` gives ``PRJ-00769 · Sample Plaza Fountain``, and
 	``{{ ee_project(doc.get("project"), doc.name) }}`` puts a visit's own name in front."""
 	return project_label(project, number)
+
+
+# v1.923.0: the merge helpers of the personal email library (email_library.py, option P1 of
+# docs/email-templates-plan.md). An Email Template is rendered with the record's fields as top-level
+# names, so these take `doctype` and `name` rather than a doc. Each returns text and never raises:
+# a raise is an empty composer for the person who picked the template.
+
+
+def ee_greeting_name(doctype, name):
+	"""``{{ ee_greeting_name(doctype, name) }}``: the first name of the record's contact, else
+	"there". Reads the saved record after a read check."""
+	from erpnext_enhancements.email_library import greeting_name
+
+	return greeting_name(doctype, name)
+
+
+def ee_sender(part="first"):
+	"""The person writing: their first name, or with ``"full"`` their full name."""
+	from erpnext_enhancements.email_library import person_name
+
+	return person_name(None, part)
+
+
+def ee_person(person, part="first"):
+	"""A member of staff named on the record, a User (``technician``) or an Employee
+	(``custom_project_owner``): first name, or with ``"full"`` the full name. ``""`` when the field
+	is empty, never the sender's own name."""
+	if not person:
+		return ""
+	from erpnext_enhancements.email_library import person_name
+
+	return person_name(person, part)
+
+
+def ee_sender_phone():
+	"""The phone a customer can reach the person writing on, or ``""``."""
+	from erpnext_enhancements.email_library import sender_phone
+
+	return sender_phone()
+
+
+def ee_date(value, with_time=False):
+	"""``Wednesday, March 3`` (with the year when it is not this year, and with ``with_time`` the
+	time of a datetime) rather than ``2027-03-03``."""
+	from erpnext_enhancements.email_library import format_date
+
+	return format_date(value, with_time=with_time)
 
 
 def ee_visit_billing(doc):
