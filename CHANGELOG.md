@@ -94,8 +94,8 @@ adds an hourly check for that, behind its own switch.
 
 - **After the deploy, two clicks on the Google side:** paste the new `Code.gs` and deploy a new
   version (`docs/customer-email-capture.md`, "Updating the add-on for keep logging"). No new scope,
-  so no consent-screen, Marketplace or Admin console step. `bench migrate` creates the DocType on the
-  deploy. Until the new version, everyone's add-on works as before.
+  so no consent-screen, Marketplace or Admin console step. `bench migrate` creates the two DocTypes
+  (Watched Email Thread, Withdrawn Email) on the deploy. Until the new version, everyone's add-on works as before.
 - **Not yet clicked through in Gmail.** Section 8 of the same document lists the check.
 
 ## [1.926.0] - 2026-12-15

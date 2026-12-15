@@ -492,8 +492,8 @@ Until step 24, everyone else's add-on works as before.
 
 ### Updating the add-on for keep logging (v1.927.0)
 
-v1.927.0 changes `Code.gs` and adds the **Watched Email Thread** DocType, which `bench migrate`
-creates on the deploy. No new scope (the add-on still reads only the thread that is open), so no
+v1.927.0 changes `Code.gs` and adds two DocTypes, **Watched Email Thread** and **Withdrawn Email**,
+which `bench migrate` creates on the deploy. No new scope (the add-on still reads only the thread that is open), so no
 consent-screen, Marketplace SDK or Admin console step. After the release reaches prod:
 
 25. **Apps Script project**: paste the new `Code.gs`. From your test deployment, log a customer thread
