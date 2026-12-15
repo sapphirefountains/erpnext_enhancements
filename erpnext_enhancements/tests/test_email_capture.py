@@ -1680,9 +1680,13 @@ class _TitleMeta:
 class _Template:
 	"""Enough of an Email Template: the read check and frappe's own ``get_formatted_email``."""
 
-	def __init__(self, name, reference_doctype=None, use_html=0, readable=True, calls=None):
+	def __init__(self, name, reference_doctype=None, use_html=0, readable=True, calls=None, response=""):
 		self.name, self.reference_doctype, self.use_html = name, reference_doctype, use_html
 		self.readable, self.calls = readable, calls if calls is not None else []
+		self.subject, self.response, self.response_html = "", response, ""
+
+	def get(self, field, default=None):
+		return getattr(self, field, default)
 
 	def check_permission(self, ptype="read"):
 		self.calls.append(("check_permission", self.name, ptype))
@@ -1781,6 +1785,7 @@ def templates_world(env, world, monkeypatch):
 				row["use_html"],
 				readable=name not in world.unreadable_templates,
 				calls=world.template_calls,
+				response=row.get("response", ""),
 			)
 		world.loaded.append((doctype, name))
 		return _Record(doctype, name, world.hidden, world.record_calls)
@@ -1976,6 +1981,24 @@ def test_render_template_sets_the_sign_off_for_that_render_only(env, templates_w
 	assert env.frappe.flags.get("ee_sign_off") is None, "a failed render left the sign-off set"
 
 
+def test_render_template_says_whether_the_template_signs(env, templates_world):
+	# A personal template calls ee_sign_off(), so the add-on's tick matters for it and is worth
+	# remembering; a team template does not, so the answer says so and the tick is left alone.
+	t = templates_world.t
+	answer = t.render_template(STAFF, choice="Sales - Thanks for reaching out::::", sign_off="name")
+	assert answer["ok"] and answer["signs"] is False
+	templates_world.templates.append(
+		{
+			"name": "Personal - After our visit or call",
+			"reference_doctype": None,
+			"use_html": 0,
+			"response": "<p>Talk soon,<br>{{ ee_sign_off() }}</p>",
+		}
+	)
+	answer = t.render_template(STAFF, choice="Personal - After our visit or call::::", sign_off="name")
+	assert answer["ok"] and answer["signs"] is True
+
+
 def test_the_add_on_asks_for_a_full_sign_off_on_a_reply_and_the_ticked_one_on_insert(env, monkeypatch):
 	code = (ADDON / "Code.gs").read_text(encoding="utf-8")
 	bare = re.sub(r"/\*.*?\*/", "", code, flags=re.DOTALL)
@@ -1985,6 +2008,11 @@ def test_the_add_on_asks_for_a_full_sign_off_on_a_reply_and_the_ticked_one_on_in
 	assert 'sign_off: "full"' in reply
 	assert 'input_(e, "full_sign_off") === "1" ? "full" : "name"' in insert and "sign_off: signOff" in insert
 	assert '.setFieldName("full_sign_off")' in bare and 'rememberedSignOff_() === "full"' in bare
+	# The tick is remembered only from a template that signs, and only after a render that worked: a
+	# team template ignores it, so inserting one must not overwrite the person's choice.
+	assert "if (r.signs) rememberSignOff_(signOff);" in insert
+	assert insert.index("call_(") < insert.index("rememberSignOff_(")
+	assert insert.count("rememberSignOff_(") == 1 and reply.count("rememberSignOff_(") == 0
 	# The endpoint hands it on.
 	asked = []
 	monkeypatch.setattr(

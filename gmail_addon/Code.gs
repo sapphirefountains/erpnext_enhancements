@@ -203,13 +203,15 @@ function onDraftReplyAll(e) {
 /**
  * "Insert": the rendered template goes in at the cursor of the open draft, with its subject if asked.
  * The draft may already hold the person's Gmail signature, so a personal template signs with their
- * title and phone only when the tick says so; the choice is remembered for next time.
+ * title and phone only when the tick says so. The choice is remembered for next time, but only from
+ * an insert of a template that signs (r.signs): a team template ignores the tick, so inserting one
+ * must not overwrite what the person chose for their personal ones.
  */
 function onInsertTemplate(e) {
   var signOff = input_(e, "full_sign_off") === "1" ? "full" : "name";
-  rememberSignOff_(signOff);
   var r = call_("render_template", { choice: input_(e, "template_choice"), sign_off: signOff });
   if (!r.ok) return notify_(r.message || "Something went wrong.");
+  if (r.signs) rememberSignOff_(signOff);
   var builder = CardService.newUpdateDraftActionResponseBuilder().setUpdateDraftBodyAction(
     CardService.newUpdateDraftBodyAction()
       .addUpdateContent(r.html, CardService.ContentType.MUTABLE_HTML)
@@ -476,7 +478,11 @@ function templateCard_(r, mode, recipientsJson) {
         CardService.newSelectionInput()
           .setType(CardService.SelectionInputType.CHECK_BOX)
           .setFieldName("full_sign_off")
-          .addItem("Sign with my title and phone (untick if your Gmail signature has them)", "1", rememberedSignOff_() === "full")
+          .addItem(
+            "Personal templates: sign with my title and phone (untick if your Gmail signature has them)",
+            "1",
+            rememberedSignOff_() === "full"
+          )
       );
       section.addWidget(button_("Insert", "onInsertTemplate", {}, true));
     } else {

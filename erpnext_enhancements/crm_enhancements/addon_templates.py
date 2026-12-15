@@ -198,7 +198,8 @@ def render_template(user, choice=None, template=None, doctype=None, name=None, s
 
 	``sign_off`` is how a personal template signs (``email_library.SIGN_OFF_MODES``): ``"full"`` for a
 	reply draft, which Gmail makes without the person's signature, and what the person ticked for an
-	insert into a draft that may already carry it. Anything else leaves the Desk's own rule."""
+	insert into a draft that may already carry it. Anything else leaves the Desk's own rule. The answer's
+	``signs`` says whether this template has a sign-off at all (``email_library.signs_off``)."""
 	if isinstance(choice, str) and choice:
 		parts = choice.split(SEP, 2)
 		if len(parts) != 3:
@@ -232,7 +233,15 @@ def render_template(user, choice=None, template=None, doctype=None, name=None, s
 	finally:
 		frappe.flags.ee_sign_off = None
 	html = formatted.get("message") or ""
-	return {"ok": True, "subject": formatted.get("subject") or "", "html": html, "text": plain_text(html)}
+	return {
+		"ok": True,
+		"subject": formatted.get("subject") or "",
+		"html": html,
+		"text": plain_text(html),
+		# Whether the sign-off tick meant anything for this template: the add-on remembers the tick
+		# only when it did, so inserting a team template never overwrites the person's choice.
+		"signs": email_library.signs_off(doc),
+	}
 
 
 def merge_fields(record):

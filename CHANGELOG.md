@@ -20,18 +20,23 @@ seeded templates, one Jinja global, one add-on option. Nothing is sent by any of
   `patches/seed_personal_email_templates.py`): *After our visit or call* and *Finding a time to
   visit* (offered on a Contact or an Account), *Checking in on your quote* (a Quotation) and *Thank
   you* (a Project). Each greets by first name, says what it has to in a few short paragraphs, leaves
-  the parts only the sender knows in [square brackets], and closes with a word on its own line and the
-  sender's own sign-off. No heading, bold, link, button, logo, footer or unsubscribe line, and never a
+  the parts only the sender knows in [square brackets], and closes with a word and the sender's own
+  sign-off under it, one paragraph a line apart (`<p>Thanks,<br>{{ ee_sign_off() }}</p>`). No heading, bold, link, button, logo, footer or unsubscribe line, and never a
   team or company sign-off: `tests/test_email_library.py` holds each to that shape (45 words a
   paragraph at most, 130 in all), as well as to every rule the starter templates keep. Every value
-  they draw on may be blank without leaving a gap.
+  they draw on may be blank without leaving a gap. Neither the quote nor the thank-you claims what the
+  record may not bear out: Gmail offers draft Quotations (`docstatus < 2`) and Projects of any status,
+  so the one asks about "your quote", never "the quote I sent you", and the other thanks the customer
+  for choosing us, never "now that it is finished".
 - **`ee_sign_off()`**, the sign-off: the sender's full name, title and phone from their User and
   Employee records, one per line, or their first name alone when the draft will carry their signature
   anyway. Escaped, because a person types their own title; never raises.
   - **Gmail, Draft reply:** in full, because a draft the add-on makes carries no Gmail signature.
-  - **Gmail, Insert:** as the person ticks **Sign with my title and phone**, on until they untick it
-    and then remembered in their own Apps Script user properties. The compose window may already hold
-    their Gmail signature, which the add-on cannot see.
+  - **Gmail, Insert:** as the person ticks **Personal templates: sign with my title and phone**, on
+    until they untick it and then remembered in their own Apps Script user properties, but only from
+    an insert of a template that signs: `render_template` answers `signs` (`email_library.signs_off`),
+    so inserting a team template, which ignores the tick, never overwrites the choice. The compose
+    window may already hold their Gmail signature, which the add-on cannot see.
   - **The Desk composer:** first name alone when they have an ERPNext email signature, which the
     composer adds below the message; in full otherwise.
 
@@ -44,12 +49,21 @@ seeded templates, one Jinja global, one add-on option. Nothing is sent by any of
 
 ### For the operations manager
 
-- **Merge #1625 and #1627 first.** This branch is stacked on #1627.
+- **Stacked on #1625 and #1627**, both merged (v1.923.0 and v1.924.0).
 - **After the deploy, two clicks on the Google side:** paste the new `Code.gs` into the Apps Script
   project and deploy a new version (`docs/customer-email-capture.md`, "Updating the add-on for the
   personal templates"). No new scope, so no consent-screen or Admin console step. Until then the
   add-on asks for no sign-off and ERPNext signs by the Desk's rule.
 - **Not yet clicked through in Gmail.** Section 8 of the same document lists the check.
+
+### Notes
+
+- **Why the closing word and the sign-off share a paragraph.** `ee_sign_off()` is `""` for
+  Administrator and for a user with no name, and a paragraph of its own would then reach the customer
+  as an empty one. In one paragraph the most left over is a `<br>` at the end of the closing line,
+  which draws nothing. A caveat: the Desk's Text Editor (Quill) turns a `<br>` inside a paragraph into
+  two paragraphs when someone edits the template there and saves, so a template edited that way goes
+  back to two; the email editor keeps it as written. Only a nameless sender would see the difference.
 
 ## [1.924.0] - 2026-12-15
 

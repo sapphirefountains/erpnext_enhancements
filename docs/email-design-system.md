@@ -343,7 +343,7 @@ supply what a record does not hold directly. Each returns text and never raises:
 | `ee_person(person, part="first")` | A member of staff on the record, a User (`technician`) or an Employee (`custom_project_owner`); empty when the field is |
 | `ee_date(value, with_time=False)` | `Wednesday, March 3`; the year when it is not this year; ` at 2:30 PM` with `with_time` |
 | `ee_project(project, number=None)` | (existing) `PRJ-00769 · Sample Plaza Fountain` |
-| `ee_sign_off()` | (v1.925.0) The personal templates' sign-off, inside `<p>`: the sender's full name, title and phone on separate lines, or their first name alone when the draft already carries their signature. Escaped |
+| `ee_sign_off()` | (v1.925.0) The personal templates' sign-off, after the closing word and a `<br>`: the sender's full name, title and phone on separate lines, or their first name alone when the draft already carries their signature. Escaped |
 
 **Rules for a personal template**, each checked by `tests/test_email_library.py`:
 
@@ -382,11 +382,14 @@ is sent; the person edits the draft and sends it, or does not. The code is
 
 **Personal 1-on-1 templates** (v1.925.0). Four more, grouped as **Personal** in both pickers
 (`email_library.PERSONAL_TEMPLATES`, seeded insert-only by `patches/seed_personal_email_templates.py`):
-after a visit or call, checking in on a quote, a thank-you when a job is done, and finding a time to
+after a visit or call, checking in on a quote, a thank-you for a job, and finding a time to
 visit. The operations manager asked for emails that read as a note from the person, not as a
 mailing, so beyond the rules above each one is held, by `tests/test_email_library.py`, to the shape
-of a letter: the greeting first; short paragraphs (45 words at most, 130 in all); a closing word on
-its own line; and last the sender's own sign-off, `<p>{{ ee_sign_off() }}</p>`. Never a team or
+of a letter: the greeting first; short paragraphs (45 words at most, 130 in all); and last the closing
+word with the sender's own sign-off under it, `<p>Thanks,<br>{{ ee_sign_off() }}</p>`. One paragraph,
+not two, so an empty sign-off (Administrator, or a user with no name) leaves no empty paragraph. The
+quote and thank-you wording claims nothing the record may not bear out: Gmail offers draft Quotations
+and Projects of any status, so neither says "the quote I sent" or "now that it is finished". Never a team or
 company sign-off, and no bold, link or button. The sign-off says the person's full name, title and
 phone, one per line, unless the draft will carry their signature anyway, so the two never say the
 same thing twice:
