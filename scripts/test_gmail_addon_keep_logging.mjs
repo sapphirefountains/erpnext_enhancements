@@ -10,11 +10,17 @@
  * - a thread already logged by the person, with nothing new, offers a "Keep logging new emails"
  *   button, and a refusal (nothing of the thread is theirs) is said on the card;
  * - a kept-logged thread says where its new emails go and offers Stop; opening it, or Refresh, with
- *   new emails logs them first (`log` with `watched`, the bodies, and no Account or record: ERPNext
- *   decides), uploads their attachments, then draws the card from a fresh lookup;
+ *   new emails logs them first (`log` with `watched`, no Account or record: ERPNext decides), uploads
+ *   their attachments, then draws the card from a fresh lookup;
+ * - the catch-up sends bodies only for the emails the headers-only lookup marks new, never for one
+ *   already in ERPNext or one taken out of it earlier (withdrawn), which only Log brings back;
+ * - a kept-logged thread the lookup now skips (a blocked address joined it) sends no body at all: it
+ *   asks ERPNext to `unwatch` it and says why; one whose destination the person can no longer open
+ *   sends nothing;
+ * - a closed destination is named as closed;
  * - no other redraw catches up (Find, picking an Account), and a thread with nothing new sends no log;
- * - when ERPNext ends the watch (a blocked address, a record the person can no longer open), or
- *   refuses, the card says so and still draws;
+ * - when ERPNext ends the watch (a record the person can no longer open, an email that failed to
+ *   land), or refuses, the card says so and still draws, and what did land is still uploaded;
  * - Stop sends the thread from the thread card and the row from the home card, which lists every
  *   kept-logged thread with its own Stop; Undo says when it ended keep logging.
  *
@@ -136,7 +142,17 @@ const ATTACHMENT = { getName: () => "drawing.pdf", getSize: () => 2048, getBytes
 thread = [message("m1"), message("m2"), message("m3", { getAttachments: () => [ATTACHMENT], getBody: () => "<p>New</p>" })];
 let fresh = true;
 answers = {
-	lookup: () => lookup({ mine_count: fresh ? 2 : 3, new_count: fresh ? 1 : 0, watch: WATCH }),
+	lookup: () =>
+		lookup({
+			mine_count: fresh ? 2 : 3,
+			new_count: fresh ? 1 : 0,
+			watch: WATCH,
+			messages: [
+				{ message_id: "m1@acme.example", state: "logged", mine: true },
+				{ message_id: "m2@acme.example", state: "logged", mine: true },
+				{ message_id: "m3@acme.example", state: fresh ? "new" : "logged", mine: !fresh },
+			],
+		}),
 	log: (p) => {
 		fresh = false;
 		return {
@@ -161,10 +177,15 @@ assert.equal(caught.thread_id, "thread-1");
 assert.equal("account" in caught, false, "ERPNext decides where: no Account is sent");
 assert.equal("target" in caught, false, "and no record");
 assert.equal(caught.messages.length, 3);
-assert.equal(caught.messages[2].body_html, "<p>New</p>", "the bodies travel, as with Log");
+assert.equal(caught.messages[2].body_html, "<p>New</p>", "the new email's body travels");
+for (const m of caught.messages.slice(0, 2)) {
+	assert.equal(m.body_html, undefined, "an email already in ERPNext travels without its body");
+	assert.equal(m.body_text, undefined);
+}
 assert.deepEqual(plain(payloadOf("attach_file")).file_name, "drawing.pdf");
 assert.ok(texts(card).some((t) => t.startsWith("Kept logged: 1 new email to PRJ-00010. Uploaded 1 attachment.")));
 assert.equal(sent[3].payload.messages[2].body_html, undefined, "the second lookup sends headers only");
+assert.equal(sent[0].payload.messages[2].body_html, undefined, "and so does the first: it decides what is new");
 
 // Refresh catches up the same way; Find and an Account pick do not.
 fresh = true;
@@ -182,9 +203,14 @@ for (const redraw of [() => addon.onFindRecords(event({ record_kind: "all" }, { 
 // --- 5. ERPNext ends the watch, or refuses: said, and the card still draws ---------------------------
 
 thread = [message("m1"), message("m2"), message("m3")];
+const NEW_M3 = [
+	{ message_id: "m1@acme.example", state: "logged", mine: true },
+	{ message_id: "m2@acme.example", state: "logged", mine: true },
+	{ message_id: "m3@acme.example", state: "new" },
+];
 answers = {
-	lookup: lookup({ mine_count: 2, new_count: 1, watch: WATCH }),
-	log: { ok: true, stopped: "blocked", message: "Stopped keeping this thread logged. This thread is not logged: it includes a blocked address.", results: [], logged: 0, landed_on: null },
+	lookup: lookup({ mine_count: 2, new_count: 1, watch: WATCH, messages: NEW_M3 }),
+	log: { ok: true, stopped: "permission", message: "Stopped keeping this thread logged. You cannot open that Project.", results: [], logged: 0, landed_on: null },
 };
 sent = [];
 card = addon.onGmailMessageOpen(event())[0];
@@ -193,6 +219,65 @@ assert.ok(texts(card).some((t) => t.startsWith("Stopped keeping this thread logg
 answers.log = { ok: false, error: "rate_limited", message: "Too many requests in a short time. Wait a little and try again." };
 card = addon.onGmailMessageOpen(event())[0];
 assert.ok(texts(card).some((t) => t.startsWith("Too many requests")), "a refusal is said, and the card draws");
+
+// An email that failed to land ends the watch; what did land is still uploaded, and both are said.
+thread = [message("m1"), message("m2"), message("m3", { getAttachments: () => [ATTACHMENT] })];
+answers = {
+	lookup: lookup({ mine_count: 2, new_count: 1, watch: WATCH, messages: NEW_M3 }),
+	log: {
+		ok: true,
+		stopped: "failed",
+		message: "Stopped keeping this thread logged. An email of it could not be logged; press Log to try it yourself.",
+		logged: 1,
+		landed_on: { doctype: "Project", name: "PRJ-00010" },
+		results: [{ message_id: "m3@acme.example", state: "landed", uploads: [{ name: "drawing.pdf", size: 2048, index: 0, accepted: true }] }],
+	},
+	attach_file: { ok: true },
+};
+sent = [];
+card = addon.onGmailMessageOpen(event())[0];
+assert.deepEqual(actions(), ["lookup", "log", "attach_file", "lookup"]);
+assert.ok(texts(card).some((t) => t.startsWith("Kept logged: 1 new email to PRJ-00010. Uploaded 1 attachment. Stopped keeping this thread logged. An email")));
+
+// A thread the lookup now skips: no body leaves Gmail; ERPNext is asked to stop, and the card says why.
+answers = {
+	lookup: () =>
+		lookup({ status: "skip", reason: "blocked", new_count: 1, mine_count: 2, watch: sent.some((b) => b.action === "unwatch") ? null : WATCH, messages: NEW_M3 }),
+	unwatch: { ok: true, stopped: 1 },
+	log: () => assert.fail("a skipped thread must not be logged"),
+};
+sent = [];
+card = addon.onGmailMessageOpen(event())[0];
+assert.deepEqual(actions(), ["lookup", "unwatch", "lookup"]);
+assert.deepEqual(plain(payloadOf("unwatch")), { thread_id: "thread-1" });
+for (const b of sent) for (const m of b.payload.messages || []) assert.equal(m.body_html, undefined, "no body is sent");
+assert.ok(texts(card).some((t) => t.startsWith("Stopped keeping this thread logged. Not logged: someone on this thread is at a blocked domain")));
+
+// An email taken out of ERPNext earlier is new to the thread but never caught up: only Log adds it.
+answers = {
+	lookup: lookup({ mine_count: 2, new_count: 1, withdrawn_count: 1, watch: WATCH, messages: [NEW_M3[0], NEW_M3[1], { ...NEW_M3[2], withdrawn: true }] }),
+	log: () => assert.fail("a withdrawn email must not be caught up"),
+};
+sent = [];
+card = addon.onGmailMessageOpen(event())[0];
+assert.deepEqual(actions(), ["lookup"]);
+assert.ok(texts(card).includes("1 of them was taken out of ERPNext earlier. Log adds it back; keeping the thread logged never does."));
+assert.ok(buttons(card).some((b) => b.fn === "onLog" && b.text === "Log 1 email"), "Log still offers it");
+
+// Kept logged somewhere the person can no longer open: nothing is sent until they decide.
+answers.lookup = lookup({ status: "unknown", account: null, account_choices: [], new_count: 1, watch: { ...WATCH, account: null, target: null }, messages: NEW_M3 });
+sent = [];
+addon.onGmailMessageOpen(event());
+assert.deepEqual(actions(), ["lookup"]);
+
+// A closed destination is named as closed.
+answers.lookup = lookup({ mine_count: 2, watch: { ...WATCH, target: { doctype: "Project", name: "PRJ-00010", status: "Completed", open: false } } });
+card = addon.onGmailMessageOpen(event())[0];
+assert.ok(
+	texts(card).includes(
+		"Keep logging is on: new emails on this thread are logged to PRJ-00010 (Completed) each time you open it. That record is closed; stop keeping the thread logged if it should not follow it there.",
+	),
+);
 
 // --- 6. Stop, from the thread and from home; Undo -----------------------------------------------------
 

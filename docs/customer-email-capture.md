@@ -146,14 +146,46 @@ without a bench). `crm_enhancements/email_capture.py` does the lookups and the w
    alone before logging, or find any other record of the Account (4.5). Today 85 Accounts have an
    open record: **59 have exactly one** and 26 have several.
 4. **Which Projects are the Account's** (v1.926.0): those whose customer is the Account, and those
-   made from one of the Account's Opportunities (the Project's `custom_opportunity`, or the
-   Opportunity's `custom_created_project`), even when the Project names another customer. On
+   made from one of the Account's Opportunities, even when the Project names another customer. On
    2026-12-15 that second group was 22 Projects: 21 billed to a different Account, such as a
    contractor on the owner's job (2 of them Active), and one with no customer. The card shows them
-   with "via CRM-OPP-…". Subject tags, Log and Move all use the same rule.
+   with "via CRM-OPP-…", and names the Opportunity only to someone who may open it. Subject tags,
+   Log and Move all use the same rule. **Both links must agree** for a Project that has a customer
+   of its own: the Opportunity's `custom_created_project` names the Project *and* the Project's
+   `custom_opportunity` names the Opportunity. Both are plain editable Link fields, so one alone
+   would let anyone who can edit an Account's Opportunity make another Account's Project count as
+   that Account's. A Project with no customer counts through either link. On 2026-12-15, 20 of the
+   21 had both links agreeing. The one the rule drops is an Active Service job (SRV-00773) whose own
+   `custom_opportunity` names the Opportunity while the Opportunity names a different Project; it is
+   still offered under its own customer's Account.
 5. **A proposal that is not open is still shown.** A subject tag or an earlier capture can name a
    Completed Project. Log always accepted one; before v1.926.0 the card did not list it and picked
    **The Account only** instead, silently.
+
+### 4.4 Landing
+
+- **One Communication per message**, medium Email, type Communication. It is **Sent** when the sender is
+  staff and **Received** otherwise. Its reference is the chosen Opportunity or Project, or the Account.
+  Its timeline links are the Account, the matched Contacts that belong to that Account, and the chosen
+  record, and nothing else. A Communication `validate` hook puts the links back after Frappe's own
+  linking: on insert and Move to exactly these; on any later save to the links the email had before
+  Frappe's `validate` ran (a `before_validate` hook notes them). So a link someone adds by hand on the
+  Communication form stays, and only Frappe's automatic additions go.
+- **What an outside sender wrote is sanitized first.** The body goes through `sanitize_html` with
+  `always_sanitize`; the subject and the sender's name are sanitized and then kept as plain text,
+  with no tags (section 2.2).
+- **One Captured Email row per message** records who logged it, from which Gmail thread, and where it
+  landed. Its Message-ID is unique, so two people logging the same message at the same moment cannot
+  make two copies.
+- **No Email Account on the Communication,** so `create_contact` can never fire.
+- **The body** is the HTML when it fits (300,000 characters), else the plain text, marked as shortened.
+  Capture sanitizes it before saving, and Frappe again on save.
+- **Attachments** follow, one request each, after the messages: a file over the per-file cap (10 MB)
+  or past the per-message total (25 MB) stays in Gmail and is named on the panel. Inline signature
+  images are not sent. Files are private.
+- **Nothing is queued.** Every log runs inside the click's own request, so the deploy's Redis FLUSHDB
+  cannot lose one. An upload cut short (an add-on click has about 30 seconds) shows "Upload N
+  attachments" on the panel until it is finished.
 
 ### 4.5 Picking any record of the Account (v1.926.0)
 
@@ -187,31 +219,6 @@ the person can still log to the right Opportunity or Project.
 - **Not offered:** Quotations (capture has never logged to one), and the 227 Projects with no
   customer and no Opportunity (86 of them closed Service jobs and Events), which belong to no Account.
 
-### 4.4 Landing
-
-- **One Communication per message**, medium Email, type Communication. It is **Sent** when the sender is
-  staff and **Received** otherwise. Its reference is the chosen Opportunity or Project, or the Account.
-  Its timeline links are the Account, the matched Contacts that belong to that Account, and the chosen
-  record, and nothing else. A Communication `validate` hook puts the links back after Frappe's own
-  linking: on insert and Move to exactly these; on any later save to the links the email had before
-  Frappe's `validate` ran (a `before_validate` hook notes them). So a link someone adds by hand on the
-  Communication form stays, and only Frappe's automatic additions go.
-- **What an outside sender wrote is sanitized first.** The body goes through `sanitize_html` with
-  `always_sanitize`; the subject and the sender's name are sanitized and then kept as plain text,
-  with no tags (section 2.2).
-- **One Captured Email row per message** records who logged it, from which Gmail thread, and where it
-  landed. Its Message-ID is unique, so two people logging the same message at the same moment cannot
-  make two copies.
-- **No Email Account on the Communication,** so `create_contact` can never fire.
-- **The body** is the HTML when it fits (300,000 characters), else the plain text, marked as shortened.
-  Capture sanitizes it before saving, and Frappe again on save.
-- **Attachments** follow, one request each, after the messages: a file over the per-file cap (10 MB)
-  or past the per-message total (25 MB) stays in Gmail and is named on the panel. Inline signature
-  images are not sent. Files are private.
-- **Nothing is queued.** Every log runs inside the click's own request, so the deploy's Redis FLUSHDB
-  cannot lose one. An upload cut short (an add-on click has about 30 seconds) shows "Upload N
-  attachments" on the panel until it is finished.
-
 ### 4.6 Keep logging a thread (v1.927.0)
 
 Picked by the operations manager on 2026-12-15 (W1 in section 11): new emails on a thread already
@@ -227,6 +234,19 @@ logged follow it into ERPNext when the person opens the thread.
   to where **your newest capture on the thread** went. So **Move mine here** moves where new emails go
   as well. The add-on sends no Account or record for it: ERPNext decides. Attachments get 8 seconds
   of uploading; what is left is offered by **Upload N attachments**, as after Log.
+- **What it sends.** Opening the thread sends its headers, as for any thread (section 6). The add-on
+  sends bodies only for the emails ERPNext then marks new, and only when ERPNext says the thread can
+  still be logged. When the lookup says the thread is now skipped (a blocked address joined it, say),
+  the add-on ends the watch and sends nothing more.
+- **An email taken out of ERPNext stays out.** Undo, or deleting the email in ERPNext, records its
+  Message-ID in **Withdrawn Email**. A watch never logs that email again, including a colleague's
+  watch on the same conversation from their own mailbox, where it would otherwise look new. The card
+  says "1 of them was taken out of ERPNext earlier". Only someone pressing **Log** brings it back,
+  and that clears the record.
+- **A closed record keeps receiving.** A watch on an Opportunity that is Lost or Closed Won, or a
+  Project that is Completed or Cancelled, keeps logging there. The card shows the record's status and
+  says the record is closed, so the person can stop keeping the thread logged if it should not follow
+  it there.
 - **Nothing happens while Gmail is closed**, or on a thread you do not open. A Workspace add-on has no
   trigger for new mail (section 11). The hourly check (4.7) fills that gap once it is switched on.
 - **It ends**, and the row is deleted, when:
@@ -237,6 +257,10 @@ logged follow it into ERPNext when the person opens the thread.
     thread, so it would otherwise be logged straight back;
   - you turn capture off for yourself, a System Manager unticks your **Email Capture User** row, or the
     row is deleted. Turning capture back on does not restart them;
+  - your ERPNext User is disabled (a User `on_update` hook). Enabling it again does not restart them;
+  - one of the thread's new emails fails to land (an error, not a refusal). The emails before it stay
+    logged, and the card says to press **Log** to try it by hand, so one stuck email does not write an
+    Error Log on every open;
   - a new email can no longer be logged there: the thread is now skipped (4.1, for example a blocked
     address joined it), you can no longer open the Account or the record, or the record now belongs to
     another Account. The card says why.
@@ -246,7 +270,8 @@ logged follow it into ERPNext when the person opens the thread.
   a colleague logged offers no **Keep logging**: ask them to turn it on, or log one email yourself.
 - **Server side:** the add-on's `watch` and `unwatch` actions, and `log` with `watched`
   (`email_capture.watch`, `unwatch` and `log_watched`). `log_watched` reads where to log from the
-  person's own Captured Email rows and calls `log_thread`. A refusal about the thread or the record
+  person's own Captured Email rows and calls `log_thread` with `watched`, which skips withdrawn
+  emails; a Log that is not a watch's clears the Withdrawn Email rows of what it lands. A refusal about the thread or the record
   deletes the watch and answers ok with the reason, because a refusal would roll the request back, the
   delete with it. `lookup` returns the watch, and where it goes when the person can still open it.
   When the thread's addresses match no Account today, the card is drawn for the watch's Account.
@@ -340,7 +365,12 @@ An OAuth client ID is not a secret: Google prints it in every token it issues fo
   dates, Message-IDs, attachment names and sizes) to ERPNext to ask where it would land; ERPNext stores
   nothing for that. Only pressing **Log** stores anything, and on a thread the person chose to keep
   logged (4.6), opening it logs its new emails. That stays the person's own choice, per thread, and
-  **Stop** ends it.
+  **Stop** ends it. Even then the add-on sends bodies only for the emails ERPNext marks new, and none
+  when the thread is now skipped.
+- **Withdrawn Email keeps a Message-ID, nothing else.** It records that an email was taken out of
+  ERPNext, so that no watch logs it again (4.6): the Message-ID, who took it out and when. No subject,
+  address or text. Only a System Manager can read or delete one; deleting one lets watches log that
+  email again.
 - **Only customer threads.** The guards in 4.1 skip internal-only mail, blocked domains and automated
   mail.
 - **See and undo.** The panel's home card lists what the person logged, with **Undo** on each; a thread
@@ -632,7 +662,9 @@ for example after the project in step 6 was changed.
 - **Keep logging (v1.927.0) is not clicked through.** Check on TEST: log a customer thread with the
   tick on; the card says **Keep logging is on** and where. Reply to it from a second address, open the
   thread with the panel open: the reply is logged before the card draws, with a notice, and lands on
-  the same record. **Undo** one email: the notice says keep logging is off. On the home card, **Threads
+  the same record. **Undo** one email: the notice says keep logging is off. With a second account
+  keeping the same conversation logged, undo an email from the first: the second account's next open
+  does not log it back, and its card says one was taken out. On the home card, **Threads
   you keep logged** lists the others with **Stop**. That the contextual trigger runs on opening a
   thread in the Gmail phone apps too is Google's documented behaviour, not yet seen here.
 - **The hourly check (v1.928.0) is not proven, and that is the point of TEST.** Steps 27–38 are the
@@ -672,6 +704,7 @@ for example after the project in step 6 was changed.
 | `crm_enhancements/doctype/email_capture_user/` | Who turned capture on, and who turned it off. |
 | `crm_enhancements/doctype/captured_email/` | One row per logged message; delete it to delete the email; Move button. |
 | `crm_enhancements/doctype/watched_email_thread/` | One row per person and thread kept logged (v1.927.0); delete it to stop. |
+| `crm_enhancements/doctype/withdrawn_email/` | The Message-ID of each email taken out of ERPNext, so that no watch logs it again (v1.927.0). |
 | `gmail_addon/` | The add-on: `appsscript.json` and `Code.gs`. |
 | `tests/test_email_capture.py` | The bench-free suite. |
 | `scripts/gmail_addon_harness.mjs` | Loads the real `Code.gs` in a node VM with a recording CardService, a fake Gmail thread and a fake ERPNext, for the tests below. |

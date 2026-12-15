@@ -88,7 +88,7 @@ Thread column is empty on existing rows, which sorts first: a thread never check
 each time the person opens the thread. This is W1 of the watcher options in
 `docs/customer-email-capture.md` section 11, picked by the operations manager on 2026-12-15 ("Both,
 hourly after TEST"); W2, the hourly check, is a separate release that stays switched off until
-TEST proves it. MINOR: a new DocType, two add-on actions and a mode of `log`. Stacked on #1633
+TEST proves it. MINOR: two new DocTypes, two add-on actions and a mode of `log`. Stacked on #1633
 (v1.926.0); the number is a placeholder until merge.
 
 ### Added
@@ -103,6 +103,17 @@ TEST proves it. MINOR: a new DocType, two add-on actions and a mode of `log`. St
 - **Watched Email Thread** (CRM Enhancements): one row per person and Gmail thread, named
   `WET-` and a hash of the two, made by code only, read and deleted by its owner (Desk User,
   if owner) and by a System Manager. At most 50 per person. It stores no Account or record.
+- **Withdrawn Email** (CRM Enhancements): the Message-ID of each email taken out of ERPNext, with
+  who took it out and when, and nothing else: no subject, address or text. Made by code only, read
+  and deleted by a System Manager. Undo, a Desk delete of the Captured Email row and a delete of the
+  Communication all write one (`email_capture.withdraw`). A watch never logs a withdrawn email again
+  (`log_thread` with `watched` skips it with reason `withdrawn`), and only a Log that is not a
+  watch's brings it back, clearing the row. Review of #1635 found why it is needed: Gmail thread IDs
+  are per mailbox, so ending the watches of the person who undid an email cannot reach a colleague
+  who keeps the same conversation logged from their own mailbox. To that colleague's watch the undone
+  email is simply new, and it came back under the colleague's name, where the person who undid it
+  could no longer reach it. `describe` reports `withdrawn_count`, and the card says "1 of them was
+  taken out of ERPNext earlier. Log adds it back; keeping the thread logged never does."
 - **`watch`, `unwatch`, and `log` with `watched`**, actions of `api/email_capture.addon`
   (`email_capture.watch`, `unwatch`, `log_watched`). `watch` needs capture on and one email of the
   thread logged by the person. `unwatch` finds only the person's own rows. `log_watched` ignores
@@ -113,7 +124,7 @@ TEST proves it. MINOR: a new DocType, two add-on actions and a mode of `log`. St
   addresses match none today.
 - `scripts/gmail_addon_harness.mjs` holds the node VM loader both add-on tests now share;
   `scripts/test_gmail_addon_keep_logging.mjs` runs the real `Code.gs` through it, in its own CI step.
-  The pytest suite gains 25 tests.
+  The pytest suite gains 33 tests.
 
 ### Changed
 
@@ -130,6 +141,22 @@ TEST proves it. MINOR: a new DocType, two add-on actions and a mode of `log`. St
   Account, or nothing the person logged from the thread is left. The answer is an `ok` with the reason
   rather than a refusal, because the endpoint rolls a refused request back, and the delete with it.
   A malformed request or capture switched off for the person leaves the watch alone.
+- **The catch-up sends bodies only for what ERPNext marks new.** Opening a kept-logged thread sends
+  its headers, as any open does; the add-on then reads bodies only for the emails the lookup marks new
+  and not withdrawn. When the lookup says the thread is now skipped (a payroll or 401(k) address
+  joined it later, say), the add-on calls `unwatch` and sends nothing more. Review found the first
+  version read every body of the thread before ERPNext could refuse it, which section 6 of the
+  document says opening never does.
+- **An email that fails to land ends the watch** (`stopped: "failed"`). The emails logged before it
+  stay, and the card says to press **Log** to try it by hand. Without this, one email whose landing
+  raises would write an Error Log on every open of the thread.
+- **Disabling a User ends their watches** (a User `on_update` hook, `email_capture.on_user_update`,
+  which never raises). Enabling the User again does not restart them, the same as turning capture
+  back on.
+- **A watch on a closed record says so.** The card names the record's status ("PRJ-00580
+  (Completed)") and adds that the record is closed, so the person can stop keeping the thread logged
+  if it should not follow it there. The watch keeps logging there: a closed Project still gets its
+  warranty email, and that is the person's call, not the add-on's.
 
 ### Why it logs on open and not by itself
 
@@ -179,11 +206,18 @@ thread card. Stacked on #1631 (v1.925.0); the number is a placeholder until merg
 ### Changed
 
 - **A Project made from one of the Account's Opportunities is the Account's** (`account_projects`),
-  through the Project's `custom_opportunity` or the Opportunity's `custom_created_project`, even when
-  the Project names another customer. On 2026-12-15 that was 22 Projects on prod: 21 billed to a
-  different Account (2 of them Active) and one with no customer. They are listed with "via
-  CRM-OPP-…", proposed when open like any other, and accepted by Log, Move and a subject tag. Log
-  still refuses any other Account's record (`wrong_account`).
+  even when the Project names another customer. On 2026-12-15 that was 22 Projects on prod: 21
+  billed to a different Account (2 of them Active) and one with no customer. They are listed with
+  "via CRM-OPP-…", proposed when open like any other, and accepted by Log, Move and a subject tag.
+  Log still refuses any other Account's record (`wrong_account`). **For a Project with a customer of
+  its own, both links must agree**: the Opportunity's `custom_created_project` names the Project and
+  the Project's `custom_opportunity` names the Opportunity. Both are plain editable Links, so one
+  alone would let anyone who can edit one of an Account's Opportunities make another Account's
+  Project a candidate, a proposal, a subject-tag target and a pass on `wrong_account`. A Project with
+  no customer counts through either link. On 2026-12-15, 20 of the 21 agreed on both sides; the one
+  dropped, an Active Service job (SRV-00773), is named only by its own `custom_opportunity` and is
+  still offered under its own customer's Account.
+  The "via" Opportunity is named only to someone who may open it (`_readable_via`).
 - **Service jobs and Events are told apart by Project Type**, never by the SRV-/EVT- prefix, as the
   naming rules are (`job_prefixes.py`).
 - **A proposal that is not open is no longer dropped.** A subject tag or an earlier capture can name
