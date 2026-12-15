@@ -31,6 +31,10 @@ before it counts who is left (``audiences.refill_for``).
 
 A campaign stops itself when the mail server refuses too many of its emails
 (``rules.stop_reason``), deleting what is still queued. Stopping by hand does the same.
+
+From v1.928.0 *Start sending* and every run also ask the approval rule's audience and Email Group half
+again of the person who approved (``approver_conflicts``): an approver who has since added or changed
+people in one of its Email Groups takes the approval back at the start, or stops a sending campaign.
 """
 
 import frappe
@@ -274,6 +278,38 @@ def _note(doc, text):
 	doc.add_comment("Info", frappe.utils.escape_html(text))
 
 
+def approver_conflicts(doc):
+	"""Why the campaign's approval no longer holds for who receives it; empty means it holds.
+
+	``approve_campaign`` refuses an approver who wrote or last saved one of its audiences, or added or
+	changed people in one of its Email Groups. Nothing stops them doing either after approving, and
+	each run sends to the groups' members as they stand then, so the same question is asked again of
+	``custom_approved_by`` at *Start sending* and on every run (``rules.approver_problems``)."""
+	return rules.approver_problems(
+		doc.get("custom_approved_by"), audiences.editors_of(doc), audiences.member_editors(doc)
+	)
+
+
+def _take_back_approval(doc, conflicts):
+	"""Return an approved campaign to Draft because ``conflicts`` hold, saying so on its timeline and to
+	the person pressing *Start sending*. Not a raise: that would roll the Draft back too, and the
+	campaign would stay Approved by someone who may no longer approve it, with no way to ask for another
+	approval."""
+	doc.db_set(
+		{
+			"custom_campaign_status": rules.DRAFT,
+			"custom_approved_by": None,
+			"custom_approved_on": None,
+			"custom_approval_hash": None,
+		}
+	)
+	text = (
+		f"Not started, and the approval was taken back: {'; '.join(conflicts)}. Someone else must approve it."
+	)
+	_note(doc, text)
+	frappe.msgprint(frappe.utils.escape_html(text), title=_("Not sent"), indicator="red")
+
+
 def start(doc):
 	"""Mark an approved campaign Sending, and return it as it was read under the lock. The cron job
 	does the queueing.
@@ -290,7 +326,11 @@ def start(doc):
 
 	The campaign's audiences are filled again under the same lock, so it goes to who each recipe
 	finds today. That holds the row for as long as the fill takes (its address checks stop at
-	``audiences.REFILL_MX_DEADLINE``); a sending run on the same campaign waits for it."""
+	``audiences.REFILL_MX_DEADLINE``); a sending run on the same campaign waits for it.
+
+	Then the approver is checked again (``approver_conflicts``), after the refill, which has already
+	deleted anyone added by hand to a group an audience fills. When the check fails the campaign goes
+	back to Draft for someone else to approve, and nothing starts."""
 	lock_status(doc.name)
 	doc = frappe.get_doc(CAMPAIGN, doc.name)
 	problems = rules.send_problems(audiences.reviewed(doc), settings()["enabled"])
@@ -300,6 +340,10 @@ def start(doc):
 		frappe.throw("<br>".join(frappe.utils.escape_html(p) for p in problems), title=_("Not sent"))
 	# Checked first, so a campaign that cannot start never pays for a fill.
 	audiences.refill_for(doc)
+	conflicts = approver_conflicts(doc)
+	if conflicts:
+		_take_back_approval(doc, conflicts)
+		return doc
 	todo, _consents = outstanding(doc)
 	if not todo:
 		frappe.throw(_("Nobody on this campaign's Email Groups can receive it."), title=_("Not sent"))
@@ -373,6 +417,12 @@ def run_one(name, values, budget):
 		# audience it sends to, are still what was approved. A fill by hand after a recipe change
 		# would otherwise send the rest of the campaign to people nobody approved.
 		stop(doc, "its content or an audience's recipe no longer matches what was approved", locked=True)
+		return 0
+	conflicts = approver_conflicts(doc)
+	if conflicts:
+		# The approver added people to one of its groups after approving: the rest of the list is one
+		# only they have seen.
+		stop(doc, "; ".join(conflicts), locked=True)
 		return 0
 	if copied_to(doc):
 		# Set on the account after the campaign started: nothing more goes out through it.

@@ -13,7 +13,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from erpnext_enhancements.marketing.email_campaigns import audience_rules, audiences
+from erpnext_enhancements.marketing.email_campaigns import audience_rules, audiences, rules
 
 
 class CampaignAudience(Document):
@@ -39,6 +39,15 @@ class CampaignAudience(Document):
 				if before
 				else frappe.db.get_value(self.doctype, self.name, "email_group")
 			) or None
+			# Who created the audience keeps them from approving a campaign that sends to it, and frappe
+			# writes ``owner`` from the request on an update: handed to a colleague and saved once more by
+			# someone else, the recipe would name neither of the people who wrote it.
+			stored_owner = (
+				before.get("owner") if before else frappe.db.get_value(self.doctype, self.name, "owner")
+			)
+			problem = rules.audience_owner_problem(stored_owner, self.get("owner"))
+			if problem:
+				frappe.throw(frappe.utils.escape_html(_(problem)), title=_("Audience not saved"))
 		if group != stored or (group and group != self.name):
 			frappe.throw(
 				_(

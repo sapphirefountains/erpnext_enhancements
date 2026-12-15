@@ -254,10 +254,14 @@ def _build_for(doc, deadline=MX_DEADLINE):
 	return build(doc.as_dict(), deadline=deadline, unsubscribed=_unsubscribed_members(doc))
 
 
-def sync_group(doc, keep):
+def sync_group(doc, keep, by=None):
 	"""Make the audience's Email Group hold exactly ``keep``, plus the members marked unsubscribed,
 	which are never deleted: their row is what keeps the next fill from adding them back. Returns
-	``(added, removed)``."""
+	``(added, removed)``.
+
+	``by`` is ``(owner, modified_by)`` for the members it adds; the person pressing the button when not
+	given (``fill``). Those two decide who may approve a campaign that sends to the group
+	(``member_editors``)."""
 	group = _group_for(doc)
 	wanted = set(keep)
 	existing = {}
@@ -274,11 +278,14 @@ def sync_group(doc, keep):
 	new = sorted(wanted - set(existing))
 	if new:
 		now = frappe.utils.now()
-		user = frappe.session.user
+		owner, modified_by = by or (frappe.session.user, frappe.session.user)
 		frappe.db.bulk_insert(
 			MEMBER,
 			["name", "email_group", "email", "unsubscribed", "creation", "modified", "owner", "modified_by"],
-			[(frappe.generate_hash(length=12), group, address, 0, now, now, user, user) for address in new],
+			[
+				(frappe.generate_hash(length=12), group, address, 0, now, now, owner, modified_by)
+				for address in new
+			],
 			ignore_duplicates=True,
 		)
 	frappe.get_doc(GROUP, group).update_total_subscribers()
@@ -340,23 +347,28 @@ def editors_of(newsletter):
 	return editors
 
 
-
 def member_editors(newsletter):
 	"""Who added, and who last changed, the members of each Email Group the campaign sends to, for the
-	approval rule (``rules.approval_problems``): ``[{"email_group", "people"}]``.
+	approval rule (``rules.approval_problems``) and the check of its approver at *Start sending* and on
+	every run (``sending.approver_conflicts``): ``[{"email_group", "people"}]``.
 
 	The recipes are only part of who receives a campaign: each run sends to the groups' members as they
 	stand (``sending.outstanding``). A fill stamps the person who pressed it on every member it adds
 	(``sync_group``), and a group outlives a deleted audience, so whoever filled a group by hand, or
 	added people to it, has decided who receives the campaign whether or not their audience still
-	exists."""
+	exists. ``owner`` cannot be handed to someone else (``keep_member_owner``).
+
+	Only members who would receive it count. Marking someone unsubscribed takes them off the list, and
+	an approver who records a "please take me off" by hand must not stop the campaign for it; a row
+	that is subscribed again counts once more, its ``owner`` unchanged."""
 	groups = sorted(
 		{row.get("email_group") for row in (newsletter.get("email_group") or []) if row.get("email_group")}
 	)
 	if not groups:
 		return []
 	rows = frappe.db.sql(
-		"select distinct email_group, owner, modified_by from `tabEmail Group Member` where email_group in %(groups)s",
+		"select distinct email_group, owner, modified_by from `tabEmail Group Member` "
+		"where email_group in %(groups)s and ifnull(unsubscribed, 0) = 0",
 		{"groups": groups},
 		as_dict=True,
 	)
@@ -368,14 +380,18 @@ def member_editors(newsletter):
 
 
 def unsent_campaigns(group):
-	"""The campaigns not yet sent, or still sending, that send to the Email Group ``group``."""
+	"""The campaigns not yet sent, or still sending, that send to the Email Group ``group``.
+
+	A sending campaign is marked ``email_sent`` as it starts (``sending.start``), so Sending counts
+	whatever that box says."""
 	if not group:
 		return []
 	return frappe.db.sql(
 		"select distinct n.name from `tabNewsletter` n join `tabNewsletter Email Group` g "
 		"on g.parent = n.name and g.parenttype = 'Newsletter' "
-		"where g.email_group = %(group)s and ifnull(n.email_sent, 0) = 0 "
-		"and coalesce(n.custom_campaign_status, '') in ('', %(draft)s, %(approved)s, %(sending)s) "
+		"where g.email_group = %(group)s and (coalesce(n.custom_campaign_status, '') = %(sending)s "
+		"or (ifnull(n.email_sent, 0) = 0 "
+		"and coalesce(n.custom_campaign_status, '') in ('', %(draft)s, %(approved)s))) "
 		"order by n.name",
 		{"group": group, "draft": rules.DRAFT, "approved": rules.APPROVED, "sending": rules.SENDING},
 		pluck=True,
@@ -397,14 +413,37 @@ def reviewed(newsletter):
 
 
 def refill_for(newsletter):
-	"""Before a campaign starts: fill again every audience whose Email Group it sends to."""
+	"""Before a campaign starts: fill again every audience whose Email Group it sends to.
+
+	The members this adds carry the audience's creator and last editor, not the person who pressed
+	*Start sending*: the approved recipe chose them (the fingerprint was checked before this runs), and
+	the approver is usually the one who presses it. Stamped with the presser, every campaign they
+	started would stop at its first run (``sending.approver_conflicts``), and they could never approve
+	another campaign to the same group."""
 	names = _audiences_of(newsletter)
 	if not names:
 		return []
 	end = time.monotonic() + REFILL_MX_DEADLINE
+	user = frappe.session.user
 	for name in names:
 		doc = frappe.get_doc(DOCTYPE, name)
 		result = _build_for(doc, deadline=max(0.0, end - time.monotonic()))
-		sync_group(doc, result["keep"])
+		sync_group(doc, result["keep"], by=(doc.get("owner") or user, doc.get("modified_by") or user))
 		_record(doc, result, filled=True)
 	return names
+
+
+def keep_member_owner(doc, method=None):
+	"""``validate`` of every Email Group Member (hooks.py): who added a member cannot change.
+
+	frappe sets ``owner`` on insert and writes whatever the request carries on an update, so whoever
+	added someone to a campaign's group could hand the row to a colleague, have anyone save it once
+	more, and be gone from it: neither the approval nor the sending runs would see them
+	(``member_editors``). Refused for everyone, as for a campaign (``rules.owner_change_problem``)."""
+	if doc.is_new():
+		return
+	before = doc.get_doc_before_save()
+	stored = before.get("owner") if before else frappe.db.get_value(MEMBER, doc.name, "owner")
+	problem = rules.member_owner_problem(stored, doc.get("owner"))
+	if problem:
+		frappe.throw(frappe.utils.escape_html(_(problem)), title=_("Not saved"))
