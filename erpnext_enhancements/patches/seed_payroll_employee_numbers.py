@@ -2,8 +2,7 @@
 
 Transcribes the payroll provider's employee numbers onto ``Employee.employee_number``.
 
-The Shaw & Nielsen workbook keys every row on **their** employee number (22, 7,
-17, …), which is not the ERPNext employee id (``HR-EMP-000xx``) and not derivable
+The payroll company's file keys every row on **their** employee number, which is not the ERPNext employee id (``HR-EMP-000xx``) and not derivable
 from anything on this site — ``Employee.employee_number`` was null for all 15
 active employees. Without the mapping, ``workforce/payroll_export.py`` produces a
 file with a blank first column, which the provider cannot import.

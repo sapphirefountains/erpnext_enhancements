@@ -50,7 +50,13 @@ def workweek_start(day, week_start="Sunday"):
 
 
 def interval_hours(interval):
-	"""Net hours of one interval: span minus paused, never negative."""
+	"""Net hours of one interval: span minus paused, never negative.
+
+	An ``hours`` key, when present, is used as is: the payroll export passes each
+	interval's hours already rounded (``Payroll Export Settings.hours_rounding``), so
+	Regular plus Overtime adds up to the rounded total."""
+	if interval.get("hours") is not None:
+		return max(float(interval["hours"]), 0.0)
 	start, end = interval.get("start"), interval.get("end")
 	if not start or not end:
 		return 0.0
