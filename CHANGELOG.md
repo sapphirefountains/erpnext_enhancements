@@ -37,8 +37,10 @@ template's or a campaign's words and pictures without touching HTML, as the oper
   inside one.
 - **`addon_templates.render_record`**: the add-on's render after its offered check, split out
   unchanged so the editor's preview of a personal template is that exact render.
-- `tests/test_email_editor.py` (88 tests, its own CI step) and `scripts/test_email_editor.mjs` (47
-  checks).
+- `tests/test_email_editor.py` (93 tests) and `scripts/test_email_editor.mjs` (47 checks, run from
+  inside that suite). Its CI step is added to `.github/workflows/ci-suites.yml` at merge, because
+  `ci.yml` is at GitHub's 500 KB workflow-file limit; `tests/test_suites_are_in_ci.py` allows it to be
+  absent until then.
 
 ### Why it works the way it does
 - **No editor library.** Quill, ProseMirror and TinyMCE rebuild HTML into a document model of their
@@ -88,14 +90,28 @@ template's or a campaign's words and pictures without touching HTML, as the oper
   its message before it raises; `_draw` takes it back out.
 - **Save with nothing changed writes nothing**, so it cannot take back a campaign's approval.
 
+### Re-review fixes before merge
+- **A subject or body that looks like a file name is refused** on Save and Preview. frappe 16.63.2's
+  `render_template` takes one line ending in `.html`, `.txt` and seven other template endings for the
+  name of a file, whatever `is_path` says, so it would not have been sent as written.
+- **A GIF is counted frame by frame.** A later frame can make a GIF's picture larger than the size it
+  declared when it was opened (Pillow 12.3 and 13.0), and every frame kept is the whole picture. Each
+  frame is now counted at the size it is read, the budget for all frames together is 30 million
+  pixels, and Pillow's own safety limit on a later frame is refused as too large rather than failing
+  the request.
+- **A stored subject with odd spacing inside a placeholder is no longer refused unchanged.** Spaces
+  are tidied between placeholders only.
+- **The server's save writes nothing when nothing changed**, as the page already did: a request from
+  elsewhere made a new version and a new `modified`.
+
 ### Notes
 - **Who can save is the record's permission.** The page is open to every Desk user. On prod, an Email
   Template is written by System Manager, Agent and Agent Manager, and a Newsletter by Newsletter
   Manager. Giving the template maintainer one of those is the operations manager's step, not part of
   this change.
 - Not run on a bench. No email was sent and nothing was written to prod.
-- Stacked on #1631 (1.925.0) and also containing #1629 and #1630, whose campaign layout the editor
-  edits; the version is renumbered when those merge.
+- Stacked on #1630 (1.928.0), which contains #1629 (1.927.0), whose campaign layout the editor edits;
+  #1631 is in main as 1.926.0. The version is renumbered when those merge.
 
 ## [1.928.0] - 2026-12-15
 

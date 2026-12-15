@@ -58,9 +58,15 @@ A template is changed only by the person's own save, and never in a way they did
 | Placeholders that no longer fit together (an *If* without its *End of if*) | The template would not render |
 | A placeholder holding `<`, `>` or `&` in a field frappe cleans on save | The cleaner would rewrite it (below) |
 | A `javascript:`, `vbscript:` or `data:` link, or a picture written into the email itself | Mail programs block them, or run them |
+| A subject or body that is one line ending in `.html`, `.txt`, `.md` or another template ending | frappe 16.63.2's `render_template` asks `guess_is_path` first, whatever `is_path` says, and would read it as the name of a file in an app rather than send it as written |
 
 After the save, the placeholders as stored are compared with what was sent. If the save changed one,
-it is rolled back and nothing is kept.
+it is rolled back and nothing is kept. A save that would store exactly what is stored already is not
+made at all: no new version, no new `modified`, no save hooks.
+
+The subject is put on one line: runs of spaces and line breaks between placeholders become one space,
+and each placeholder is kept exactly as written, so a stored subject with odd spacing inside a
+placeholder still reads as that placeholder.
 
 ## Pictures are public
 
@@ -77,7 +83,9 @@ picture is re-encoded on the way in:
 JPG, PNG and GIF are accepted. A JPG that holds a second picture (Pillow calls it MPO; many phone
 and camera photos do) is a JPG, and only its first picture is kept. A GIF is written again frame by
 frame, so it stays animated but keeps only its frames, timing and looping, at most 3 MB; a comment, an
-XMP block or bytes after its end do not reach the public file. A HEIC photo must be exported as JPG
+XMP block or bytes after its end do not reach the public file. Each frame is counted at the size it is
+read, not the size the GIF declared, because a later frame can make the picture larger: all frames
+together are refused past 30 million pixels (about 120 MB decoded), and one frame past 40 million. A HEIC photo must be exported as JPG
 first. A picture too large for Pillow to open safely is refused as too large. The upload is the editor's own endpoint rather than frappe's
 FileUploader, which shrinks files over 200 KB to 1024×768, keeps metadata, and has no setting for any
 of it.

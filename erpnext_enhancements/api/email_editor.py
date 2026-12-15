@@ -37,12 +37,14 @@ What it is careful about:
 """
 
 import io
+import re
 
 import frappe
 from frappe import _
 
 from erpnext_enhancements import email_markup as markup
 from erpnext_enhancements import email_style
+from erpnext_enhancements.marketing.email_campaigns import rules
 
 EDITABLE = ("Email Template", "Newsletter")
 #: A campaign in one of these is going out or has gone; its content is fixed (``rules.edit_problem``).
@@ -66,8 +68,10 @@ MAX_UPLOAD = 15 * 1024 * 1024
 MAX_PIXELS = 40_000_000
 MAX_WIDTH = 1600
 MAX_GIF = 3 * 1024 * 1024
-#: Every frame of a GIF together: an animation is decoded whole to be written again.
-MAX_GIF_PIXELS = 200_000_000
+#: Every frame of a GIF together, counted as each frame is read: an animation is decoded whole to be
+#: written again, at four bytes a pixel, so this is about 120 MB. A 600 by 400 animation of 100 frames
+#: is 24 million.
+MAX_GIF_PIXELS = 30_000_000
 #: What a GIF written again keeps of what it read: what plays it, nothing that describes it.
 GIF_KEPT = ("duration", "transparency", "background", "loop")
 PICTURE_FORMATS = {"JPEG": "jpg", "PNG": "png", "GIF": "gif"}
@@ -219,6 +223,17 @@ def _offered(construct, doc, layout):
 	return construct in {markup.field_source(f["fieldname"], f["fieldtype"]) for f in _fields(doc)}
 
 
+def _not_a_file_name(text, what, title):
+	"""Refuse ``text`` that frappe would take for the name of a file rather than render.
+
+	frappe 16.63.2's ``render_template`` asks ``guess_is_path`` before it looks at ``is_path``: one line
+	with a dot, ending in ``.html``, ``.txt``, ``.md`` or one of six other template endings, is read as
+	a file in an app (``rules.looks_like_a_file_name``). A subject or body like that would not be sent
+	as written, so it is not saved, and Preview does not render it."""
+	if rules.looks_like_a_file_name(text):
+		frappe.throw(_(rules.FILE_NAME_PROBLEM.format(what, str(text).rsplit(".")[-1])), title=title)
+
+
 def _source_of(markup_html, doc, layout, stored):
 	"""The template source for the page's markup, or a refusal the person can read.
 
@@ -247,17 +262,36 @@ def _source_of(markup_html, doc, layout, stored):
 			).format(problem),
 			title=_("Not saved"),
 		)
+	_not_a_file_name(source, "content", _("Not saved"))
 	return source
 
 
+_SPACES = re.compile(r"\s+")
+
+
+def _tidy_subject(subject):
+	"""``subject`` on one line: each run of spaces and line breaks between placeholders made one space,
+	and each placeholder kept exactly as written. Tidying inside one would make it another placeholder
+	(``{{  doc.name }}`` is not ``{{ doc.name }}`` to ``markup.added``), and a stored subject would then
+	be refused unchanged. Raises ``MarkupRefused`` for a placeholder that never closes."""
+	out, last = [], 0
+	for start, end in markup.constructs(subject):
+		out.append(_SPACES.sub(" ", subject[last:start]))
+		out.append(subject[start:end])
+		last = end
+	out.append(_SPACES.sub(" ", subject[last:]))
+	return "".join(out).strip()
+
+
 def _subject_of(subject, doc, layout, title):
-	"""The posted subject, spaces tidied, or a refusal: the body's rule (``_source_of``) applied to it.
+	"""The posted subject, spaces tidied (``_tidy_subject``), or a refusal: the body's rule
+	(``_source_of``) applied to it.
 
 	The subject is rendered as a template like the body, so a placeholder the stored subject does not
 	have must be one the editor offers, and the whole of it must be one Jinja can read. Preview applies
 	it too, so what it renders is never more than what is stored plus what the editor offers."""
-	subject = " ".join(str(subject).split())
 	try:
+		subject = _tidy_subject(str(subject))
 		foreign = [c for c in markup.added(doc.get("subject") or "", subject) if not _offered(c, doc, layout)]
 	except markup.MarkupRefused as exc:
 		frappe.throw(exc.message, title=title)
@@ -272,6 +306,7 @@ def _subject_of(subject, doc, layout, title):
 	problem = markup.syntax_problem(subject, frappe.get_jenv())
 	if problem:
 		frappe.throw(_("The subject's placeholders do not fit together ({0}).").format(problem), title=title)
+	_not_a_file_name(subject, "subject", title)
 	return subject
 
 
@@ -459,6 +494,10 @@ def save(doctype=None, name=None, html=None, subject=None, modified=None):
 	for fieldname, value in values.items():
 		found += markup.problems(value, _sanitized(doc, fieldname))
 	_refuse(found)
+	if all((doc.get(fieldname) or "") == value for fieldname, value in values.items()):
+		# Nothing to save: no new version, no new modified stamp, no save hooks. The page also stops a
+		# save with no changes, but a request can come from anywhere.
+		return _state(doc, field)
 
 	expected = {fieldname: markup.construct_texts(value) for fieldname, value in values.items()}
 	doc.update(values)
@@ -473,6 +512,11 @@ def save(doctype=None, name=None, html=None, subject=None, modified=None):
 			),
 			title=_("Not saved"),
 		)
+	return _state(doc, field)
+
+
+def _state(doc, field):
+	"""What the page carries on from after a save: the template as stored."""
 	return {
 		"modified": str(doc.modified),
 		"subject": doc.get("subject") or "",
@@ -582,22 +626,35 @@ def _gif_again(picture):
 	application blocks (XMP, which can say where and on what a picture was made) and any bytes after
 	its end. Pillow writes back a comment it read, so each frame's details are cut to ``GIF_KEPT``
 	before it is written."""
-	from PIL import ImageSequence
+	from PIL import Image
 
+	too_many = _("That GIF has too many frames to use. Use a shorter or smaller one.")
 	try:
 		frames = getattr(picture, "n_frames", 1)
 		if picture.width * picture.height * frames > MAX_GIF_PIXELS:
-			frappe.throw(_("That GIF has too many frames to use. Use a shorter or smaller one."))
-		copies = []
-		for frame in ImageSequence.Iterator(picture):
-			copy = frame.copy()
-			copy.info = {k: v for k, v in frame.info.items() if k in GIF_KEPT}
+			frappe.throw(too_many)
+		loop = picture.info.get("loop")
+		copies, pixels = [], 0
+		for index in range(frames):
+			picture.seek(index)
+			# The size the GIF declared when it was opened is not a limit: a later frame that reaches past
+			# it makes the canvas larger (Pillow 12.3, and 13.0, which frappe 16.63.2 pins), and every
+			# copy is the whole canvas. So each frame is counted at its own size before it is kept.
+			width, height = picture.size
+			pixels += width * height
+			if width * height > MAX_PIXELS or pixels > MAX_GIF_PIXELS:
+				frappe.throw(too_many)
+			copy = picture.copy()
+			copy.info = {k: v for k, v in picture.info.items() if k in GIF_KEPT}
 			copies.append(copy)
 		out = io.BytesIO()
 		options = {"save_all": len(copies) > 1, "append_images": copies[1:]}
-		if "loop" in picture.info:
-			options["loop"] = picture.info["loop"]
+		if loop is not None:
+			options["loop"] = loop
 		copies[0].save(out, "GIF", **options)
+	except Image.DecompressionBombError:
+		# Pillow checks the larger canvas a later frame makes as it reads that frame.
+		frappe.throw(_("That picture is too large to use. Save a smaller copy and upload that."))
 	except (OSError, ValueError, EOFError):
 		frappe.throw(
 			_("That picture could not be read all the way through. Save it again and upload the copy.")

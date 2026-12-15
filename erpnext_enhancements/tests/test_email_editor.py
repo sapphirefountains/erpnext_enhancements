@@ -32,6 +32,7 @@ import ast
 import base64
 import html
 import importlib
+import importlib.util
 import io
 import json
 import re
@@ -222,8 +223,22 @@ def install_frappe_stub(state):
 	return frappe
 
 
+def _real_campaign_rules():
+	"""The campaign rules module itself (standard library only), loaded under a name of its own so the
+	stand-in below can lend its file-name rule without replacing the stand-in."""
+	spec = importlib.util.spec_from_file_location(
+		"_real_campaign_rules", APP / "marketing" / "email_campaigns" / "rules.py"
+	)
+	module = importlib.util.module_from_spec(spec)
+	spec.loader.exec_module(module)
+	return module
+
+
 def fake_campaign_modules(state):
+	real = _real_campaign_rules()
 	rules = types.ModuleType("erpnext_enhancements.marketing.email_campaigns.rules")
+	rules.looks_like_a_file_name = real.looks_like_a_file_name
+	rules.FILE_NAME_PROBLEM = real.FILE_NAME_PROBLEM
 	rules.pillar_key = lambda pillar: (pillar or "").lower() or None
 	rules.ad_notice = lambda notice, consent: notice or "You are getting this because you work with us."
 	rules.normalize_email = lambda email: (email or "").strip().lower()
@@ -894,6 +909,46 @@ def test_the_subject_is_checked_too(env):
 	assert saves[-1][2]["subject"] == "Quote for {{ ee_sender() }}"
 
 
+def test_a_subject_or_body_that_looks_like_a_file_name_is_refused(env):
+	# frappe 16.63.2 reads one line ending in .txt, .html and the like as the name of a file, whatever
+	# is_path says (guess_is_path), so such text would never be sent as written.
+	doc = template(env, reference_doctype="Quotation")
+	for subject in ("Your quote.txt", "Prices.html", "notes.md"):
+		with pytest.raises(ValidationError, match="looks like a file name"):
+			env.api.save("Email Template", doc.name, edited(env, doc), subject, OPENED)
+		with pytest.raises(ValidationError, match="looks like a file name"):
+			env.api.preview("Email Template", doc.name, edited(env, doc), subject, "Quotation", "QTN-0001")
+	plain = template(env, name="Plain", source="See the menu")
+	body = edited(env, plain, old="See the menu", new="See the menu.txt")
+	assert env.markup.to_source(body) == "See the menu.txt"
+	with pytest.raises(ValidationError, match="looks like a file name"):
+		env.api.save("Email Template", plain.name, body, None, OPENED)
+	assert not [c for c in env.state.calls if c[0] in ("save", "render_record", "render_for")]
+	env.api.save("Email Template", doc.name, edited(env, doc), "Your quote.txt is attached", OPENED)
+	assert [c for c in env.state.calls if c[0] == "save"][-1][2]["subject"] == "Your quote.txt is attached"
+
+
+def test_spacing_inside_a_stored_placeholder_is_kept(env):
+	# Spaces are tidied between placeholders, never inside one: tidied, a stored placeholder would read
+	# as a new one the editor did not offer, and an unchanged subject would be refused.
+	stored = "Quote  for {{  first_name }}"
+	doc = template(env, reference_doctype="Quotation", subject=stored)
+	out = env.api.preview("Email Template", doc.name, edited(env, doc), stored, "Quotation", "QTN-0001")
+	assert out["subject"] == "Quote for {{  first_name }}"
+	env.api.save("Email Template", doc.name, edited(env, doc), " New  quote\nfor {{  first_name }} ", OPENED)
+	assert [c for c in env.state.calls if c[0] == "save"][-1][2][
+		"subject"
+	] == "New quote for {{  first_name }}"
+
+
+def test_a_save_with_nothing_changed_writes_nothing(env):
+	doc = template(env)
+	body = browser(design_of(env.markup, doc.get("response")))
+	out = env.api.save("Email Template", doc.name, body, "  Your   quote ", OPENED)
+	assert not [c for c in env.state.calls if c[0] == "save"], "no save, no new version, no hooks"
+	assert out["modified"] == OPENED and out["subject"] == "Your quote" and out["design"]["chips"] == 1
+
+
 # ------------------------------------------------------------------------------- the API: preview
 
 
@@ -1064,6 +1119,76 @@ def test_a_gif_too_heavy_or_too_long_is_refused(env, monkeypatch):
 	monkeypatch.setattr(env.api, "MAX_GIF", 3 * 1024 * 1024)
 	monkeypatch.setattr(env.api, "MAX_GIF_PIXELS", 799)  # two frames of 20 x 20 are 800
 	with pytest.raises(ValidationError, match="too many frames"):
+		env.api.prepare_picture(raw)
+
+
+def _gif_blocks(raw):
+	"""``(head, blocks)``: a GIF's header, screen and global palette, then each block after them, the
+	trailer left off."""
+	flags = raw[10]
+	at = 13 + (3 * 2 ** ((flags & 7) + 1) if flags & 0x80 else 0)
+	head, blocks, i = raw[:at], [], at
+	while raw[i] != 0x3B:
+		start = i
+		if raw[i] == 0x21:  # an extension: introducer, label, then sub-blocks
+			i += 2
+		else:  # an image: descriptor, any local palette, the LZW code size, then sub-blocks
+			local = raw[i + 9]
+			i += 10 + (3 * 2 ** ((local & 7) + 1) if local & 0x80 else 0) + 1
+		while raw[i]:
+			i += raw[i] + 1
+		blocks.append(raw[start : i + 1])
+		i += 1
+	return head, blocks
+
+
+def growing_gif(size=(1000, 1000), frames=3):
+	"""A GIF that declares a 2 by 2 picture, whose later frames reach far past it: the first frame of
+	one GIF, then the frames of a larger one, under one palette."""
+	from PIL import Image
+
+	palette = [v for i in range(256) for v in (i, 255 - i, i // 2)]
+
+	def gif(images):
+		for image in images:
+			image.putpalette(palette)
+		out = io.BytesIO()
+		images[0].save(out, "GIF", save_all=len(images) > 1, append_images=images[1:], optimize=False)
+		return out.getvalue()
+
+	head, first = _gif_blocks(gif([Image.new("P", (2, 2), 0)]))
+	_, rest = _gif_blocks(gif([Image.new("P", size, n + 1) for n in range(frames)]))
+	later = [block for block in rest if not block.startswith(b"!\xff")]  # its loop block left out
+	return head + b"".join(first + later) + b";"
+
+
+def test_a_gif_whose_later_frames_grow_is_counted_frame_by_frame(env, monkeypatch):
+	# The size a GIF declares when it is opened is no limit: Pillow (12.3, 13.0) makes the canvas larger when a
+	# later frame reaches past it, and every frame kept is the whole canvas.
+	from PIL import Image
+
+	raw = growing_gif()
+	picture = Image.open(io.BytesIO(raw))
+	assert picture.size == (2, 2) and picture.n_frames == 4
+	picture.seek(1)
+	assert picture.size == (1000, 1000), "the premise: a later frame grew the canvas"
+	# Declared: 4 frames of 2 x 2. Read: 4 + 3 x 1,000,000 pixels.
+	monkeypatch.setattr(env.api, "MAX_GIF_PIXELS", 2_000_000)
+	with pytest.raises(ValidationError, match="too many frames"):
+		env.api.prepare_picture(raw)
+	monkeypatch.setattr(env.api, "MAX_PIXELS", 999_999)  # one frame alone past the picture limit
+	monkeypatch.setattr(env.api, "MAX_GIF_PIXELS", 30_000_000)
+	with pytest.raises(ValidationError, match="too many frames"):
+		env.api.prepare_picture(raw)
+
+
+def test_a_gif_frame_past_pillows_bomb_limit_is_too_large_not_an_error(env, monkeypatch):
+	# Pillow checks a canvas a later frame makes larger as it reads that frame, after the open.
+	from PIL import Image
+
+	raw = growing_gif()
+	monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100_000)  # refused past twice this: 200,000
+	with pytest.raises(ValidationError, match="too large"):
 		env.api.prepare_picture(raw)
 
 
