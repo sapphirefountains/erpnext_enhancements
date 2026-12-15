@@ -1838,3 +1838,7 @@ erpnext_enhancements.patches.backfill_time_clock_notice_defaults
 # when no template of that name exists, so an edited one is never put back. A template whose reference DocType the
 # site lacks is skipped and named. Nothing is sent by seeding them. Cannot raise, safe twice, prints what it did.
 erpnext_enhancements.patches.seed_starter_email_templates
+# v1.925.0 -- Plan a Trip makes a hotel on the room card: the Supplier Group "Lodging" it is filed under, a leaf
+# under "All Supplier Groups". Insert-only (an existing group of that name is left alone); moves no Supplier into it.
+# Writes one production record (the operations manager approved it, 2026-12-15). Wrapped; cannot raise; safe twice.
+erpnext_enhancements.patches.seed_lodging_supplier_group
