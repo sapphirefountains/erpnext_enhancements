@@ -229,7 +229,9 @@ pins it without a stub. The kiosk records a fix at least every `heartbeat_second
 clocked in, so a silence longer than `tracking_gap_minutes` (Settings, 15) is a **gap**: the
 phone stopped reporting and the trail for that stretch is unknown, not stationary. The whole
 silent stretch counts, including a leading one (phone woke up an hour in) and a trailing
-one. **Coverage** is the span minus its gaps; **health** is `Off` (tracking disabled
+one. A **pause** (a break) is neither: nothing records a fix on a break, so its minutes are
+left out and each working stretch is searched for gaps on its own (`active_spans`, from the
+interval's `pause_log`, v1.930.2). **Coverage** is the working time minus its gaps; **health** is `Off` (tracking disabled
 site-wide), `None` (no fixes), `Good` (≥ 90 %) or `Gaps`. Also here: `detect_stops` (a run
 of fixes within 40 m of its own centroid for ≥ 5 min — the centroid is re-checked against
 every member so a run cannot creep across a car park), `path_distance_m`, `dwell_minutes`

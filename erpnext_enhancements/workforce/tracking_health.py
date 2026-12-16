@@ -27,7 +27,14 @@ Definitions, stated once
   dashed segment between the two fixes either side). This is deliberately stricter than
   "minutes within ``gap_minutes`` of some fix", which would let a 25-minute silence pass
   silently under a 15-minute setting.
-* **Coverage** — the span minus its gaps, as a percentage. A span shorter than a minute is
+* **Pause** — a stretch the person paused the interval: a break. Nothing is expected then
+  (neither the kiosk nor the Kremio app records a fix on a break), so a pause is never a
+  gap and its minutes are not part of the span that coverage is measured on
+  (``active_spans``, v1.930.2). Before that, a one-hour lunch scored a fully tracked
+  shift as ``Gaps`` at 55 %. Gaps are found within each working stretch, with the
+  pause's ends as boundaries, so the minutes after a resume until the first fix still count.
+* **Coverage** — the working time (the span minus its pauses) minus its gaps, as a
+  percentage. A span shorter than a minute is
   100 % covered — there is nothing to be missing from.
 * **Health** — ``Off`` when tracking is disabled site-wide (nothing was ever expected),
   ``None`` when the interval has no fixes at all, ``Good`` at 90 % coverage or better,
@@ -108,14 +115,50 @@ def _boundaries(start, end, fix_times):
 	return [start, *inside, end]
 
 
-def gaps(start, end, fix_times, gap_minutes=15):
+def active_spans(start, end, pauses=None):
+	"""``[start, end]`` minus its pauses: ``[(from, to), ...]`` oldest first.
+
+	``pauses`` is ``[(paused_at, resumed_at or None), ...]`` of naive datetimes in any order;
+	``None`` as ``resumed_at`` means still paused, so that pause runs to ``end``. A pause that
+	starts before ``start`` or ends after ``end`` is clipped to the span, and one whose resume
+	comes before its pause is read as zero length. No pauses gives ``[(start, end)]``.
+	"""
+	if start is None or end is None or end <= start:
+		return []
+	spans, cursor = [], start
+	for paused_at, resumed_at in sorted(
+		(w for w in (pauses or []) if w and w[0] is not None), key=lambda w: w[0]
+	):
+		if paused_at > cursor:
+			spans.append((cursor, min(paused_at, end)))
+		if resumed_at is None:
+			cursor = None
+			break
+		cursor = max(cursor, paused_at, resumed_at)
+		if cursor >= end:
+			cursor = None
+			break
+	if cursor is not None:
+		spans.append((cursor, end))
+	return [(a, b) for a, b in spans if b > a]
+
+
+def gaps(start, end, fix_times, gap_minutes=15, pauses=None):
 	"""Every silent stretch of ``[start, end]`` longer than ``gap_minutes``.
 
 	Returns ``[{"from", "to", "minutes"}]`` oldest first. ``from``/``to`` are the two
 	boundaries either side of the silence — real fixes, or the span's own start/end for a
 	leading/trailing gap — which is exactly what the timeline needs to draw the dashed
 	segment. No fixes at all yields one gap covering the whole span.
+
+	With ``pauses``, each working stretch (``active_spans``) is searched on its own, its ends
+	as boundaries, so a break is never drawn or counted as a gap.
 	"""
+	if pauses:
+		found = []
+		for span_start, span_end in active_spans(start, end, pauses):
+			found.extend(gaps(span_start, span_end, fix_times, gap_minutes))
+		return found
 	if start is None or end is None or end <= start:
 		return []
 	if _minutes(end - start) < 1:
@@ -131,12 +174,13 @@ def gaps(start, end, fix_times, gap_minutes=15):
 	return found
 
 
-def compute_health(start, end, fix_times, gap_minutes=15, tracking_enabled=True):
+def compute_health(start, end, fix_times, gap_minutes=15, tracking_enabled=True, pauses=None):
 	"""Score an interval's trail. See the module docstring for the definitions.
 
 	Returns ``{"fix_count", "last_fix_at", "gap_minutes", "coverage_pct", "health"}``.
 	``gap_minutes`` in the *result* is the uncovered total (the input of the same name is
-	the threshold); the two share a name because the settings field does.
+	the threshold); the two share a name because the settings field does. ``pauses`` (see
+	``active_spans``) are left out of the span coverage is measured on.
 	"""
 	fixes = [t for t in (fix_times or []) if t is not None]
 	result = {
@@ -157,8 +201,12 @@ def compute_health(start, end, fix_times, gap_minutes=15, tracking_enabled=True)
 		result["health"] = HEALTH_GOOD if fixes else HEALTH_NONE
 		return result
 
-	span_minutes = _minutes(end - start)
-	uncovered = sum(g["minutes"] for g in gaps(start, end, fixes, gap_minutes))
+	span_minutes = sum(_minutes(b - a) for a, b in active_spans(start, end, pauses))
+	if span_minutes < 1:
+		# Paused for all but a moment of it: nothing to be missing from, as above.
+		result["health"] = HEALTH_GOOD if fixes else HEALTH_NONE
+		return result
+	uncovered = sum(g["minutes"] for g in gaps(start, end, fixes, gap_minutes, pauses))
 	uncovered = min(uncovered, span_minutes)
 	coverage = max(0.0, min(100.0, 100.0 * (span_minutes - uncovered) / span_minutes))
 
