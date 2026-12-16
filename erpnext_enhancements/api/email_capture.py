@@ -56,6 +56,8 @@ ACTIONS = (
 	# v1.928.0: keep a thread logged. "log" with ``watched`` logs a kept-logged thread's new emails.
 	"watch",
 	"unwatch",
+	# v1.929.0: the add-on's hourly trigger asks which kept-logged threads to check.
+	"watched",
 	# v1.924.0: Email Templates in Gmail (crm_enhancements/addon_templates.py). Read-only: they
 	# render a template as the person and store nothing, so they need no capture opt-in.
 	"templates",
@@ -97,6 +99,7 @@ def addon(action=None, id_token=None, payload=None):
 		payload = {}
 	if not isinstance(id_token, str) or not id_token:
 		return _refused("invalid_token", _("Your Google sign-in was not sent. Reopen the add-on."))
+	stamp = []
 	try:
 		cfg = capture.load_config()
 		if not cfg.enabled:
@@ -104,6 +107,8 @@ def addon(action=None, id_token=None, payload=None):
 		user = capture.identify(id_token, cfg)
 		frappe.set_user(user)
 		enforce_user_rate("email_capture_addon", PER_USER_HOURLY, 3600, user=user)
+		if action == "lookup" and payload.get("hourly") in (1, True, "1"):
+			stamp.append((user, cfg, payload.get("thread_id")))
 		return _dispatch(action, user, cfg, payload)
 	except (rules.IdentityRefused, capture.CaptureRefused) as e:
 		return _refused(e.reason, e.message)
@@ -123,6 +128,20 @@ def addon(action=None, id_token=None, payload=None):
 			_("Something went wrong in ERPNext. The details are in the Error Log."),
 			"Email capture: the add-on's request failed",
 		)
+	finally:
+		if stamp:
+			_stamp_hourly_check(*stamp[0])
+
+
+def _stamp_hourly_check(user, cfg, thread_id):
+	"""The hourly trigger's lookup of one kept-logged thread (v1.929.0) stamps it as checked, whatever
+	the lookup answered. It runs in ``addon``'s ``finally``, after ``_refused`` rolled the request
+	back, so a thread ERPNext refuses (more than 100 emails, say) or fails on still gives up its turn,
+	rather than holding the first place of every run. Never raises: the answer is already decided."""
+	try:
+		capture.mark_hourly_check(user, cfg, thread_id)
+	except Exception:
+		pass  # a stamp that fails only leaves the thread's turn where it was
 
 
 def _dispatch(action, user, cfg, p):
@@ -132,7 +151,9 @@ def _dispatch(action, user, cfg, p):
 		if p.get("watched") in (1, True, "1"):
 			# Where they go is ERPNext's to say (the person's newest capture on the thread), so the
 			# add-on's Account and record are not even read.
-			return capture.log_watched(user, cfg, p.get("thread_id"), p.get("messages"))
+			return capture.log_watched(
+				user, cfg, p.get("thread_id"), p.get("messages"), hourly=p.get("hourly") in (1, True, "1")
+			)
 		return capture.log_thread(
 			user, cfg, p.get("thread_id"), p.get("messages"), p.get("account"), p.get("target")
 		)
@@ -143,11 +164,13 @@ def _dispatch(action, user, cfg, p):
 	if action == "move":
 		return capture.move(user, p.get("message_ids"), p.get("target"))
 	if action == "mine":
-		return capture.mine(user, p.get("limit"))
+		return capture.mine(user, p.get("limit"), cfg)
 	if action == "watch":
 		return capture.watch(user, p.get("thread_id"), p.get("subject"))
 	if action == "unwatch":
 		return capture.unwatch(user, p.get("thread_id"), p.get("name"))
+	if action == "watched":
+		return capture.watched_threads(user, cfg, p.get("thread_ids"))
 	if action == "set_opt_in":
 		return capture.set_opt_in(user, p.get("enabled"))
 	if action == "search_accounts":
