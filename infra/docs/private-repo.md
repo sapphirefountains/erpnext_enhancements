@@ -318,7 +318,7 @@ runners" and "Actions limits" on docs.github.com, read 2026-12-15):
 - **Draft pull requests keep working.** GitHub made them available in every repository, private
   ones on Free included, on 2025-05-01
   ([changelog](https://blog.github.com/changelog/2025-05-01-draft-pull-requests-are-now-available-in-all-repositories/),
-  read 2026-12-15). Until v1.928.1 this page said they needed Team.
+  read 2026-12-15). Until v1.929.1 this page said they needed Team.
   - Pull requests still open as drafts until reviewed, with `gh pr create --draft`, before and
     after the flip. The `[DRAFT] ` title prefix this page used to ask for after the flip is not
     needed.

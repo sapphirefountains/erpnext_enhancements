@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.928.1] - 2026-12-15
+## [1.929.1] - 2026-12-15
 
 The switch that moves CI's heavy jobs to the organization's own runners once the repository is
 private. The owner picked those runners on 2026-12-15: ephemeral runners in a separate Google Cloud
@@ -74,6 +74,7 @@ a runbook section and a test. The runners themselves come in their own release.
   - It checks that the runbook names the same variable and has the section the workflow comment
     points to, that it does not sell the guard as a control against a pull request and names the
     settings that are, and that its rollback turns the runners off before going public.
+
 ## [1.929.0] - 2026-12-15
 
 The hourly check of kept-logged threads in the Gmail add-on: a thread kept logged (v1.928.0) is also

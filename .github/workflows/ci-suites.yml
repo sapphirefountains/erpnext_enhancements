@@ -2831,7 +2831,7 @@ jobs:
       # watch; an out-of-reach thread leaves the list; the home card never makes the trigger.
       - name: Gmail add-on hourly check (executed, not grepped)
         run: node scripts/test_gmail_addon_hourly.mjs
-      # Our own runners (v1.928.1): the unit tests and the secret scan move to the organization's own
+      # Our own runners (v1.929.1): the unit tests and the secret scan move to the organization's own
       # runners only when the repository is private AND the CI_RUNNER_LABEL variable names a label.
       # Evaluates the three jobs' runs-on with GitHub's &&/|| rules (public, unset, no repository in
       # the event: GitHub-hosted), keeps every other job on a GitHub-hosted runner, and keeps the
