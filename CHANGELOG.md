@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.930.1] - 2026-12-16
+
+### Fixed
+
+- **A break no longer counts as a tracking gap** (`workforce/tracking_health.py`,
+  `api/time_kiosk.py`). Tracking health measured a Job Interval's whole span from clock-in to
+  clock-out, breaks included. Nothing records a fix on a break: the kiosk doesn't, and the
+  Kremio app keeps none. So every shift with a break longer than `tracking_gap_minutes` read
+  `Gaps`, however well it was tracked.
+  - Found on the first Kremio shift on production (2026-12-15). Two hours tracked every four
+    minutes, then a 100-minute break, then clock-out, read `Gaps` at 55 % coverage.
+    Supervisors would have seen the same on any shift with a lunch.
+  - `active_spans(start, end, pauses)` is the span minus its pauses. `gaps` and
+    `compute_health` take `pauses`: each working stretch is searched for gaps on its own, its ends
+    as boundaries, and coverage is the working time minus its gaps. Still-paused time runs to the
+    end. Without pauses, the result is exactly what it was.
+  - The pauses come from `Job Interval.pause_log` (v1.912.0), written for the kiosk's pauses and
+    the app's alike. It is read in three places:
+    - the score stored at close (`_stamp_tracking_health`: Stop, Switch, auto-close, corrections,
+      time edits);
+    - the live coverage on the clock-out sheet (`get_shift_summary`), which the Kremio app shows
+      too;
+    - the location history's recomputed health and gap list, so the timeline draws no dashed gap
+      across a break.
+  - An interval paused before `pause_log` existed has no record of when. It is scored from start
+    to end, as before. Intervals already closed keep their stored score until something
+    re-scores them, such as an approved correction or a time edit.
+
 ## [1.930.0] - 2026-12-15
 
 The CI runners themselves: one-job Spot VMs in a Google Cloud project of their own, started by a small
