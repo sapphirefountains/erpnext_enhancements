@@ -1,0 +1,2 @@
+# Signs the GitHub App's JWT (RS256). Pinned; bump it with the monthly rebuild (../README.md, "Patching").
+cryptography==51.0.1

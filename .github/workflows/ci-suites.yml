@@ -2817,3 +2817,12 @@ jobs:
       # thread card and the home card; a destination out of reach, or a thread in Spam, sends nothing.
       - name: Gmail add-on keep logging (executed, not grepped)
         run: node scripts/test_gmail_addon_keep_logging.mjs
+      # CI runners (v1.929.0), infra/ci-runners/: the reconciler's arithmetic (how many one-job VMs a
+      # queue needs, which VMs and registrations are finished or stuck) and whole passes against fake
+      # GitHub and Google APIs: a VM gets no service account and Compute deletes it on a timer, each
+      # credential goes only where it belongs, and no key, token or JIT config reaches anything printed,
+      # a failing pass included. Also the startup script (checksum before run, never prints the JIT
+      # config, job not as root, `bash -n`) and the Terraform: refuses the ERPNext project, never shares
+      # its state bucket, a reconciler role that cannot hand a VM an identity, no ingress, no secret value.
+      - name: CI runners (reconciler, startup script, Terraform)
+        run: python -m unittest erpnext_enhancements.tests.test_ci_runners -v

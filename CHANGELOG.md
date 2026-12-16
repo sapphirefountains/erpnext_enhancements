@@ -7,6 +7,81 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.929.0] - 2026-12-15
+
+The CI runners themselves: one-job Spot VMs in a Google Cloud project of their own, started by a small
+reconciler for each queued job. This is the owner's pick of 2026-12-15 ("our own GCP runners").
+Nothing runs yet: a new Terraform root, `infra/ci-runners/`, that the owner applies by hand in a new
+project. No Cloud Build applies it, and nothing here touches the ERPNext project. The switch that sends
+jobs to the runners is the `CI_RUNNER_LABEL` variable (v1.928.1), set only after the repository is
+private and the runners are proven. MINOR: new infrastructure and a service.
+
+### Added
+
+- **`infra/ci-runners/`**, a Terraform root with its own state in the runners' project.
+  - **Network:** a VPC of its own, with no ingress allowed.
+  - **Two service accounts.** The reconciler's custom role can create, list and delete VMs and use the
+    subnet, and nothing more. The scheduler's identity can only invoke the reconciler.
+  - **The GitHub App key's secret,** created empty; the owner adds the key by hand.
+  - **An Artifact Registry repository** for the reconciler's image.
+  - **The reconciler** on Cloud Run: internal ingress, one instance, one request at a time.
+  - **A Cloud Scheduler job** calling it every minute with OIDC.
+  - `variables.tf` refuses the ERPNext project's ID. `terraform validate` passes; it has never been
+    applied.
+- **The reconciler** (`reconciler/reconciler.py`, standard library plus `cryptography` for the App's
+  JWT). Each pass:
+  - counts the jobs queued for the label;
+  - lists its runners and VMs;
+  - deletes the stopped, the stuck, the idle (with nothing queued) and the registrations left without
+    a VM;
+  - creates one VM per job nobody is booting for, up to `max_runners`.
+  - Each VM gets a JIT config minted for its name alone. Its registration is deleted if Compute
+    refuses the VM. It scales to zero.
+- **The runner VMs.**
+  - Spot `e2-standard-2` (2 vCPUs, 8 GB, as GitHub's private-repository runner) on
+    `ubuntu-2604-lts-amd64`.
+  - **No service account.** No SSH, Shielded VM.
+  - `maxRunDuration` with a delete action, so Compute removes any VM after 75 minutes regardless.
+  - `startup.sh` installs docker, git and the runner. It checks the runner's pinned SHA-256 before
+    running anything from it, runs one job as a non-root user with sudo, and powers off.
+- **`infra/ci-runners/README.md`.** It covers:
+  - why Spot VMs and not Google's Cloud Run worker pools (the unit tests need Docker and root);
+  - the security model;
+  - how the registration secret is handled and rotated;
+  - patching and runner-version bumps;
+  - cost, about $8 to $11 a month at these paces against about $50 on GitHub's runners;
+  - the owner's eleven steps, ending with a proof on a scratch private repository before the switch;
+  - how to turn it off;
+  - what is not verified yet.
+- **`.gitignore`** covers the filled-in copies of the two templates and `*.private-key.pem`.
+
+### Tests
+
+- **`tests/test_ci_runners.py`**, a new bench-free suite, 45 tests (a step at the end of
+  `ci-suites.yml` part 2).
+  - **`plan()`:** queue arithmetic, the `max_runners` cap, stopped, overdue, never-online and idle VMs,
+    stale registrations, and that a busy registration is never deleted.
+  - **Whole passes against fake GitHub, Compute, Secret Manager and metadata APIs:**
+    - the VM body (no service account, Spot, delete on a timer, the minted JIT config);
+    - each credential sent only to its own API;
+    - the installation token narrowed to two permissions;
+    - tokens reused across passes;
+    - a refused VM taking its registration with it.
+    - **No key, token or JIT config in anything printed,** including when Compute echoes the JIT
+      config back in an error.
+  - **The JWT's claims,** and a real RS256 signature that verifies where `cryptography` is installed
+    (skipped in CI, which does not install it).
+  - **The startup script:** the checksum before the runner runs, the JIT config never printed, the job
+    not run as root, and `bash -n`.
+  - **The Terraform:**
+    - it refuses every project ID in `infra/*.tfvars`;
+    - it never names another project or shares the ERPNext state bucket;
+    - the role's exact permission list, with no way to hand a VM an identity;
+    - no broad roles, no public members, no secret value and no ingress;
+    - the reconciler is internal-only, single-instance and called with OIDC;
+    - every setting the reconciler reads is passed;
+    - no build or root module applies this directory.
+
 ## [1.928.0] - 2026-12-15
 
 "Keep logging" in the Gmail add-on: new emails on a thread already logged follow it into ERPNext

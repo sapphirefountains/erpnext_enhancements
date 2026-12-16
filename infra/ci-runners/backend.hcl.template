@@ -1,0 +1,4 @@
+# Copy to backend.hcl (git-ignored) and fill in. The state bucket lives in the runners' own project,
+# never in the ERPNext project's state bucket. README.md, owner step 4, creates it.
+bucket = "<runners-project-id>-tfstate"
+prefix = "terraform/ci-runners"

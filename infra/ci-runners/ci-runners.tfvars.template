@@ -1,0 +1,11 @@
+# Copy to ci-runners.tfvars (git-ignored) and fill in. Nothing here is a secret: the GitHub App's
+# private key goes into Secret Manager by hand (README.md, owner step 7), never into this file.
+
+project_id    = "<runners-project-id>"
+github_org    = "<github-organization>"
+github_repos  = ["<this-repository>"]
+github_app_id = "<the GitHub App's client ID>"
+
+# Empty for the first apply. After pushing the image (README.md, owner step 8), set it by digest:
+# reconciler_image = "us-east1-docker.pkg.dev/<runners-project-id>/ci-reconciler/reconciler@sha256:<digest>"
+reconciler_image = ""
