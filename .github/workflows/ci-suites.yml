@@ -79,7 +79,9 @@ jobs:
     name: Standalone unit tests (part 2)
     needs: merge-tested
     if: ${{ !cancelled() && needs.merge-tested.outputs.tested != 'true' }}
-    runs-on: ubuntu-latest
+    # ubuntu-latest until the repository is private and CI_RUNNER_LABEL names a label; ci.yml's
+    # `unit-tests` says why the `private` test is the guard. tests/test_ci_runner_switch.py.
+    runs-on: ${{ (github.event.repository.private && vars.CI_RUNNER_LABEL) || 'ubuntu-latest' }}
     # 20, for the reason ci.yml's job gives: GitHub's lag in closing a job counts against it.
     timeout-minutes: 20
     steps:
@@ -2817,6 +2819,25 @@ jobs:
       # thread card and the home card; a destination out of reach, or a thread in Spam, sends nothing.
       - name: Gmail add-on keep logging (executed, not grepped)
         run: node scripts/test_gmail_addon_keep_logging.mjs
+      # v1.929.0: the hourly check of kept-logged threads, against fake Gmail, trigger, UserProperties
+      # and ERPNext services. Pins that it makes no trigger while ERPNext's switch is off; reads only
+      # threads on the person's own list that match the Gmail thread-ID pattern, through
+      # Gmail.Users.Threads.get; logs only the new emails, with no Account or record; deletes its own
+      # trigger when refused, unverified, switched off, left with an empty list, or after 3 failed runs
+      # (a run in which every thread failed is one); Spam is never read; Stop, Undo and opt-out take a
+      # thread off the list whatever ERPNext answers; a thread failing 3 runs in a row leaves the list;
+      # a closed record gets nothing hourly and keeps its watch; in a run where every thread failed,
+      # only ERPNext's refusal of a thread strikes it; only Gmail's own "not found" or code 404 ends a
+      # watch; an out-of-reach thread leaves the list; the home card never makes the trigger.
+      - name: Gmail add-on hourly check (executed, not grepped)
+        run: node scripts/test_gmail_addon_hourly.mjs
+      # Our own runners (v1.929.1): the unit tests and the secret scan move to the organization's own
+      # runners only when the repository is private AND the CI_RUNNER_LABEL variable names a label.
+      # Evaluates the three jobs' runs-on with GitHub's &&/|| rules (public, unset, no repository in
+      # the event: GitHub-hosted), keeps every other job on a GitHub-hosted runner, and keeps the
+      # variable out of any workflow that can write or runs on pull_request_target or workflow_run.
+      - name: CI runner switch (private-only guard)
+        run: python -m unittest erpnext_enhancements.tests.test_ci_runner_switch -v
       # CI runners (v1.929.0), infra/ci-runners/: the reconciler's arithmetic (how many one-job VMs a
       # queue needs, which VMs and registrations are finished or stuck) and whole passes against fake
       # GitHub and Google APIs: a VM gets no service account and Compute deletes it on a timer, each

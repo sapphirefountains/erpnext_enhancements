@@ -124,6 +124,230 @@ private and the runners are proven. MINOR: new infrastructure and a service.
     - no build or root module applies this directory.
   - **The README:** GitHub's settings named as the controls, this repository watched only after the
     flip, and the undo steps for going public again.
+## [1.929.1] - 2026-12-15
+
+The switch that moves CI's heavy jobs to the organization's own runners once the repository is
+private. The owner picked those runners on 2026-12-15: ephemeral runners in a separate Google Cloud
+project. Deploys stay on Cloud Build with the approval gate. Nothing changes today: with the
+repository public, or the new variable unset, every job runs where it runs now. PATCH: CI wiring,
+a runbook section and a test. The runners themselves come in their own release.
+
+### Changed
+
+- **Three jobs read their runner from the `CI_RUNNER_LABEL` repository variable, and only on a
+  private repository.** They are `ci.yml`'s "Standalone unit tests", `ci-suites.yml`'s "part 2"
+  and the secret scan. Each says
+  `runs-on: ${{ (github.event.repository.private && vars.CI_RUNNER_LABEL) || ... }}`.
+  - The `private` test is the guard. GitHub's hardening guide says self-hosted runners "should
+    almost never be used for public repositories", where anyone can open a pull request and run
+    code on the machine. So a variable set before the flip changes nothing on `main`.
+  - **That guard holds `main` against an accident, not a pull request.** A `pull_request` run uses
+    the pull request's own copy of the workflow and of the test, so it can name the runners' label
+    outright. The workflow comment, the runbook and the test's docstring say so, and name what
+    holds then: the runner group's *Allow public repositories* off, fork pull request workflows
+    off, and the runners' reconciler, which serves only private repositories it watches.
+  - An unset variable reads as `''`. An event with no repository in its payload reads `private` as
+    null. Both fall back to the runner each job used before: `ubuntu-latest`, or `ubuntu-slim` for
+    the secret scan's PR range.
+  - **Why the secret scan moves too.** Its PR range is the biggest of the small jobs: about $3.50 of
+    the roughly $11.40 they cost in a busy month. That is close to Free's $12, and every private
+    repository in the organization shares the $12. The nightly full walk probably stays on GitHub's
+    runners, since a scheduled run's payload may carry no repository; it costs under $0.20 a month,
+    and the runbook's figure for what stays includes it.
+- **`infra/docs/private-repo.md`.** It has a new "Our own runners" section: how the switch works,
+  when to set the variable (after the flip, once the runners are proven), and how to turn it off.
+  - A new "If the runners are not ready at the flip" section covers the gap. From a flip on
+    December 17, the $12 lasts about 6 days at December 8-14's pace (about $1.90 a day) and about
+    8½ at the weeks 47-50 average. Then every check stops until the billing cycle turns.
+  - It gives the three ways through that gap, in order: switch the runners on; add a card with a
+    budget for the gap; or merge only what was tested locally.
+  - **The rollback (owner step 10) turns the runners off first** when they are on: delete the
+    variable, pause the runners' schedule, and take this repository out of their `github_repos`
+    and their App's installation. A run re-run after the flip back carries its old payload, which
+    still says private.
+  - Owner step 8 adds this repository to the runners' `github_repos` and App installation only
+    after the flip, with the variable.
+
+### Fixed
+
+- **The runbook said draft pull requests need Team on a private repository.** They have worked in
+  every repository, Free included, since 2025-05-01. So `gh pr create --draft` keeps working after
+  the flip, and the `[DRAFT] ` title prefix the page asked for is not needed. A title that still
+  starts with `[DRAFT]` is still never merged.
+
+### Tests
+
+- **`tests/test_ci_runner_switch.py`**, a new bench-free suite (a step at the end of
+  `ci-suites.yml`'s part 2).
+  - It holds the three jobs to the guarded expression.
+  - It **evaluates** that expression with a small evaluator for GitHub's `&&`/`||` rules. The
+    evaluator raises on anything outside the subset.
+  - It proves the expression gives a GitHub-hosted runner for a public repository, an unset or
+    empty variable, or an event with no repository, and the label only for a private repository
+    with the variable set.
+  - It keeps every other job in every workflow on a GitHub-hosted label.
+  - It keeps the variable out of any workflow that can write (Release), and out of any workflow
+    that runs on `pull_request_target` or `workflow_run`.
+  - It checks that the runbook names the same variable and has the section the workflow comment
+    points to, that it does not sell the guard as a control against a pull request and names the
+    settings that are, and that its rollback turns the runners off before going public.
+
+## [1.929.0] - 2026-12-15
+
+The hourly check of kept-logged threads in the Gmail add-on: a thread kept logged (v1.928.0) is also
+checked about once an hour while Gmail is closed. This is W2 of the watcher options in
+`docs/customer-email-capture.md` section 11, picked by the operations manager on 2026-12-15 ("Both,
+hourly after TEST"). **It is switched off, and merging it changes nothing**: Email Capture Settings'
+new box is unticked on every site, and staff keep the deployed add-on version until the operations
+manager deploys a new one after the TEST check. MINOR: a settings field, a DocType field, one add-on
+action, an add-on trigger and two Google scopes. Stacked on #1635 (v1.928.0); the number is a
+placeholder until merge.
+
+### Added
+
+- **Check Kept-Logged Threads Every Hour** (Email Capture Settings, a Check, off). While it is off,
+  ERPNext hands the add-on no threads to check (`watched`) and refuses a log marked `hourly` with
+  `hourly_off`, leaving the watch in place: the switch decides, not the refusal. Catch up on open is
+  not affected.
+- **The person's own list of threads the hourly check may read**, kept by the add-on in their Apps
+  Script user properties. Only the person's own click puts a thread on it, always the thread open in
+  Gmail: **Keep logging** (the tick by **Log**, or the button), or **Check it every hour too**, a new
+  button on a thread kept logged before this version. **Stop**, **Undo** and turning capture off for
+  yourself take threads off it before ERPNext is even asked, whatever it answers, so an ERPNext that
+  refuses or fails cannot keep a thread on the list; a watch that ends at log time does too. Review
+  of #1636 asked for it:
+  in the first version the trigger read whatever thread IDs ERPNext returned, and the block list was
+  enforced only on the server, so a compromised prod (August 2026) could have directed every watcher's
+  trigger to read any thread of their mailbox, hourly.
+- **`watched`**, an action of `api/email_capture.addon` (`email_capture.watched_threads`): the add-on
+  sends its list (`thread_ids`) and ERPNext can only narrow it. It answers with at most
+  `WATCH_RUN_CAP` (20) of the person's own kept-logged threads among those IDs, the least recently
+  checked first, and names the IDs it no longer watches (`unknown`), which the add-on drops. Only
+  Gmail thread IDs (sixteen hex digits, the whole string: `fullmatch`, since a regex `$` also
+  matches before a final newline) are read from the list (`rules.hourly_thread_ids`). A person
+  with capture off gets none.
+- **Last Hourly Check**, a read-only field of Watched Email Thread, stamped when the trigger looks a
+  thread up (`lookup` with `hourly`, `email_capture.mark_hourly_check`), not when it is handed out:
+  threads a run never reached for lack of time keep their turn. It is stamped whatever the lookup
+  answers, by `api/email_capture.addon` after its rollback, so a thread ERPNext refuses every hour
+  (more than 100 emails, say) gives up its turn instead of holding the first place of every run. Only a request whose ID token ERPNext
+  verified gets this far, so the stamp is also the TEST check's proof that
+  `ScriptApp.getIdentityToken()` works inside a time-driven trigger, which Google does not document.
+- **The add-on's hourly trigger**, `onWatchTick`: one per person, `everyHours(1)`, made when the box is
+  on and the person opens a kept-logged thread on their list. The home card never makes it: it says
+  only whether it runs (third review of #1636: the home card re-armed a trigger that had just deleted
+  itself after three failed runs, so a lookup ERPNext failed every hour restarted on every look at the
+  sidebar). Each run sends `watched` its list, reads only IDs that are on it and look like Gmail's,
+  whatever ERPNext answers, through the Gmail API advanced service (`Users.Threads.get`; files and
+  large bodies through `Users.Messages.Attachments.get`), asks `lookup` which emails are new, and goes
+  through the same catch-up as opening the thread (`catchUp_`): bodies only for emails marked new and
+  not withdrawn, nothing at all for a thread now skipped, whose watch ends. ERPNext logs them exactly
+  as a catch-up on open. Drafts, trashed messages, Spam and inline images are left out: a spoofed
+  "reply" that Gmail put in Spam is never read into a log. A run stops after
+  about four minutes. Gmail API messages are wrapped to read like `GmailApp`'s (headers, date, HTML or
+  plain text in its charset, attachments), and their bodies are decoded only when read, so only new
+  emails' bodies are fetched.
+- **The trigger deletes itself** when ERPNext says there is nothing it may do (the box is off, capture
+  is off for everyone or the person, the person keeps no listed thread, or the sign-in is refused,
+  `unverified` included), when the list is empty, and after **three failed runs in a row**. The whole
+  run is inside one `try`: a throw from the ID token, the fetch or Gmail, an answer that is not
+  ERPNext's (a rate limit, 403, 404, 502), or `invalid_token`, which can pass (Google's certificates,
+  a deploy's cache flush), counts as a failure, in the person's user properties, and a run that works
+  resets the count. **So does a run in which every thread it tried failed**: with the Gmail API off in
+  the Cloud project every read throws, and the second review of #1636 found each such run counted as
+  working, firing the trigger every hour forever. Review found the first version deleted it only on a few ERPNext
+  refusals, so a lasting 403 or a throwing `getIdentityToken()` would have fired it every hour forever,
+  out of reach of the box. Opening a kept-logged thread on the list makes it again, with a fresh
+  count. `unwatch`
+  and `undo` report `remaining_watches`, and the add-on deletes the trigger and empties the list at 0,
+  as it does when the person turns capture off.
+- **A thread deleted from Gmail, or with every email in the Trash or Spam, ends its watch**
+  (`unwatch`) and leaves the list, so it no longer holds one of the run's twenty turns forever.
+  Deleted means Gmail's own "Requested entity was not found." or an error whose code is 404
+  (`threadGone_`). The third review of #1636 found the second version matched `/not found|404/i`
+  anywhere in the error, so a 403 naming a Cloud project number such as 840404123456 (or a 429 with a
+  timestamp holding those digits) would have unwatched every thread in one run. A thread Gmail cannot
+  read just then, or whose lookup or log ERPNext refuses or fails, waits for the next run; **one that
+  fails three runs in a row leaves the list** (count in `hourly_thread_failures`), so it does not
+  write an Error Log every hour. It stays kept logged, and opening it still catches up. While other
+  threads work, every failure counts against the thread. In a run where every thread failed, only
+  ERPNext's refusal or failure of that thread itself counts (`ownError_`: `failed`, `too_many` and
+  the like), so a list ERPNext refuses thread by thread empties in three runs; an answer that is not
+  ERPNext's (`http_*`), `rate_limited`, `invalid_token` and a Gmail error count only against the run.
+  The third review found that in the second version such a run counted against no thread, so the
+  list never shrank.
+- **A thread whose destination is out of reach leaves the list** (third review of #1636): when the
+  person can no longer open the record, or it now belongs to another Account, the lookup says so
+  (`reachable: false`), nothing could be logged there, and reading the thread every hour would be for
+  nothing. The watch stays and it is no failure; opening the thread shows why, and its card does not
+  offer **Check it every hour too** while it is out of reach.
+- **A closed record is skipped by the hourly check** (the operations manager's pick, 2026-12-15): an
+  Opportunity that is Lost or Closed Won, or a Project that is Completed or Cancelled, by the test the
+  card's "closed" uses (`rules.is_open`). With nobody looking, the run decodes and sends no body for
+  it, logs nothing, and marks nothing logged; the watch and the list stay, and it is no failure (no
+  strike, no Error Log). Its lookup still stamps **Last Hourly Check**, so it gives up its turn.
+  Opening the thread still catches up, as in v1.928.0, with the card saying the record is closed; a
+  record that reopens is checked hourly again. ERPNext holds the line too: `log_watched(...,
+  hourly=True)` to a closed record the person can read lands nothing and answers `ok` with `skipped:
+  "closed"`. It asks whether the record is closed only after `can_read` and `target_belongs` pass
+  (third review of #1636), so one they can no longer read, or one now another Account's, is refused
+  and ends the watch, as on open, rather than skipped quietly for ever.
+- **`TEST_SITE_USERS`**, a script property: the Google addresses it lists use TEST, everyone else
+  stays on `ERP_URL` or prod. Script properties are shared by every deployment, so `ERP_URL` cannot
+  point one tester at TEST. **Every card of an add-on pointed anywhere but prod names the site in
+  its header** ("TEST site: beta.erp.sapphirefountains.com"), so a tester left in the property, or
+  `ERP_URL` left on TEST, sees it instead of silently logging real mail to TEST.
+- **`gmail_addon/appsscript.before-hourly.json`**: the manifest without the two new scopes and the
+  Gmail service, otherwise identical (a pytest keeps it so). It is what every deploy uses until the
+  domain has accepted the scopes; once all three releases merge, `main` would otherwise hold no
+  seven-scope manifest to paste.
+- `scripts/test_gmail_addon_hourly.mjs` runs the real `Code.gs` against a fake Gmail API, trigger
+  service, user properties and ERPNext, in its own CI step; the shared harness gained a thread ID and
+  a real user-properties store. The pytest suite gains 20 tests, including ones that fail the build
+  if `Code.gs` makes any Gmail API call other than the two above, or writes the list from anywhere but
+  the three clicks.
+
+### Changed
+
+- **Two new OAuth scopes in `appsscript.json`**: `gmail.readonly` and `script.scriptapp`, plus the
+  Gmail v1 advanced service. **Google-side, `gmail.readonly` lets the add-on read the person's whole
+  mailbox**, and an administrator's acceptance grants it for everyone the add-on is installed for.
+  The code reads only threads on the person's own list; the ERPNext server still holds no mailbox
+  token. `docs/customer-email-capture.md` section 6 says so in full, including what a compromised
+  ERPNext could still get: the full text of the threads the person chose to keep logged hourly, and
+  no other thread. The first version's "cannot read a mailbox" was corrected.
+- The card says "…and about once an hour while Gmail is closed, unless the record is closed" only
+  when the thread is on the list and the person's trigger exists, so someone who has not granted the
+  new scopes is not told it runs. On a closed record it says "…but not hourly while the record is
+  closed", and the home card says "while their record is open", only while the trigger exists.
+- `mine` returns each watch's `thread_id`, so the home card's **Stop** takes the thread off the list
+  too.
+- The manifest test's word check for `headers` now looks for a `headers:` request option, because the
+  hourly check reads a Gmail message's own `payload.headers`.
+
+### Why no backfill
+
+The new box is a Check on a Single. On a site where Email Capture Settings was never saved since,
+`tabSingles` has no row for it and it reads 0, which is the wanted default. The new Watched Email
+Thread column is empty on existing rows, which sorts first: a thread never checked is checked first.
+
+### For the operations manager
+
+- **Merging changes nothing.** The box is off on prod and TEST, and the deployed add-on version
+  is unchanged until you deploy a new one.
+- **Never deploy `gmail_addon/appsscript.json` (nine scopes) before the admin re-accept** (step 40).
+  Until then every New version, for whatever reason, uses `gmail_addon/appsscript.before-hourly.json`
+  with `gmail_addon/Code.gs`, which runs fine without the two scopes. Section 7 of
+  `docs/customer-email-capture.md` now names the exact file for each paste and each deploy.
+- **The TEST check comes first**, as numbered steps in the same section, "Trying the hourly check on
+  TEST" (steps 27–38): the two scopes on the consent screen, the Gmail API, the paste (your test
+  deployment only), `TEST_SITE_USERS`, the box on TEST, then a reply with Gmail closed and a look at
+  **Last Hourly Check** an hour or two later. The same section says what failure looks like and how
+  to remove the trigger.
+- **Then, only if it passed** (steps 39–42): the Marketplace SDK scopes, the admin re-accept, the
+  nine-scope paste and Deploy → New version, and ticking the box on prod. A thread kept logged
+  before then is checked hourly only once its person presses **Check it every hour too**.
+- **Not run anywhere yet.** Bench-free tests and an executed add-on test only.
 
 ## [1.928.0] - 2026-12-15
 

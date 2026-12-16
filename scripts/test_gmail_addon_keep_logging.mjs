@@ -17,7 +17,7 @@
  * - a kept-logged thread the lookup now skips (a blocked address joined it) sends no body at all: it
  *   asks ERPNext to `unwatch` it and says why; one whose destination the person can no longer open,
  *   or whose record now belongs to another Account (`reachable: false`), sends nothing;
- * - a closed destination is named as closed;
+ * - a closed destination is named as closed, and still caught up on open;
  * - a kept-logged thread in Spam is never logged on open (no log, no body), and the card says why;
  * - no other redraw catches up (Find, picking an Account), and a thread with nothing new sends no log;
  * - when ERPNext ends the watch (a record the person can no longer open, an email that failed to
@@ -290,6 +290,27 @@ assert.ok(
 		"Keep logging is on: new emails on this thread are logged to PRJ-00010 (Completed) each time you open it. That record is closed; stop keeping the thread logged if it should not follow it there.",
 	),
 );
+// And opening the thread still catches up to it: only the unattended hourly run skips a closed record
+// (v1.929.0). Here the card says it is closed, and the person decides.
+thread = [message("m1"), message("m2"), message("m3", { getBody: () => "<p>New</p>" })];
+answers = {
+	lookup: lookup({
+		mine_count: 2,
+		new_count: 1,
+		watch: { ...WATCH, target: { doctype: "Project", name: "PRJ-00010", status: "Completed", open: false } },
+		messages: [
+			{ message_id: "m1@acme.example", state: "logged", mine: true },
+			{ message_id: "m2@acme.example", state: "logged", mine: true },
+			{ message_id: "m3@acme.example", state: "new", mine: false },
+		],
+	}),
+	log: { ok: true, logged: 1, landed_on: { doctype: "Project", name: "PRJ-00010" }, results: [{ message_id: "m3@acme.example", state: "landed", uploads: [] }] },
+};
+sent = [];
+card = addon.onGmailMessageOpen(event())[0];
+assert.deepEqual(actions(), ["lookup", "log", "lookup"], "a closed record is caught up on open");
+assert.equal(payloadOf("log").messages[2].body_html, "<p>New</p>");
+assert.equal(payloadOf("log").hourly, undefined, "as a catch-up on open, not an hourly log");
 
 // A thread in Spam is never kept logged on open: Gmail flagged it, and nobody clicked. No log, no
 // body; the card says why, and Log is still there for the person to press.
@@ -338,16 +359,19 @@ answers.mine = {
 	can_opt_in: true,
 	items: [],
 	watching: [
-		{ name: WATCH.name, subject: "Pump quote", logged_count: 2, last_logged: "2026-12-15 09:00:00" },
-		{ name: "WET-ffffffffffffffffffff", subject: "", logged_count: 0, last_logged: "" },
+		{ name: WATCH.name, thread_id: "18c2f0a1b2c3d4e5", subject: "Pump quote", logged_count: 2, last_logged: "2026-12-15 09:00:00" },
+		{ name: "WET-ffffffffffffffffffff", thread_id: "18c2f0a1b2c3d4e6", subject: "", logged_count: 0, last_logged: "" },
 	],
 };
 card = addon.onHomepage({});
 const stops = buttons(card).filter((b) => b.fn === "onUnwatch");
 assert.deepEqual(
 	stops.map((b) => b.params),
-	[{ home: "1", watch: WATCH.name }, { home: "1", watch: "WET-ffffffffffffffffffff" }],
-	"every kept-logged thread has its own Stop",
+	[
+		{ home: "1", watch: WATCH.name, thread: "18c2f0a1b2c3d4e5" },
+		{ home: "1", watch: "WET-ffffffffffffffffffff", thread: "18c2f0a1b2c3d4e6" },
+	],
+	"every kept-logged thread has its own Stop, which also takes it off the hourly list (v1.929.0)",
 );
 answers.mine.watching = [];
 card = addon.onHomepage({});

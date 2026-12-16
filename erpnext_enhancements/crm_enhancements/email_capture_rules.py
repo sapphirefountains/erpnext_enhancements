@@ -417,6 +417,30 @@ def picker_listing(records, kind, query="", include_closed=False, limit=25):
 #: Threads one person may keep logged at once. The home card lists them all, each with its Stop.
 MAX_WATCHES = 50
 
+#: Kept-logged threads one hourly run checks (v1.929.0): the least recently checked first, so 50
+#: threads take three runs. A run also stops at its time budget in the add-on.
+WATCH_RUN_CAP = 20
+
+#: A Gmail thread ID the hourly check may be asked to read (v1.929.0): sixteen lowercase hex digits,
+#: which every Gmail thread ID since 2004 is. The add-on applies the same pattern. Matched with
+#: ``fullmatch``: ``match`` with ``$`` also accepts a trailing newline.
+HOURLY_THREAD_ID = re.compile(r"[0-9a-f]{16}")
+
+
+def hourly_thread_ids(value):
+	"""The add-on's own list of threads its person allowed the hourly check to read, cleaned: only
+	Gmail thread IDs, each once, at most ``MAX_WATCHES``. Anything else is dropped, not refused: the
+	list is the add-on's, written by the person's own Keep logging clicks, and ERPNext only narrows it."""
+	if not isinstance(value, (list, tuple)):
+		return []
+	out = []
+	for item in value:
+		if isinstance(item, str) and HOURLY_THREAD_ID.fullmatch(item) and item not in out:
+			out.append(item)
+			if len(out) >= MAX_WATCHES:
+				break
+	return out
+
 
 def watch_name(user, thread_id):
 	"""A Watched Email Thread's name: ``WET-`` and 20 hex characters of a SHA-256 of the person and the
