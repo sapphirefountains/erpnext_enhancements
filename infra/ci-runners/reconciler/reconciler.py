@@ -1,14 +1,23 @@
 """CI runner reconciler: keeps one-job runner VMs matched to the CI jobs waiting for them.
 
 Cloud Scheduler calls ``POST /reconcile`` once a minute. Each pass:
-1. counts the jobs queued for the runner label in the watched repositories (GitHub's API);
+1. counts the jobs queued for exactly the runner label, in the watched repositories that GitHub says
+   are private now (a repository that is not private is skipped, and the skip is logged as an ERROR);
 2. lists the organization's runners whose names this creates, and the runner VMs in this project;
 3. works out, in ``plan()``, which VMs and registrations are finished or stuck and how many new
    VMs the queue needs, up to ``MAX_RUNNERS``;
-4. deletes the finished ones and creates the new ones. Each new VM gets a single-use JIT config
+4. asks the circuit breaker (``breaker()``, its state in a bucket) whether to make any: after
+   ``BREAKER_FAILURES`` VMs in a row whose runner never took a job, it makes none for a cool-off,
+   then one at a time until a runner comes online;
+5. deletes the finished ones and creates the new ones. Each new VM gets a single-use JIT config
    that GitHub mints for that VM's name alone, runs one job, and powers itself off.
 
 Nothing is left running when nothing is queued: scale to zero is the default.
+
+What this does NOT decide is which job a runner takes. GitHub hands a runner any queued job in its
+runner group whose labels match, from any repository the group serves. So the reconciler choosing
+whose queue to count is not what keeps other code off these VMs; GitHub's settings are
+(infra/ci-runners/README.md, "Security").
 
 Security, the short version (infra/ci-runners/README.md has the long one):
 - This runs as its own service account in the runners' own Google Cloud project. Its custom role can
@@ -16,8 +25,10 @@ Security, the short version (infra/ci-runners/README.md has the long one):
   VM, and it has no access to any other project.
 - The VMs it creates get **no service account**, so a job on one can reach no Google Cloud API.
 - It reads one secret, the GitHub App's private key, from Secret Manager. The key signs a JWT for ten
-  minutes at most. The JWT is exchanged for an installation token narrowed to two permissions:
-  Actions read and the organization's self-hosted runners.
+  minutes at most. The JWT is exchanged for an installation token narrowed to three permissions:
+  Actions read, Metadata read (to see whether a repository is private) and the organization's
+  self-hosted runners.
+- It reads and writes one small object, the circuit breaker's state, in a bucket of its own.
 - Nothing it logs contains the key, a token or a JIT config. ``tests/test_ci_runners.py`` runs whole
   passes with marked fakes, a failing one included, and searches everything printed for them.
 
@@ -43,6 +54,7 @@ from pathlib import Path
 GITHUB = "https://api.github.com"
 COMPUTE = "https://compute.googleapis.com/compute/v1"
 SECRET_MANAGER = "https://secretmanager.googleapis.com/v1"
+STORAGE = "https://storage.googleapis.com"
 METADATA = "http://metadata.google.internal/computeMetadata/v1"
 STARTUP_SCRIPT = Path(__file__).with_name("startup.sh")
 
@@ -50,9 +62,20 @@ VM_LABEL = "ci-runner"  # every VM this creates carries labels.ci-runner=true, a
 STOPPED = {"STOPPING", "STOPPED", "SUSPENDING", "SUSPENDED", "TERMINATED"}
 GITHUB_HOSTED = re.compile(r"^(ubuntu|windows|macos)-")
 # The installation token can do only this, whatever else the App is ever granted.
-TOKEN_PERMISSIONS = {"actions": "read", "organization_self_hosted_runners": "write"}
+TOKEN_PERMISSIONS = {
+	"actions": "read",
+	"metadata": "read",
+	"organization_self_hosted_runners": "write",
+}
 # A registration with no VM is left alone this long: the VM may not be listed yet.
 STALE_REGISTRATION_SECONDS = 180
+# The circuit breaker's state, one small JSON object in the reconciler's own bucket.
+STATE_OBJECT = "breaker.json"
+CLOSED = {"failures": 0, "open_until": 0.0, "recent": []}
+RECENT_FAILURES_KEPT = 20  # names remembered so a VM still listed on the next pass is not counted twice
+# The messages the Terraform's alert policy matches (main.tf, "ALERT"). Change both together.
+BREAKER_OPENED = "circuit breaker opened"
+NOT_PRIVATE = "skipped repositories that are not private"
 
 
 class ApiError(Exception):
@@ -90,6 +113,9 @@ class Config:
 	min_idle: int
 	boot_timeout: int
 	idle_reap_after: int
+	state_bucket: str
+	breaker_failures: int
+	breaker_cooloff: int
 	name_prefix: str = "ci-runner-"
 
 	@classmethod
@@ -124,6 +150,9 @@ class Config:
 			min_idle=int(need("MIN_IDLE_RUNNERS")),
 			boot_timeout=int(need("BOOT_TIMEOUT_SECONDS")),
 			idle_reap_after=int(need("IDLE_REAP_AFTER_SECONDS")),
+			state_bucket=need("STATE_BUCKET"),
+			breaker_failures=int(need("BREAKER_FAILURES")),
+			breaker_cooloff=int(need("BREAKER_COOLOFF_SECONDS")),
 		)
 		cfg.check()
 		return cfg
@@ -144,6 +173,10 @@ class Config:
 			problems.append("RUNNER_SHA256 must be 64 hex digits")
 		if not 0 <= self.min_idle <= self.max_runners:
 			problems.append("MIN_IDLE_RUNNERS must be between 0 and MAX_RUNNERS")
+		if self.breaker_failures < 1:
+			problems.append("BREAKER_FAILURES must be at least 1")
+		if self.breaker_cooloff < 60:
+			problems.append("BREAKER_COOLOFF_SECONDS must be at least 60")
 		if problems:
 			raise ValueError("; ".join(problems))
 
@@ -275,15 +308,34 @@ class Api:
 # --- What exists now ---------------------------------------------------------------------------------
 
 
+def is_private(api, org, repo):
+	"""Whether GitHub says the repository is private NOW.
+
+	Read from the repository itself on every pass, never from a run's payload: a run re-run after the
+	repository went public again carries the payload of the day it was private.
+	"""
+	return api.github("GET", f"/repos/{org}/{urllib.parse.quote(repo)}").get("private") is True
+
+
+def wants_this_runner(job, label):
+	"""A queued job whose ``runs-on`` is exactly the label: not the label among others, which could be
+	a job that also wants something these runners are not."""
+	labels = [str(name).lower() for name in job.get("labels") or []]
+	return job.get("status") == "queued" and labels == [label.lower()]
+
+
 def queued_jobs(api, cfg):
-	"""Jobs waiting for the label, across the watched repositories.
+	"""Jobs waiting for the label, across the watched repositories that are private now.
 
 	Only ``queued`` counts. A job held by ``needs`` or an approval is not waiting for a runner yet, and a
-	VM started for it would sit idle.
+	VM started for it would sit idle. Returns the count and the repositories skipped as not private.
 	"""
 	org = urllib.parse.quote(cfg.github_org)
-	count = 0
+	count, skipped = 0, []
 	for repo in cfg.github_repos:
+		if not is_private(api, org, repo):
+			skipped.append(repo)
+			continue
 		base = f"/repos/{org}/{urllib.parse.quote(repo)}/actions/runs"
 		seen = set()
 		for status in ("queued", "in_progress"):
@@ -294,12 +346,8 @@ def queued_jobs(api, cfg):
 				jobs = api.github("GET", f"{base}/{run['id']}/jobs?filter=latest&per_page=100").get(
 					"jobs", []
 				)
-				count += sum(
-					1
-					for job in jobs
-					if job.get("status") == "queued" and cfg.label in (job.get("labels") or [])
-				)
-	return count
+				count += sum(1 for job in jobs if wants_this_runner(job, cfg.label))
+	return count, skipped
 
 
 def list_runners(api, cfg):
@@ -367,6 +415,12 @@ class Plan:
 	idle: int = 0
 	booting: int = 0
 	busy: int = 0
+	# For the circuit breaker. ``failed``: the names of VMs removed while their runner was still
+	# registered, offline and without a job: it never came online, or the VM powered off first.
+	# ``worked``: runners seen online or busy. Only that counts as working: a VM whose registration is
+	# gone may be one this pass's predecessor just deleted, still listed while Compute removes it.
+	failed: list = field(default_factory=list)
+	worked: int = 0
 
 
 def plan(cfg, now, queued, runners, vms):
@@ -379,7 +433,9 @@ def plan(cfg, now, queued, runners, vms):
 	- its runner sits idle past ``idle_reap_after`` with nothing queued, beyond the ``min_idle`` kept warm.
 
 	A registration goes when it is offline and has no VM, once it is old enough that its VM would have
-	been listed. A busy runner's registration is never deleted.
+	been listed. A busy runner's registration is never deleted, and neither is a busy runner's VM short
+	of its maximum run time, whatever GitHub says of the runner's connection: GitHub can show a runner
+	in the middle of a job as offline for a moment, and its busy flag still says it has the job.
 	"""
 	ours = {r["name"]: r for r in runners}
 	result = Plan()
@@ -388,14 +444,21 @@ def plan(cfg, now, queued, runners, vms):
 		runner = ours.get(vm["name"])
 		age = now - vm["created"]
 		online = bool(runner) and runner.get("status") == "online"
-		busy = online and bool(runner.get("busy"))
+		busy = bool(runner) and bool(runner.get("busy"))
 		reason = None
+		never_ran = bool(runner) and not online and not busy
+		if online or busy:
+			result.worked += 1
 		if vm["status"] in STOPPED:
 			reason = "stopped"
+			if never_ran:
+				result.failed.append(vm["name"])  # it powered off before its runner took a job
 		elif age > cfg.max_run_seconds + 300:
 			reason = "past its maximum run time"
 		elif not busy and age > cfg.boot_timeout and not online:
 			reason = "its runner never came online" if runner else "its runner is gone"
+			if never_ran:
+				result.failed.append(vm["name"])
 		elif online and not busy:
 			idle_candidates.append((vm, runner, age))
 			continue
@@ -431,6 +494,60 @@ def plan(cfg, now, queued, runners, vms):
 	wanted = queued + cfg.min_idle - result.idle - result.booting
 	result.create = max(0, min(wanted, cfg.max_runners - len(live)))
 	return result
+
+
+def breaker(state, now, decided, cfg):
+	"""The circuit breaker, so a bad image, a bad runner pin or a package outage cannot make VM after
+	VM for a day. No I/O.
+
+	It counts VMs in a row whose runner never took a job (``decided.failed``); a runner seen working
+	resets the count. When a new failure brings the count to ``breaker_failures``, it opens: no VM is
+	made for ``breaker_cooloff`` seconds. After that, while the count stands, one VM at a time is made
+	as a probe. If the probe's runner comes online the count resets; if not, it opens again.
+
+	``state`` is ``{"failures", "open_until", "recent"}`` from the state bucket. Returns the new state,
+	whether it opened on this pass, and how many VMs may be made now (``None``: no limit).
+	"""
+	recent = [str(name) for name in state.get("recent") or []]
+	new = [name for name in decided.failed if name not in recent]
+	failures = (0 if decided.worked else int(state.get("failures") or 0)) + len(new)
+	open_until = float(state.get("open_until") or 0)
+	opened = bool(new) and failures >= cfg.breaker_failures and now >= open_until
+	if opened:
+		open_until = now + cfg.breaker_cooloff
+	if now < open_until:
+		allowed = 0
+	elif failures >= cfg.breaker_failures:
+		allowed = 0 if decided.booting else 1  # after a cool-off: a probe, and only one in flight
+	else:
+		allowed = None
+	new_state = {
+		"failures": failures,
+		"open_until": open_until,
+		"recent": (recent + new)[-RECENT_FAILURES_KEPT:],
+	}
+	return new_state, opened, allowed
+
+
+def load_state(api, cfg):
+	"""The breaker's state from its bucket. No object yet means closed, with nothing counted."""
+	url = f"{STORAGE}/storage/v1/b/{cfg.state_bucket}/o/{STATE_OBJECT}?alt=media"
+	try:
+		raw = api.gcp("GET", url)
+	except ApiError as err:
+		if err.status == 404:
+			return dict(CLOSED)
+		raise
+	return {
+		"failures": int(raw.get("failures") or 0),
+		"open_until": float(raw.get("open_until") or 0),
+		"recent": [str(name) for name in raw.get("recent") or []],
+	}
+
+
+def save_state(api, cfg, state):
+	query = urllib.parse.urlencode({"uploadType": "media", "name": STATE_OBJECT})
+	api.gcp("POST", f"{STORAGE}/upload/storage/v1/b/{cfg.state_bucket}/o?{query}", state)
 
 
 # --- Acting ------------------------------------------------------------------------------------------------
@@ -516,10 +633,41 @@ def reconcile(api, cfg, now=None, rng=random, startup_script=None):
 	now = api.clock() if now is None else now
 	script = STARTUP_SCRIPT.read_text(encoding="utf-8") if startup_script is None else startup_script
 	errors = []
-	queued = queued_jobs(api, cfg)
+	queued, skipped = queued_jobs(api, cfg)
+	if skipped:
+		# Only on a repository that went public again, or one added to github_repos before its flip.
+		# The alert policy in main.tf matches this message.
+		log("ERROR", NOT_PRIVATE, repositories=skipped)
 	runners = list_runners(api, cfg)
 	vms = list_vms(api, cfg)
 	decided = plan(cfg, now, queued, runners, vms)
+
+	# The circuit breaker. If its state cannot be read or written, make no VM this pass: a breaker
+	# that forgets it is open is no breaker. Deleting goes on either way.
+	try:
+		state = load_state(api, cfg)
+	except ApiError as err:
+		errors.append(str(err))
+		state, opened, allowed = None, False, 0
+	else:
+		new_state, opened, allowed = breaker(state, now, decided, cfg)
+		if new_state != state:
+			try:
+				save_state(api, cfg, new_state)
+			except ApiError as err:
+				errors.append(str(err))
+				allowed = 0
+		state = new_state
+	if opened:
+		log(
+			"ERROR",
+			BREAKER_OPENED,
+			failures=state["failures"],
+			cooloff_minutes=cfg.breaker_cooloff // 60,
+			last_failed=state["recent"][-cfg.breaker_failures :],
+		)
+	if allowed is not None:
+		decided.create = min(decided.create, allowed)
 
 	org = urllib.parse.quote(cfg.github_org)
 	deleted_vms, deleted_runners, created = [], [], []
@@ -546,9 +694,13 @@ def reconcile(api, cfg, now=None, rng=random, startup_script=None):
 
 	summary = {
 		"queued": queued,
+		"skipped_not_private": skipped,
 		"idle": decided.idle,
 		"booting": decided.booting,
 		"busy": decided.busy,
+		"breaker": None
+		if state is None
+		else {"failures": state["failures"], "open": now < state["open_until"]},
 		"created": created,
 		"deleted_vms": deleted_vms,
 		"deleted_runners": deleted_runners,

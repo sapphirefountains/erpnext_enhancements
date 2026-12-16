@@ -5,8 +5,11 @@ locals {
     "cloudscheduler.googleapis.com",
     "compute.googleapis.com",
     "iam.googleapis.com",
+    "logging.googleapis.com",
+    "monitoring.googleapis.com",
     "run.googleapis.com",
     "secretmanager.googleapis.com",
+    "storage.googleapis.com",
   ]
 }
 
@@ -117,7 +120,7 @@ resource "google_project_iam_member" "reconciler" {
 # THE GITHUB APP'S PRIVATE KEY: a secret with no value in Terraform
 # ============================================================================
 # Terraform makes the empty secret. The owner adds the key as a version, by hand, from the .pem file
-# GitHub gives them (README.md, owner step 6), and deletes the file. The key is never in this
+# GitHub gives them (README.md, owner steps 7 and 8), and deletes the file. The key is never in this
 # repository, in Terraform state, in a chat or in a log. Only the reconciler can read it.
 
 resource "google_secret_manager_secret" "github_app_key" {
@@ -132,6 +135,30 @@ resource "google_secret_manager_secret_iam_member" "reconciler_reads_key" {
   secret_id = google_secret_manager_secret.github_app_key.id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.reconciler.email}"
+}
+
+# ============================================================================
+# THE CIRCUIT BREAKER'S STATE: one small object in a bucket of the reconciler's own
+# ============================================================================
+# reconciler.py (breaker) counts VMs in a row whose runner never took a job, and stops making VMs
+# for a cool-off when the count reaches breaker_failures. The count has to outlive the Cloud Run
+# instance, which may be replaced between passes, so it lives here. The reconciler's grant is on
+# this bucket alone: it cannot read the Terraform state bucket or any other.
+
+resource "google_storage_bucket" "reconciler_state" {
+  name                        = "${var.project_id}-ci-reconciler-state"
+  location                    = var.region
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  # Holds nothing worth keeping: a lost object is a closed breaker with nothing counted.
+  force_destroy = true
+  depends_on    = [google_project_service.services]
+}
+
+resource "google_storage_bucket_iam_member" "reconciler_state" {
+  bucket = google_storage_bucket.reconciler_state.name
+  role   = "roles/storage.objectUser"
+  member = "serviceAccount:${google_service_account.reconciler.email}"
 }
 
 # ============================================================================
@@ -265,12 +292,25 @@ resource "google_cloud_run_v2_service" "reconciler" {
         name  = "IDLE_REAP_AFTER_SECONDS"
         value = tostring(var.idle_reap_after_seconds)
       }
+      env {
+        name  = "STATE_BUCKET"
+        value = google_storage_bucket.reconciler_state.name
+      }
+      env {
+        name  = "BREAKER_FAILURES"
+        value = tostring(var.breaker_failures)
+      }
+      env {
+        name  = "BREAKER_COOLOFF_SECONDS"
+        value = tostring(var.breaker_cooloff_minutes * 60)
+      }
     }
   }
 
   depends_on = [
     google_project_iam_member.reconciler,
     google_secret_manager_secret_iam_member.reconciler_reads_key,
+    google_storage_bucket_iam_member.reconciler_state,
   ]
 }
 
@@ -299,4 +339,54 @@ resource "google_cloud_scheduler_job" "reconcile" {
     }
   }
   depends_on = [google_cloud_run_v2_service_iam_member.scheduler_invokes]
+}
+
+# ============================================================================
+# ALERT: the breaker opened, or a watched repository is not private
+# ============================================================================
+# Two log lines from reconciler.py, both at ERROR (their text is BREAKER_OPENED and NOT_PRIVATE there;
+# change both files together):
+# - "circuit breaker opened": VM after VM came up without its runner ever taking a job, and the
+#   reconciler has stopped making VMs for breaker_cooloff_minutes. A bad image, a bad runner pin or a
+#   package mirror outage. CI jobs on these runners wait meanwhile.
+# - "skipped repositories that are not private": a repository in github_repos is public, so its jobs
+#   get no VM. Either it went public again (take it out of github_repos, delete CI_RUNNER_LABEL) or it
+#   was added before its flip.
+# The budget alert (owner step 3) warns on money; this warns on the reason. At most one email an hour.
+
+resource "google_monitoring_notification_channel" "email" {
+  count        = var.alert_email == "" ? 0 : 1
+  display_name = "CI runners"
+  type         = "email"
+  labels = {
+    email_address = var.alert_email
+  }
+  depends_on = [google_project_service.services]
+}
+
+resource "google_monitoring_alert_policy" "runners_need_attention" {
+  display_name = "CI runners need attention"
+  combiner     = "OR"
+  conditions {
+    display_name = "The reconciler stopped making VMs, or skipped a repository that is not private"
+    condition_matched_log {
+      filter = join(" AND ", [
+        "resource.type=\"cloud_run_revision\"",
+        "resource.labels.service_name=\"ci-reconciler\"",
+        "severity=ERROR",
+        "jsonPayload.message=(\"circuit breaker opened\" OR \"skipped repositories that are not private\")",
+      ])
+    }
+  }
+  alert_strategy {
+    notification_rate_limit {
+      period = "3600s"
+    }
+  }
+  notification_channels = google_monitoring_notification_channel.email[*].id
+  documentation {
+    mime_type = "text/markdown"
+    content   = "See infra/ci-runners/README.md, \"When it alerts\", in the repository."
+  }
+  depends_on = [google_project_service.services]
 }

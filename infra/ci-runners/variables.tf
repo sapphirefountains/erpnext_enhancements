@@ -7,8 +7,9 @@ variable "project_id" {
   type        = string
   validation {
     # The ERPNext project holds production. The runners run code from every pull request, so they
-    # get a project of their own, with no road into that one.
-    condition     = var.project_id != "erpnext-465317" && length(var.project_id) > 0
+    # get a project of their own, with no road into that one. Google accepts a project's number
+    # wherever it takes its ID, so both are refused: the ERPNext project's ID, then its number.
+    condition     = !contains(["erpnext-465317", "1030786698237"], var.project_id) && length(var.project_id) > 0
     error_message = "project_id must be the runners' own project, not the ERPNext project."
   }
 }
@@ -47,7 +48,7 @@ variable "github_org" {
 }
 
 variable "github_repos" {
-  description = "Repositories whose queued jobs start runners. Add a scratch private repository here to prove the runners before the switch, then take it out."
+  description = "Repositories whose queued jobs start runners. Before the flip: only the scratch private repository the runners are proven on. This repository goes in only after it is private (README.md, owner step 12). The reconciler skips any that is not private, and logs it as an ERROR."
   type        = list(string)
 }
 
@@ -153,6 +154,36 @@ variable "idle_reap_after_seconds" {
   description = "An idle runner this old, with nothing queued, is deleted (beyond min_idle_runners)."
   type        = number
   default     = 900
+}
+
+variable "breaker_failures" {
+  description = "The circuit breaker opens after this many VMs in a row whose runner never took a job, and makes no VM for breaker_cooloff_minutes."
+  type        = number
+  default     = 3
+  validation {
+    condition     = var.breaker_failures >= 1
+    error_message = "breaker_failures must be at least 1."
+  }
+}
+
+variable "breaker_cooloff_minutes" {
+  description = "How long the open breaker makes no VM. After it, one VM at a time until a runner comes online."
+  type        = number
+  default     = 60
+  validation {
+    condition     = var.breaker_cooloff_minutes >= 1
+    error_message = "breaker_cooloff_minutes must be at least 1."
+  }
+}
+
+# ---------------------------------------------------------------------------
+# The alert
+# ---------------------------------------------------------------------------
+
+variable "alert_email" {
+  description = "Where the alert goes when the breaker opens or a watched repository is not private. Set it in ci-runners.tfvars, which is git-ignored; never in a committed file. Empty: the alert shows in the console only."
+  type        = string
+  default     = ""
 }
 
 # ---------------------------------------------------------------------------

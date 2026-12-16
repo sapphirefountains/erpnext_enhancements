@@ -26,61 +26,104 @@ private and the runners are proven. MINOR: new infrastructure and a service.
   - **An Artifact Registry repository** for the reconciler's image.
   - **The reconciler** on Cloud Run: internal ingress, one instance, one request at a time.
   - **A Cloud Scheduler job** calling it every minute with OIDC.
-  - `variables.tf` refuses the ERPNext project's ID. `terraform validate` passes; it has never been
-    applied.
+  - **A bucket for the circuit breaker's state,** which the reconciler alone can write, on that
+    bucket alone.
+  - **An alert policy**, "CI runners need attention": one email an hour at most, to an address set in
+    the git-ignored tfvars, when the breaker opens or a watched repository is not private.
+  - `variables.tf` refuses the ERPNext project by ID and by number. `terraform validate` passes; it
+    has never been applied.
 - **The reconciler** (`reconciler/reconciler.py`, standard library plus `cryptography` for the App's
   JWT). Each pass:
-  - counts the jobs queued for the label;
+  - asks GitHub whether each watched repository is private **now**, from the repository and never from
+    a run's payload (a re-run carries the payload of the day it first ran). One that is not is
+    skipped, and the skip is logged as an ERROR, which the alert matches;
+  - counts the jobs queued for **exactly** the label, not the label among others;
   - lists its runners and VMs;
   - deletes the stopped, the stuck, the idle (with nothing queued) and the registrations left without
     a VM;
-  - creates one VM per job nobody is booting for, up to `max_runners`.
+  - creates one VM per job nobody is booting for, up to `max_runners`, unless the circuit breaker
+    says not to;
+  - never deletes the VM of a runner GitHub reports as busy, short of its maximum run time, even
+    while GitHub shows it offline for a moment.
   - Each VM gets a JIT config minted for its name alone. Its registration is deleted if Compute
     refuses the VM. It scales to zero.
+- **The circuit breaker.** A bad image, a bad runner pin or a mirror outage would otherwise remake up
+  to six VMs every ten minutes for each queued job's 24 hours. After three VMs in a row whose runner
+  never took a job, it makes none for an hour and logs "circuit breaker opened" at ERROR; then one VM
+  at a time until a runner comes online. Its count lives in the bucket, so it survives the Cloud Run
+  instance; a VM is counted once even when Compute still lists it on the next pass, and a VM whose
+  registration is gone never counts as working, since that is also what one just deleted looks like.
+  If the state cannot be read or written, the pass makes no VM.
 - **The runner VMs.**
   - Spot `e2-standard-2` (2 vCPUs, 8 GB, as GitHub's private-repository runner) on
     `ubuntu-2604-lts-amd64`.
   - **No service account.** No SSH, Shielded VM.
   - `maxRunDuration` with a delete action, so Compute removes any VM after 75 minutes regardless.
   - `startup.sh` installs docker, git and the runner. It checks the runner's pinned SHA-256 before
-    running anything from it, runs one job as a non-root user with sudo, and powers off.
+    running anything from it, runs one job as its own user, which has sudo and the docker group as on
+    GitHub's runners, and powers off.
+  - The runner's `--disableupdate` is not used because it cannot be: it is a `config.sh` flag, a JIT
+    runner never runs `config.sh`, and `run.sh` refuses unknown flags. If GitHub forces an update,
+    the runner fetches GitHub's release without our checksum, so the README says to keep the pin
+    current.
+- **The reconciler's image** is pinned: `python:3.12-slim` by its index digest, and cryptography,
+  cffi and pycparser by hash, installed with `pip --require-hashes`.
 - **`infra/ci-runners/README.md`.** It covers:
   - why Spot VMs and not Google's Cloud Run worker pools (the unit tests need Docker and root);
-  - the security model;
+  - the security model, and what actually keeps other people's code off the VMs: GitHub's settings
+    (the runner group's *Allow public repositories* off, fork pull request workflows off), which the
+    owner checks as a step. The workflow guard and its test stop an accident on `main`, not a pull
+    request, which runs its own copy of both;
   - how the registration secret is handled and rotated;
   - patching and runner-version bumps;
   - cost, about $8 to $11 a month at these paces against about $50 on GitHub's runners;
-  - the owner's eleven steps, ending with a proof on a scratch private repository before the switch;
-  - how to turn it off;
+  - the owner's twelve steps. Before the flip only the scratch private repository is watched and the
+    App is installed on it alone; this repository joins both only after the flip, with the variable;
+  - what the alert means and what to do;
+  - how to turn it off, and what to undo first if this repository is ever made public again;
   - what is not verified yet.
 - **`.gitignore`** covers the filled-in copies of the two templates and `*.private-key.pem`.
 
 ### Tests
 
-- **`tests/test_ci_runners.py`**, a new bench-free suite, 45 tests (a step at the end of
+- **`tests/test_ci_runners.py`**, a new bench-free suite, 70 tests (a step at the end of
   `ci-suites.yml` part 2).
   - **`plan()`:** queue arithmetic, the `max_runners` cap, stopped, overdue, never-online and idle VMs,
-    stale registrations, and that a busy registration is never deleted.
+    stale registrations, that a busy registration is never deleted, that a busy runner shown offline
+    keeps its VM, and what the breaker counts as failed and as working.
+  - **`breaker()`:** opens on the third failure in a row and not before, makes nothing while open,
+    probes one at a time after the cool-off, reopens on a failed probe, closes on a working runner,
+    and never counts one VM twice.
   - **Whole passes against fake GitHub, Compute, Secret Manager and metadata APIs:**
     - the VM body (no service account, Spot, delete on a timer, the minted JIT config);
     - each credential sent only to its own API;
-    - the installation token narrowed to two permissions;
+    - the installation token narrowed to three permissions;
+    - a repository that is not private gets no VM, its queue is not even read, and an ERROR names it;
+      visibility is read again on every pass;
+    - only a job for exactly the label counts;
+    - an open breaker makes no VM but still cleans up; the third failing VM opens it, logs it at ERROR
+      and saves the state, which the next pass reads back; an unreadable state makes no VM;
     - tokens reused across passes;
     - a refused VM taking its registration with it.
     - **No key, token or JIT config in anything printed,** including when Compute echoes the JIT
       config back in an error.
   - **The JWT's claims,** and a real RS256 signature that verifies where `cryptography` is installed
     (skipped in CI, which does not install it).
-  - **The startup script:** the checksum before the runner runs, the JIT config never printed, the job
-    not run as root, and `bash -n`.
+  - **The startup script:** the checksum before the runner runs, the JIT config never printed, the
+    runner started as its own user, and `bash -n`.
+  - **The image:** the base pinned by digest, and every requirement pinned with its hashes.
   - **The Terraform:**
-    - it refuses every project ID in `infra/*.tfvars`;
+    - it refuses every project ID in `infra/*.tfvars`, and a project number;
     - it never names another project or shares the ERPNext state bucket;
     - the role's exact permission list, with no way to hand a VM an identity;
     - no broad roles, no public members, no secret value and no ingress;
     - the reconciler is internal-only, single-instance and called with OIDC;
     - every setting the reconciler reads is passed;
+    - each grant is on one thing, the bucket grant on the state bucket only;
+    - the alert matches the reconciler's own two messages, and no address is committed;
     - no build or root module applies this directory.
+  - **The README:** GitHub's settings named as the controls, this repository watched only after the
+    flip, and the undo steps for going public again.
 
 ## [1.928.0] - 2026-12-15
 

@@ -7,9 +7,10 @@ the approval gate.
 
 This directory is the runners: Terraform for their project, and a small reconciler that starts a VM for
 each queued job. The switch that points CI at them is the `CI_RUNNER_LABEL` repository variable
-(v1.928.1). It works only on a private repository, and it is set **after the flip**, once the runners
-are proven. [`../docs/private-repo.md`](../docs/private-repo.md), "Our own runners", has the switch and
-what to do if the runners are not ready at the flip.
+(v1.928.1). It is set **after the flip**, once the runners are proven on a scratch private repository,
+and this repository joins `github_repos` at the same time, not before.
+[`../docs/private-repo.md`](../docs/private-repo.md), "Our own runners", has the switch and what to do
+if the runners are not ready at the flip.
 
 **Status: never applied.** Nothing here has run against Google Cloud or GitHub. The tests check the
 code's logic and the Terraform's shape (`tests/test_ci_runners.py`), and `terraform validate` passes.
@@ -22,9 +23,12 @@ before the switch.
 GitHub: a PR push queues "Standalone unit tests" for runs-on: gcp-ci
    │
 Cloud Scheduler, every minute ──OIDC──▶ Cloud Run: ci-reconciler (internal only, one at a time)
-   │  1. reads the GitHub App key from Secret Manager, gets a 1-hour token (Actions read, runners write)
-   │  2. counts queued gcp-ci jobs, lists our runners and our VMs
-   │  3. for each job nobody is booting for: asks GitHub for a single-use JIT config, then creates a VM
+   │  1. reads the GitHub App key from Secret Manager, gets a 1-hour token (Actions and Metadata
+   │     read, runners write)
+   │  2. asks GitHub whether each watched repository is private NOW; skips (and alerts on) any that
+   │     is not; counts jobs queued for exactly gcp-ci; lists our runners and our VMs
+   │  3. asks the circuit breaker whether VMs may be made (see "When it alerts")
+   │  4. for each job nobody is booting for: asks GitHub for a single-use JIT config, then creates a VM
    ▼
 Spot VM ci-runner-…: Ubuntu 26.04, no service account, no SSH, nothing allowed in
    │  startup.sh installs docker, git and the pinned runner (checksum checked), runs ONE job,
@@ -64,16 +68,41 @@ an on-demand VM, and Google may take it back mid-job, which fails that job and n
 - **Nothing reaches the VMs.** Their network allows no ingress. Project-wide SSH keys are blocked, and
   OS Login is on with nobody granted it. A runner opens its own connection out to GitHub.
 - **The reconciler's role is narrow.** It can create, list and delete VMs in this project, use the
-  runners' subnet, and read one secret. It cannot attach a service account to a VM, change a firewall
-  or grant a role. Cloud Run takes calls only from inside the project and only from Cloud Scheduler's
-  identity.
-- **The runners serve private repositories only.** They sit in the organization's Default runner
-  group, which GitHub Free cannot narrow further. It serves private repositories only by default. A
-  job in another private repository of the organization could ask for the `gcp-ci` label. The
-  reconciler starts VMs only for the queues of `github_repos`, though.
-- **GitHub says self-hosted runners "should almost never be used for public repositories".** So the
-  switch is guarded twice: the workflow reads the variable only on a private repository, and the
-  owner sets it only after the flip.
+  runners' subnet, read one secret and keep one object in its own bucket. It cannot attach a service
+  account to a VM, change a firewall or grant a role. Cloud Run takes calls only from inside the
+  project and only from Cloud Scheduler's identity.
+
+### What keeps other people's code off these VMs
+
+GitHub says self-hosted runners "should almost never be used for public repositories". A runner takes
+**any** queued job its runner group serves whose labels match; nothing on our side picks the job. So
+the controls are GitHub's settings, and the owner checks them in [step 6](#the-owners-steps-in-order):
+
+1. **The Default runner group does not serve public repositories.** *Organization settings → Actions →
+   Runner groups → Default*: *Allow public repositories* is off. That is GitHub's default. With it
+   off, GitHub never gives these runners a job from a public repository, whoever writes
+   `runs-on: gcp-ci`. GitHub Free has only this group and cannot narrow it to one repository, so any
+   private repository of the organization could ask for `gcp-ci`.
+2. **Fork pull requests run nothing in private repositories.** *Organization settings → Actions →
+   General → Fork pull request workflows in private repositories*: *Run workflows from fork pull
+   requests* is off, and the same on this repository's own Actions settings. If the plan does not
+   show that setting, turn off forking of private repositories instead (*Organization settings →
+   Member privileges → Repository forking*).
+3. **The reconciler makes VMs only for what it should.** Only for `github_repos`; only while GitHub
+   says each is private, read from the repository on every pass and never from a run's payload, which
+   a re-run carries over from the day it ran; and only for jobs whose `runs-on` is exactly `gcp-ci`.
+   A repository that is not private is skipped and raises the alert. This limits cost and noise. It
+   is not access control: a VM made for one job can be taken by another job that matches.
+4. **This repository joins `github_repos`, and `CI_RUNNER_LABEL` is set, only after the flip**
+   (step 12). If it is ever made public again, both are undone first
+   ([Turning it off](#turning-it-off)).
+
+The guard in the workflows, `github.event.repository.private && vars.CI_RUNNER_LABEL`, and the test
+that holds it (`tests/test_ci_runner_switch.py`) stop an **accident on `main`**: the variable set
+while the repository is public does nothing. They are not a control against a pull request. A
+`pull_request` run uses the pull request's own copy of the workflow file, and of the test, so a pull
+request can write `runs-on: gcp-ci` outright. `github.event.repository` itself is the base repository
+and cannot be faked from a fork, but it does not need to be. Items 1 to 3 are what hold then.
 
 ## The registration secret
 
@@ -89,15 +118,15 @@ The long-lived secret is the **GitHub App's private key**:
 From the key the reconciler makes shorter credentials:
 
 - **A JWT**, valid nine minutes.
-- **An installation token**, valid an hour and narrowed to two permissions: Actions read and the
-  organization's self-hosted runners.
+- **An installation token**, valid an hour and narrowed to three permissions: Actions read, Metadata
+  read (to see whether a repository is private) and the organization's self-hosted runners.
 - **A JIT config for each VM**, single-use, made for that VM's name alone. It sits in the VM's metadata
   until the runner spends it at registration, minutes later. It may also appear in this project's own
   audit log of the VM's creation; only the project's owners can read that.
 
-The reconciler logs counts and VM names only. The tests run whole passes with marked fakes, one where
-Compute echoes the JIT config back in an error, and check nothing printed contains them. `startup.sh`
-never prints the JIT config and never runs with `set -x`.
+The reconciler logs counts, VM names and repository names only. The tests run whole passes with
+marked fakes, one where Compute echoes the JIT config back in an error, and check nothing printed
+contains them. `startup.sh` never prints the JIT config and never runs with `set -x`.
 
 **Rotating the key:**
 
@@ -115,11 +144,16 @@ The reconciler takes the newest version the next time it needs a token, within t
   and is deleted within 75 minutes.
 - **The runner version is pinned**: `runner_version` and `runner_sha256` in `variables.tf`. The VM
   refuses a download whose checksum differs. Bump both monthly in a PR, from the release notes at
-  https://github.com/actions/runner/releases, which list each file's SHA-256, then apply. If GitHub
-  ever requires a newer runner first, the runner updates itself before its job, about 30 seconds.
-- **The reconciler image**: rebuild and push it monthly (owner step 8), for the fixes in
-  `python:3.12-slim`, and bump `cryptography` in `reconciler/requirements.txt` in the same PR. Then
-  apply with the new digest.
+  https://github.com/actions/runner/releases, which list each file's SHA-256, then apply.
+- **The pin cannot stop a forced update, so keep it current.** If GitHub requires a newer runner
+  than the pinned one, the runner downloads GitHub's release itself before its job, over TLS from
+  GitHub, without our checksum. The runner's `--disableupdate` cannot prevent that here: it is a
+  flag of `config.sh`, which a JIT runner never runs, and `run.sh` accepts only `--jitconfig`,
+  `--once` and `--startuptype` (actions/runner v2.339.0, `src/Runner.Listener/CommandSettings.cs`).
+  GitHub's API for JIT configs has no such field either.
+- **The reconciler image**: rebuild and push it monthly (owner step 9). Its base is pinned by digest
+  in `reconciler/Dockerfile`, and `reconciler/requirements.txt` pins cryptography and its two
+  dependencies by hash; bump both in the same PR, then apply with the new image's digest.
 
 ## Cost
 
@@ -131,7 +165,7 @@ These figures use the paces in [`../docs/private-repo.md`](../docs/private-repo.
 | VM hours (job plus about 2.5 minutes of boot) | about 225 | about 165 |
 | Spot e2-standard-2 at $0.0402/hour (us-east1, read 2026-12-15) | about $9.00 | about $6.60 |
 | Ephemeral IPs and 30 GB boot disks | about $1.50 | about $1.10 |
-| Reconciler: Cloud Run, Scheduler, Secret Manager, Artifact Registry | under $0.50 | under $0.50 |
+| Reconciler: Cloud Run, Scheduler, Secret Manager, Artifact Registry, its state bucket, the alert | under $0.50 | under $0.50 |
 | **Total** | **about $11** | **about $8** |
 
 - `provisioning_model = "STANDARD"` makes it about $18 and $13.
@@ -139,7 +173,8 @@ These figures use the paces in [`../docs/private-repo.md`](../docs/private-repo.
 - **GitHub postponed its $0.002 a minute charge for self-hosted runners, with no new date.** If it
   starts, add about $14 to $19 a month: the minutes GitHub bills these jobs today, at $0.002.
 - `max_runners` caps how many VMs run at once. The budget alert (owner step 3) only warns; it does not
-  stop spending.
+  stop spending. The circuit breaker does stop the one runaway this design has: VMs that boot and
+  never take a job ([When it alerts](#when-it-alerts)).
 
 ## The owner's steps, in order
 
@@ -169,19 +204,27 @@ All of these are the owner's. Nothing in this repository makes them.
    - If `compute.vmExternalIpAccess` is enforced, set `use_cloud_nat = true`.
    - Optional: disable the Compute Engine default service account once it exists. This design never
      uses it.
-6. **Create the GitHub App.** *Organization settings → Developer settings → GitHub Apps → New GitHub
+6. **Check GitHub's settings: these are the controls** ([What keeps other people's code off these
+   VMs](#what-keeps-other-peoples-code-off-these-vms)).
+   - *Organization settings → Actions → Runner groups → Default*: **Allow public repositories is off.**
+   - *Organization settings → Actions → General → Fork pull request workflows in private
+     repositories*: **Run workflows from fork pull requests is off.** The same on this repository's
+     *Settings → Actions → General*. If the plan does not show the setting, turn off forking of
+     private repositories (*Organization settings → Member privileges → Repository forking*).
+7. **Create the GitHub App.** *Organization settings → Developer settings → GitHub Apps → New GitHub
    App*:
    - **Webhook:** untick *Active*.
-   - **Permissions:** Repository → *Actions: Read-only*; Organization → *Self-hosted runners: Read and
-     write*. Nothing else.
+   - **Permissions:** Repository → *Actions: Read-only*, and *Metadata: Read-only*, which GitHub adds
+     by itself; Organization → *Self-hosted runners: Read and write*. Nothing else.
    - **Where can this GitHub App be installed:** *Only on this account*.
    - After creating it, note its **Client ID** and choose **Generate a private key**. The browser
      downloads a `.pem` file.
-   - **Install** it on the organization, with *Only select repositories*: this repository, and the
-     scratch repository for step 10.
-7. **First apply, then the key.**
+   - **Install** it on the organization, with *Only select repositories*: **the scratch repository
+     for step 11 only.** This repository is added in step 12, after the flip.
+8. **First apply, then the key.**
    - Copy `backend.hcl.template` to `backend.hcl` and `ci-runners.tfvars.template` to
-     `ci-runners.tfvars`, and fill both in. `reconciler_image` stays empty for now.
+     `ci-runners.tfvars`, and fill both in. `github_repos` names **only the scratch repository**;
+     `reconciler_image` stays empty for now; set `alert_email` to where the alert should go.
    - In `infra/ci-runners`, run `terraform init -backend-config=backend.hcl` and then
      `terraform apply -var-file=ci-runners.tfvars`.
    - Add the key, then delete the `.pem` file and empty the Recycle Bin:
@@ -190,14 +233,15 @@ All of these are the owner's. Nothing in this repository makes them.
      gcloud secrets versions add github-app-private-key --project=<project> --data-file=<path-to-the-.pem>
      ```
 
-8. **Build and push the reconciler image**, from the repository root:
+   - The alert's email channel sends a confirmation message; nothing needs clicking.
+9. **Build and push the reconciler image**, from the repository root:
 
    ```powershell
    gcloud auth configure-docker us-east1-docker.pkg.dev
    ```
 
    ```powershell
-   docker build -t us-east1-docker.pkg.dev/<project>/ci-reconciler/reconciler:<yyyy-mm-dd> infra/ci-runners/reconciler
+   docker build --platform linux/amd64 -t us-east1-docker.pkg.dev/<project>/ci-reconciler/reconciler:<yyyy-mm-dd> infra/ci-runners/reconciler
    ```
 
    ```powershell
@@ -205,18 +249,49 @@ All of these are the owner's. Nothing in this repository makes them.
    ```
 
    The push prints a `sha256:` digest.
-9. **Second apply.** Set `reconciler_image = "us-east1-docker.pkg.dev/<project>/ci-reconciler/reconciler@sha256:<digest>"`
-   and apply again. That creates the reconciler and its schedule.
-10. **Prove it on a scratch private repository.**
-    - Create a private repository in the organization, add it to `github_repos`, and apply.
+10. **Second apply.** Set `reconciler_image = "us-east1-docker.pkg.dev/<project>/ci-reconciler/reconciler@sha256:<digest>"`
+    and apply again. That creates the reconciler and its schedule.
+11. **Prove it on the scratch private repository.**
     - Push a workflow with `runs-on: gcp-ci`. Its steps run `docker run --rm debian:12 true`,
       `sudo apt-get install -y nginx`, `node --version` and `actions/setup-python` with 3.12.
     - Within about three minutes a `ci-runner-…` VM appears in Compute Engine and the job runs green.
     - A minute or two after the job, the VM is gone.
-    - Then take the scratch repository out of `github_repos` and apply.
-11. **After the flip, not before:** set the `CI_RUNNER_LABEL` repository variable to `gcp-ci` (*Settings
-    → Secrets and variables → Actions → Variables*). The next PR's unit tests and secret scan run on
-    `ci-runner-…` runners.
+    - Optional, to see the alert work: apply with `runner_sha256` set to 64 zeros and queue three jobs.
+      Each VM powers off at the checksum; after the third, the reconciler logs "circuit breaker
+      opened" and the email arrives. Put the right value back and apply; the next VM is a probe.
+12. **After the flip, not before:**
+    - Check the repository shows *Private*.
+    - Add this repository to the App's installation (*Only select repositories*), and take the
+      scratch repository off it.
+    - Set `github_repos = ["<this-repository>"]`, without the scratch repository, and apply.
+    - Set the `CI_RUNNER_LABEL` repository variable to `gcp-ci` (*Settings → Secrets and variables →
+      Actions → Variables*). The next PR's unit tests and secret scan run on `ci-runner-…` runners.
+
+## When it alerts
+
+The alert policy "CI runners need attention" emails `alert_email`, at most once an hour, on either
+of two lines from the reconciler:
+
+- **"circuit breaker opened".** VMs kept coming up without their runner ever taking a job:
+  `breaker_failures` (3) in a row, counting both VMs that powered off early (a failed checksum, a
+  failed `apt-get`) and VMs whose runner was not online after `boot_timeout_seconds`. A runner seen
+  online resets the count. Open, the reconciler makes no VM for `breaker_cooloff_minutes` (60), so
+  jobs waiting for `gcp-ci` wait. After that it makes one VM at a time, as a probe, until a runner
+  comes online; a failed probe opens it again. The usual causes are a `runner_sha256` that does not
+  match `runner_version`, an outage at GitHub or Ubuntu's mirrors, or a change in the image family.
+  To watch a boot, read a VM's serial console while it runs:
+
+  ```powershell
+  gcloud compute instances get-serial-port-output <vm> --zone=<zone> --project=<project>
+  ```
+
+  To have CI run meanwhile, delete `CI_RUNNER_LABEL`: the jobs go back to GitHub's runners.
+- **"skipped repositories that are not private".** A repository in `github_repos` is public, so its
+  jobs get no VM. If this repository went public again, follow "If this repository is made public
+  again" below. If it was added before its flip, take it out until then.
+
+The breaker's count is one object, `breaker.json`, in the `<project>-ci-reconciler-state` bucket.
+Deleting it closes the breaker at once.
 
 ## Turning it off
 
@@ -233,12 +308,26 @@ All of these are the owner's. Nothing in this repository makes them.
 - **Everything:** `terraform destroy`, then delete the project. The GitHub App is deleted in its own
   settings.
 
+### If this repository is made public again
+
+Before the visibility changes, in this order:
+
+1. Delete the `CI_RUNNER_LABEL` repository variable.
+2. Pause the schedule (the command above).
+3. Take this repository out of `github_repos` and apply, and out of the App's installation.
+
+The reconciler would skip a public repository anyway, and alert. Do not rely on that alone: a job
+queued for `gcp-ci` before the change can still take a VM that was already up for it.
+
 ## Not verified yet
 
-These hold on paper and in the tests. The proof in step 10 is where each is checked:
+These hold on paper and in the tests. The proof in step 11 is where each is checked:
 
 - **The custom role's permission list** follows Google's list for creating a VM. If a create fails
   with a permission error, the error names the missing permission; add it to `main.tf`.
+- **The alert's log filter** matches the lines Cloud Run writes from the reconciler's JSON output
+  (the optional part of step 11 shows it).
+- **The installation token's Metadata permission** reading a private repository's visibility.
 - **`actions/setup-python` on a self-hosted Ubuntu 26.04 runner.**
 - **The runner's own Node on `PATH`** standing in for the one in GitHub's image.
 - **The 2 to 3 minute boot,** and how often Spot capacity or preemption gets in the way.
