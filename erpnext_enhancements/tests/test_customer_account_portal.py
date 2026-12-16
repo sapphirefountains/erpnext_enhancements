@@ -439,12 +439,18 @@ class TestRouteGuard(unittest.TestCase):
 			for node in tree.body
 			if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "page_renderer"
 		)
+		# The two come first and in this order. A later renderer must not overlap them: the email
+		# campaigns' NewsletterUnsubscribePost (v1.928.0) answers only a POST to an unsubscribe page.
 		self.assertEqual(
-			hooked,
+			hooked[:2],
 			[
 				"erpnext_enhancements.setup.stock_web_forms.UnpublishedStockWebFormPage",
 				"erpnext_enhancements.portals.route_guard.StockPortalRouteGuard",
 			],
+		)
+		self.assertEqual(
+			hooked[2:],
+			["erpnext_enhancements.marketing.email_campaigns.newsletter_guard.NewsletterUnsubscribePost"],
 		)
 
 

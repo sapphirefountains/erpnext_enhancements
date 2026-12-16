@@ -293,6 +293,7 @@ def render_fingerprint(doc):
 def _send(doc, email, subject, html, test):
 	"""Queue (or, for a test, send) one email. Returns what ``frappe.sendmail`` returned: the Email
 	Queue document, or an empty list when frappe would not queue the address."""
+	# The one-click headers go on in headers.add_list_unsubscribe, frappe's make_email_body_message hook.
 	frappe.flags.ee_list_unsubscribe = {"recipient": email, "url": links.one_click_url(email, doc.name)}
 	try:
 		return frappe.sendmail(
@@ -325,50 +326,6 @@ def send_test(doc, user):
 	subject, html = render_for(doc, email, person, consent_value, settings())
 	_send(doc, email, rules.test_subject(subject), html, test=True)
 	return email
-
-
-# --- the hook that adds the one-click headers ----------------------------------------------------
-
-
-class _Unfolded(str):
-	"""A header value written out exactly as given. Python's SMTP policy may fold or encode a long
-	unbroken value, and an encoded ``List-Unsubscribe`` is one no mail provider can read."""
-
-	def __new__(cls, name, value):
-		obj = super().__new__(cls, value)
-		obj.name = name
-		return obj
-
-	def fold(self, *, policy):
-		return f"{self.name}: {self}{policy.linesep}"
-
-
-def add_list_unsubscribe(email):
-	"""``make_email_body_message`` hook: one-click unsubscribe headers on a campaign email.
-
-	frappe's ``email_headers`` cannot set these: it puts ``X-`` in front of every name. So the
-	campaign sets ``frappe.flags.ee_list_unsubscribe`` around its own ``sendmail`` call, and this
-	acts only when that flag is set and the email has exactly that one recipient and no Cc.
-
-	A Bcc does not stop it: frappe adds the Email Account's "always Bcc" address before this runs.
-	A campaign never sends through such an account (``copied_to``), so only *Send a test to me* can
-	arrive here with one, and that copy carries the tester's own link."""
-	wanted = getattr(frappe.flags, "ee_list_unsubscribe", None)
-	if not wanted:
-		return
-	to = [rules.normalize_email(r) for r in (getattr(email, "recipients", None) or [])]
-	if to != [wanted.get("recipient")] or getattr(email, "cc", None):
-		return
-	url = wanted.get("url") or ""
-	if not rules.header_value_ok(url):
-		return
-	for name, value in (
-		("List-Unsubscribe", f"<{url}>"),
-		("List-Unsubscribe-Post", "List-Unsubscribe=One-Click"),
-	):
-		if name in email.msg_root:
-			del email.msg_root[name]
-		email.msg_root[name] = _Unfolded(name, value)
 
 
 # --- the campaign's life --------------------------------------------------------------------------

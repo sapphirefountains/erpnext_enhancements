@@ -650,8 +650,11 @@ extend_doctype_class = {
 
 # Email campaigns (v1.927.0): adds List-Unsubscribe and List-Unsubscribe-Post (RFC 8058) to a campaign
 # email. frappe's email_headers cannot: it puts "X-" in front of every name. Acts only on an email
-# the campaign sender flagged for exactly one recipient; every other email passes untouched.
-make_email_body_message = ["erpnext_enhancements.marketing.email_campaigns.sending.add_list_unsubscribe"]
+# the campaign sender flagged for exactly one recipient, with no Cc or Bcc; every other email passes
+# untouched. frappe runs this for every email the site sends, so it lives in a module that imports
+# only frappe and the pure rules (v1.928.0): an import error there would stop every invoice and
+# password reset, not just campaigns.
+make_email_body_message = ["erpnext_enhancements.marketing.email_campaigns.headers.add_list_unsubscribe"]
 
 # Override standard doctype classes (from task_enhancements)
 override_doctype_class = {
@@ -3051,9 +3054,17 @@ website_route_rules = [
 # /printview; a shared-document link opens /printview?key= signed out). Matches the endpoint after
 # website_route_rules, never raises, and does not overlap the web-form routes above. See
 # portals/route_guard.py.
+#
+# Email campaigns (v1.928.0): a POST that would render another app's `unsubscribe` page (the
+# newsletter app's /unsubscribe) gets a 403. That POST marks Email Group Member rows unsubscribed
+# with no signature check, and a member row unsubscribed in any group refuses the address for every
+# campaign. Campaigns use their own signed /email-preferences page. GET still renders the form; every
+# other request passes after a method check; never raises. See
+# marketing/email_campaigns/newsletter_guard.py.
 page_renderer = [
 	"erpnext_enhancements.setup.stock_web_forms.UnpublishedStockWebFormPage",
 	"erpnext_enhancements.portals.route_guard.StockPortalRouteGuard",
+	"erpnext_enhancements.marketing.email_campaigns.newsletter_guard.NewsletterUnsubscribePost",
 ]
 website_clear_cache = ["erpnext_enhancements.setup.stock_web_forms.clear_route_cache"]
 
@@ -4035,6 +4046,15 @@ override_whitelisted_methods = {
 	# sealed in before_request (project_revenue.seal_original), as fieldlevel_read's are. See
 	# erpnext_enhancements/project_revenue.py.
 	"erpnext.projects.doctype.project.costing.project_costing.get_project_costing": "erpnext_enhancements.project_revenue.get_project_costing",
+	# Email campaigns (v1.928.0): the newsletter app's own sign-up, refused for everyone. Its guest
+	# `subscribe` emails "Confirm Your Email" to any address with no approval, and the link's
+	# `confirm_subscription` adds the address to any Email Group named, creating it if missing. With
+	# re-approval, a stranger joining a sending campaign's group would pause it at every run.
+	# Campaigns go to existing relationships only; no sign-up form uses these (prod has no Email
+	# Group). The originals are sealed in before_request (newsletter_guard.seal_originals). See
+	# marketing/email_campaigns/newsletter_guard.py.
+	"newsletter.newsletter.doctype.newsletter.newsletter.subscribe": "erpnext_enhancements.marketing.email_campaigns.newsletter_guard.subscribe",
+	"newsletter.newsletter.doctype.newsletter.newsletter.confirm_subscription": "erpnext_enhancements.marketing.email_campaigns.newsletter_guard.confirm_subscription",
 	# Field references in read requests (v1.835.0): a list, count, value, search, next-record,
 	# number-card, chart or calendar request that names a field the caller cannot read at its permlevel, in
 	# filters / or_filters / order_by / group_by / an aggregate, is refused with a plain permission
@@ -4111,6 +4131,11 @@ before_request = [
 	# above is the only way in under any dotted name. Never raises. See
 	# project_revenue.seal_original.
 	"erpnext_enhancements.project_revenue.seal_original",
+	# Email campaigns (v1.928.0): the same seal for the newsletter app's subscribe and
+	# confirm_subscription, so the refusing overrides above are the only way in under any dotted name.
+	# A site without the newsletter app has nothing to seal. Never raises. See
+	# marketing/email_campaigns/newsletter_guard.py.
+	"erpnext_enhancements.marketing.email_campaigns.newsletter_guard.seal_originals",
 	# The runtime monkeypatches (see the bottom of this file), applied here too: v16 serves hooks from
 	# the redis cache and imports this file only on a miss, so a worker that never misses would run
 	# without them. Idempotent and cheap; never raises (2026-10-01).

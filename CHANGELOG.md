@@ -386,6 +386,29 @@ package. Not run on a bench, and no email of any kind was sent while building it
   - **Audiences can no longer be deleted, nor their groups renamed or merged, while a campaign is
     Paused** or approved to resume (`audiences.unsent_campaigns`), and a paused campaign's groups can be
     filled by hand so its list is current before it is approved again.
+- **Seventh round: review fixes.**
+  - **The newsletter app's own sign-up is refused** (`newsletter_guard.subscribe` and
+    `confirm_subscription`, in `override_whitelisted_methods`). Its guest `subscribe` emailed "Confirm Your
+    Email" to any address with no approval, and the link's `confirm_subscription` added the address to
+    any Email Group named, creating the group if missing. With re-approval, a stranger joining a sending
+    campaign's group would pause it at every run. The originals are taken off frappe's whitelist in
+    `before_request` (`newsletter_guard.seal_originals`), because frappe's whitelist matches the function
+    object and an importing module would serve them under another name. Neither stand-in is
+    guest-callable. No sign-up form uses them: prod had no Email Group on 2026-12-15.
+  - **A POST to the newsletter app's `/unsubscribe` page is answered 403**
+    (`newsletter_guard.NewsletterUnsubscribePost`, a `page_renderer`). It marked Email Group Member rows
+    unsubscribed with no signature, and a member row unsubscribed in any group refuses the address for
+    every campaign, so anyone could take any address off all of them. The match follows frappe's own
+    `TemplatePage`, so `/unsubscribe/` and `/unsubscribe.html` are caught; GET still shows the form.
+    Campaigns use their signed `/email-preferences` page.
+  - **The one-click header hook moved to `headers.py`**, which imports only frappe and `rules`. frappe
+    runs `make_email_body_message` for every email the site sends and its queue catches nothing an
+    import error there would raise, so `sending.py`'s nine imports put every invoice and password reset
+    behind the campaign package. The suite fails if `headers.py` imports anything else from it.
+  - **A test send copied to an "Always BCC" mailbox goes without the one-click headers.** That copy is
+    the same message, and pressing its Unsubscribe button would have marked the tester unsubscribed by
+    one-click, which staff cannot undo. The hook now adds the headers only to an email with no Cc and
+    no Bcc. Campaign sends are unchanged, because a campaign never sends through such an account.
 
 ## [1.927.0] - 2026-12-15
 
