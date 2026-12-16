@@ -163,8 +163,15 @@ run. Only members who would receive the campaign count, so marking someone unsub
 a change. A save cannot change who added a member (`audiences.keep_member_owner`, on every Email Group
 Member) or who created an audience: frappe writes `owner` from the request on an update, and a
 row handed to a colleague and saved once more by someone else would name neither of the people who
-decided it. **An audience is not deleted while a campaign that has not finished sending sends to its
-group** (Draft, Approved or Sending): the group and the people in it would
+decided it. *Fill Email Group* is refused while a campaign is sending to the group: the people it
+adds would go out with the next run carrying whoever pressed it, and a fill by that campaign's approver
+would stop the campaign for good (*Check list* still answers). **An Email Group that a campaign not yet
+finished sends to, or that an audience fills, cannot be renamed or merged** (`audiences.keep_campaign_groups`,
+`before_rename` on Email Group): frappe moves every member of a merged group into the other with no
+validate and keeps who added each, so a sign-up list merged into a sending campaign's group would go
+out with its next run unseen, and a renamed audience group can no longer be filled. **An audience is
+not deleted while a campaign that has not finished sending sends to its group** (Draft, Approved or
+Sending): the group and the people in it would
 stay, with the recipe and its editors gone from the approval. Remove the group from the campaign
 first, or delete the audience once the campaign is sent or stopped. Newsletter Manager and System Manager
 make and fill audiences; Marketing Manager can read them. A recipe that can find nobody (no Account
@@ -358,6 +365,16 @@ None of these is done by this change.
   and re-reads the campaign before it checks anything; a save that comes after it waits for the
   lock, finds *Sending*, and is refused. Each ten-minute run compares the fingerprint again and
   stops the campaign if the content no longer matches.
+- **The approval covers a recipe, not the records it reads.** Who a recipe finds depends on
+  Contacts, Leads, Accounts, maintenance contracts, Projects and Opportunities, which many people edit,
+  and nothing records who made a record match a recipe. So an approver who, after approving, creates a
+  Lead or changes a matching Contact's address and then presses *Start sending* sends to that person,
+  and the refill puts the audience's creator and last editor on them, not the approver. The same holds
+  for anyone's edits before the approval. What there is: the *Start sending* note on the timeline says
+  how many people the refill added and removed, and each Contact and Lead keeps its own history.
+  Sending a campaign back for approval whenever the refill adds someone was considered and not built:
+  the same approver could approve it again, so it would not stop this, and it would send back every
+  campaign approved before its audience was first filled.
 - **Start sending and every run check the approver again.** Approving refuses anyone who wrote or
   last saved one of the campaign's audiences, or added or changed people in one of its Email Groups;
   nothing stops them doing either afterwards. So the same check is asked again of the person who

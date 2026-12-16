@@ -704,6 +704,13 @@ doc_events = {
 	"Email Group Member": {
 		"validate": "erpnext_enhancements.marketing.email_campaigns.audiences.keep_member_owner",
 	},
+	# Email campaigns (v1.928.0): an Email Group a campaign not yet finished sends to, or an audience
+	# fills, is never renamed or merged. A merge moves every member into the other group with
+	# frappe.db.set_value and no validate, so a sign-up list merged into a sending campaign's group
+	# would go out with its next run, invisible to the approval and to member_editors.
+	"Email Group": {
+		"before_rename": "erpnext_enhancements.marketing.email_campaigns.audiences.keep_campaign_groups",
+	},
 	"Quotation": {
 		"on_change": "erpnext_enhancements.task_enhancements.auto_close.on_change",
 		# v1.827.0: a quote made ERPNext's way (Create > Quotation sets `opportunity`) also names its
