@@ -1,0 +1,18 @@
+# Copy to ci-runners.tfvars (git-ignored) and fill in. Nothing here is a secret: the GitHub App's
+# private key goes into Secret Manager by hand (README.md, owner step 8), never into this file.
+
+project_id    = "<runners-project-id>"
+github_org    = "<github-organization>"
+github_app_id = "<the GitHub App's client ID>"
+
+# Before the flip: ONLY the scratch private repository the runners are proven on (owner step 11).
+# This repository goes in only after it is private (owner step 12), never before.
+github_repos = ["<scratch-private-repository>"]
+
+# Where the alert goes when the circuit breaker opens or a watched repository is not private.
+# An address belongs here, in the git-ignored copy, and never in a committed file.
+alert_email = "<an address that is read>"
+
+# Empty for the first apply. After pushing the image (README.md, owner step 9), set it by digest:
+# reconciler_image = "us-east1-docker.pkg.dev/<runners-project-id>/ci-reconciler/reconciler@sha256:<digest>"
+reconciler_image = ""

@@ -2033,6 +2033,10 @@ doc_events = {
 			# moved; a chosen profile is applied even over a layer the person arranged, a Role
 			# Profile change is not. Never raises (setup/dock_profiles.py).
 			"erpnext_enhancements.setup.dock_profiles.on_user_update",
+			# Email capture (v1.928.0): disabling a User ends their kept-logged Gmail threads, as
+			# turning capture off does, so re-enabling the account does not quietly resume them.
+			# Never raises (crm_enhancements/email_capture.py on_user_update).
+			"erpnext_enhancements.crm_enhancements.email_capture.on_user_update",
 		],
 		# Flow guard (v1.836.0): a Flow User or Studio User role this save adds is taken off while
 		# ERPNext Enhancements Settings > Allow Frappe Flow and Studio User is off (the default).
@@ -4096,7 +4100,11 @@ before_request = [
 	# `oauth_registration_redirect_allowlist`), with hourly limits per client address (10 refused requests, 60 accepted registrations). A refusal
 	# ends the request with a 400/429 JSON body in RFC 7591's error shape; site config
 	# `oauth_registration_guard: 0` turns it off. Every other request returns after a method check
-	# and a string test and never raises. See oauth_registration.py.
+	# and a string test and never raises. It also refuses a registration whose software_id
+	# contains `kremio` (v1.930.2), in any spelling the column's collation equates (case, accents,
+	# width; checked in Python and again in MariaDB): Kremio Connect finds the app's own OAuth
+	# client by that id, newest first, so a self-registered client under it would take its place.
+	# See oauth_registration.py.
 	"erpnext_enhancements.oauth_registration.guard_registration",
 	# Kremio's MCP stays off (v1.914.0): a 404 for any request that would run a whitelisted
 	# function under kremio_connect.mcp (the MCP endpoint kremio_connect.mcp.handle, and

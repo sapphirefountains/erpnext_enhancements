@@ -47,6 +47,22 @@ Things this module is careful about:
 * **No Email Account on a captured Communication.** Frappe makes a Contact for every unknown
   address when the Communication's Email Account has ``create_contact`` ticked, and the site's only
   account has it ticked. With no account, it never can.
+* **Keeping a thread logged (v1.928.0) adds no second way in.** A watched thread's new emails go
+  through :func:`log_thread`, with its skip rules and its read checks, to where the person's newest
+  capture on the thread went (:func:`_watch_destination`). The add-on sends no Account or record
+  for it. Anything that would make a re-log wrong ends the watch first: an undo or a deleted email
+  (else the email would come straight back), the person's or a System Manager's off switch, their
+  User being disabled, a refusal at log time, and an email that fails to land (:func:`log_watched`).
+* **An email taken out of ERPNext stays out of every watch.** A colleague may keep the same
+  conversation logged from their own mailbox, under another Gmail thread ID, and to their watch the
+  removed email is simply new. So every removal (an undo, a deleted Captured Email, a deleted
+  Communication) records the Message-ID as a **Withdrawn Email** (:func:`withdraw`), a watched log
+  skips it, and only an explicit **Log** brings it back, which clears the record.
+* **The hourly check (v1.929.0) is the add-on's, not the server's.** An Apps Script trigger runs as
+  the person, reads their kept-logged threads with their own Gmail grant, and calls the same
+  endpoint with their own ID token. The server asks Google for nothing and holds no mailbox access.
+  It is off until Email Capture Settings' **Check Kept-Logged Threads Every Hour** is ticked:
+  :func:`watched_threads` gives the trigger no threads and :func:`log_watched` refuses its logs.
 * **Nothing is queued.** Each log happens inside the click's own request, so the deploy's Redis
   FLUSHDB cannot lose one. Attachments arrive one per request, after the messages, because a request
   body is capped at the site's ``max_file_size`` (25 MB by default) and base64 makes a file a third
@@ -60,13 +76,15 @@ import binascii
 
 import frappe
 from frappe import _
-from frappe.utils import cint
+from frappe.utils import cint, now_datetime
 
 from erpnext_enhancements.crm_enhancements import email_capture_rules as rules
 
 SETTINGS = "Email Capture Settings"
 CAPTURED = "Captured Email"
 CAPTURE_USER = "Email Capture User"
+WATCHED = "Watched Email Thread"
+WITHDRAWN = "Withdrawn Email"
 SOURCE_ADDON = "Gmail add-on"
 TARGET_DOCTYPES = ("Opportunity", "Project")
 MB = 1024 * 1024
@@ -78,6 +96,20 @@ MAX_MESSAGES = 100
 HEADER_LIMIT = 4000
 #: How many open records of one Account are offered.
 MAX_RECORDS = 50
+#: Most of one Account's records read per DocType for the record picker. The largest Account on prod
+#: had 31 Opportunities and 20 Projects on 2026-12-15.
+ACCOUNT_RECORD_CAP = 500
+#: Most records one answer of the record picker lists. Past that the person searches.
+PICKER_LIMIT = 25
+
+
+def log_failure(title):
+	"""Log the exception being handled, without its frames' variables. Given no message, frappe's
+	``log_error`` logs ``get_traceback(with_context=True)`` (16.63.2), which in developer mode adds every
+	frame's variables; on the capture path those are the emails themselves (``m``, ``messages``,
+	``payload``: subjects, addresses, bodies). Every Error Log written by email capture goes through
+	here; a test fails the build on a ``log_error`` call that does not."""
+	frappe.log_error(title=title, message=frappe.get_traceback(with_context=False) or title)
 
 
 class CaptureRefused(Exception):
@@ -110,6 +142,9 @@ def load_config():
 		or list(rules.DEFAULT_GENERIC_DOMAINS),
 		max_file_bytes=max(1, max_file_mb) * MB,
 		max_message_bytes=max(1, max_message_mb) * MB,
+		# v1.929.0. A Check added to a Single reads 0 on a site where it was never saved, which is
+		# the default wanted here, so it needs no backfill.
+		watch_hourly=bool(cint(s.get("watch_hourly"))),
 	)
 
 
@@ -309,6 +344,70 @@ def accounts_at_domain(domain):
 	return [r[0] for r in rows]
 
 
+def account_projects(account):
+	"""``{Project: Opportunity or None}``: every Project that is the Account's.
+
+	A Project is the Account's when its ``customer`` is the Account, or when it was made from one of
+	the Account's Opportunities. The value names that Opportunity when the Project was reached only
+	through it, so the panel can say so. On 2026-12-15, 22 Projects on prod were reached that way
+	only: 21 named another Account as their customer (2 of them Active) and one named none.
+
+	The two links (the Opportunity's ``custom_created_project``, the Project's
+	``custom_opportunity``) are plain editable Link fields, so one alone proves little: anyone who can
+	write one of this Account's Opportunities could point it at another Account's Project. So a
+	Project with a ``customer`` of its own counts through an Opportunity only when **both** links
+	agree; a Project with no customer counts through either. On 2026-12-15, 20 of the 21 with
+	another customer had both links agreeing; the one dropped was an Active Service job named only by
+	its own ``custom_opportunity``.
+
+	An ownership answer, not a listing: it reads without the person's permissions, and every caller
+	shows or writes only what :func:`can_read` or ``frappe.get_list`` then allows."""
+	out = {}
+	if not account:
+		return out
+	for name in frappe.get_all(
+		"Project", filters={"customer": account}, pluck="name", limit=ACCOUNT_RECORD_CAP
+	):
+		out[name] = None
+	created = frappe.db.has_column("Opportunity", "custom_created_project")
+	linked = frappe.db.has_column("Project", "custom_opportunity")
+	opportunities = frappe.get_all(
+		"Opportunity",
+		filters={"opportunity_from": "Customer", "party_name": account},
+		fields=["name", "custom_created_project"] if created else ["name"],
+		limit=ACCOUNT_RECORD_CAP,
+	)
+	if not opportunities:
+		return out
+	# Project -> the Opportunity of this Account that names it.
+	forward = {}
+	for row in opportunities:
+		if created and row.get("custom_created_project"):
+			forward.setdefault(row.get("custom_created_project"), row.get("name"))
+	fields = ["name", "customer"] + (["custom_opportunity"] if linked else [])
+	rows = []
+	if forward:
+		rows += frappe.get_all(
+			"Project", filters={"name": ["in", list(forward)]}, fields=fields, limit=ACCOUNT_RECORD_CAP
+		)
+	if linked:
+		rows += frappe.get_all(
+			"Project",
+			filters={"custom_opportunity": ["in", [row.get("name") for row in opportunities]]},
+			fields=fields,
+			limit=ACCOUNT_RECORD_CAP,
+		)
+	for row in rows:
+		name, back = row.get("name"), row.get("custom_opportunity") if linked else None
+		if not name or name in out:
+			continue
+		if not row.get("customer"):
+			out[name] = forward.get(name) or back
+		elif forward.get(name) and forward.get(name) == back:
+			out[name] = back
+	return out
+
+
 def account_records(account):
 	"""The Account's Opportunities and Projects that count as open, as candidate dicts."""
 	out = []
@@ -332,9 +431,12 @@ def account_records(account):
 				"title": row.title or row.name,
 			}
 		)
+	projects = account_projects(account)
+	if not projects:
+		return out
 	for row in frappe.get_all(
 		"Project",
-		filters={"customer": account, "status": ["in", list(rules.OPEN_PROJECT_STATUSES)]},
+		filters={"name": ["in", list(projects)], "status": ["in", list(rules.OPEN_PROJECT_STATUSES)]},
 		fields=["name", "status", "project_name"],
 		order_by="modified desc",
 		limit=MAX_RECORDS,
@@ -346,19 +448,152 @@ def account_records(account):
 				"status": row.status,
 				"contact_person": None,
 				"title": row.project_name or row.name,
+				"via": projects.get(row.name),
 			}
 		)
 	return out
 
 
+def _readable_via(records, user):
+	"""Blank each record's ``via`` (the Opportunity a Project was reached through) that ``user``
+	cannot read, so the panel never shows an Opportunity's name to someone who may not open it."""
+	allowed = {}
+	for record in records:
+		via = record.get("via")
+		if via:
+			if via not in allowed:
+				allowed[via] = can_read("Opportunity", via, user)
+			if not allowed[via]:
+				record["via"] = None
+	return records
+
+
 def target_belongs(doctype, name, account):
-	"""Whether the Opportunity or Project is the Account's."""
+	"""Whether the Opportunity or Project is the Account's (:func:`account_projects` for a Project)."""
+	if not name or not account:
+		return False
 	if doctype == "Opportunity":
 		row = frappe.db.get_value("Opportunity", name, ["opportunity_from", "party_name"], as_dict=True)
 		return bool(row) and row.opportunity_from == "Customer" and row.party_name == account
 	if doctype == "Project":
-		return frappe.db.get_value("Project", name, "customer") == account
+		if frappe.db.get_value("Project", name, "customer") == account:
+			return True
+		return name in account_projects(account)
 	return False
+
+
+def _picker_opportunities(account):
+	"""The Account's Opportunities the person may read, for the record picker. ``frappe.get_list``
+	applies their permissions (it runs as the add-on's person)."""
+	return [
+		{
+			"doctype": "Opportunity",
+			"name": row.get("name"),
+			"status": row.get("status"),
+			"title": row.get("title") or row.get("name"),
+			"modified": str(row.get("modified") or ""),
+		}
+		for row in frappe.get_list(
+			"Opportunity",
+			filters={"opportunity_from": "Customer", "party_name": account},
+			fields=["name", "status", "title", "modified"],
+			order_by="modified desc",
+			limit_page_length=ACCOUNT_RECORD_CAP,
+		)
+	]
+
+
+def _picker_projects(account):
+	"""The Account's Projects (:func:`account_projects`) the person may read, for the record picker.
+	The former number (``custom_former_name``, kept by the SRV-/EVT- rename) is searchable too, so
+	a PRJ- number someone remembers still finds the job."""
+	projects = account_projects(account)
+	if not projects:
+		return []
+	fields = ["name", "status", "project_name", "project_type", "modified"]
+	former = frappe.db.has_column("Project", "custom_former_name")
+	if former:
+		fields.append("custom_former_name")
+	return [
+		{
+			"doctype": "Project",
+			"name": row.get("name"),
+			"status": row.get("status"),
+			"title": row.get("project_name") or row.get("name"),
+			"project_type": row.get("project_type"),
+			"former_name": row.get("custom_former_name") if former else None,
+			"via": projects.get(row.get("name")),
+			"modified": str(row.get("modified") or ""),
+		}
+		for row in frappe.get_list(
+			"Project",
+			filters={"name": ["in", list(projects)]},
+			fields=fields,
+			order_by="modified desc",
+			limit_page_length=ACCOUNT_RECORD_CAP,
+		)
+	]
+
+
+def list_records(user, account, kind, query=None, include_closed=False):
+	"""The add-on's ``records``: one Account's Opportunities, Projects, Service jobs or Events for the
+	record picker, open ones first, closed ones only when asked, at most :data:`PICKER_LIMIT`.
+
+	Read-only, like ``lookup``. The Account must be one the person can read. The records are read
+	with ``frappe.get_list`` as the person, so one they cannot read is never listed or counted, and
+	each record on the page is checked once more with :func:`can_read`, which also runs the
+	DocTypes' ``has_permission`` hooks. A DocType the person cannot read at all is left out rather
+	than refused, so "Any type" still lists the other."""
+	if not is_opted_in(user):
+		raise CaptureRefused("opt_in", _("Turn on email capture for yourself first."))
+	if not account or not isinstance(account, str):
+		raise CaptureRefused("bad_request", _("Pick an Account first."))
+	if not isinstance(kind, str) or kind not in rules.RECORD_KINDS:
+		raise CaptureRefused("bad_request", _("Pick a type of record."))
+	if not can_read("Customer", account, user):
+		raise CaptureRefused("permission", _("You cannot open that Account."))
+	query = rules.clean_search(query)
+	include_closed = bool(cint(include_closed))
+	records = []
+	if kind in ("all", "opportunity") and frappe.has_permission("Opportunity", "read", user=user):
+		records += _picker_opportunities(account)
+	if kind != "opportunity" and frappe.has_permission("Project", "read", user=user):
+		records += _picker_projects(account)
+	listing = rules.picker_listing(records, kind, query, include_closed, PICKER_LIMIT)
+	return {
+		"ok": True,
+		"kind": kind,
+		"query": query,
+		"include_closed": include_closed,
+		"items": _readable_via(
+			[
+				{
+					"doctype": r["doctype"],
+					"name": r["name"],
+					"status": r.get("status"),
+					"title": r.get("title"),
+					"via": r.get("via"),
+					"open": rules.is_open(r),
+				}
+				for r in listing["items"]
+				if can_read(r["doctype"], r["name"], user)
+			],
+			user,
+		),
+		"more": listing["more"],
+		"open_count": listing["open_count"],
+		"closed_count": listing["closed_count"],
+	}
+
+
+def record_summary(doctype, name):
+	"""``{"title", "status"}`` of one Opportunity or Project, for a proposal that is not open (a
+	subject tag or an earlier capture can name a closed record). Read only after :func:`can_read`."""
+	field = {"Opportunity": "title", "Project": "project_name"}.get(doctype)
+	if not field:
+		return {}
+	row = frappe.db.get_value(doctype, name, ["status", field], as_dict=True) or {}
+	return {"title": row.get(field) or name, "status": row.get("status")}
 
 
 def titles(doctype, names):
@@ -535,6 +770,10 @@ def analyse(user, cfg, thread_id, messages, account=None):
 			if skip:
 				state.update(state="skip", reason=skip)
 		states.append(state)
+	withdrawn = withdrawn_ids([s["message_id"] for s in states if s["state"] == "new"])
+	for state in states:
+		if state["state"] == "new" and state["message_id"] in withdrawn:
+			state["withdrawn"] = True
 	result = frappe._dict(skip=reason, states=states, existing=existing, staff=staff)
 	if reason:
 		return result
@@ -619,6 +858,10 @@ def describe(user, cfg, thread_id, messages, account=None):
 		return {"ok": True, "opted_in": False, "status": "opt_in", "can_opt_in": can_turn_on(user)}
 	if account is not None and not isinstance(account, str):
 		raise CaptureRefused("bad_request", _("The Account was not readable."))
+	watch = watch_state(user, thread_id)
+	if not account and watch and watch["account"]:
+		# A kept-logged thread shows where its new emails go, not what its addresses match today.
+		account = watch["account"]["name"]
 	a = analyse(user, cfg, thread_id, messages, account=account or None)
 	states = a.states
 	for m, state in zip(messages, states, strict=True):
@@ -632,9 +875,13 @@ def describe(user, cfg, thread_id, messages, account=None):
 		"opted_in": True,
 		"messages": states,
 		"new_count": sum(1 for s in states if s["state"] == "new"),
+		# Taken out of ERPNext earlier: Log brings them back; keeping the thread logged does not.
+		"withdrawn_count": sum(1 for s in states if s.get("withdrawn")),
 		"logged_count": sum(1 for s in states if s["state"] == "logged"),
 		"mine_count": sum(1 for s in states if s.get("mine")),
 		"caps": {"max_file_bytes": cfg.max_file_bytes, "max_message_bytes": cfg.max_message_bytes},
+		"watch": watch,
+		"hourly": bool(cfg.get("watch_hourly")),
 	}
 	if a.skip:
 		out.update(status="skip", reason=a.skip)
@@ -648,14 +895,41 @@ def describe(user, cfg, thread_id, messages, account=None):
 		if a.suggestion
 		else None,
 		contacts=[{"name": n, "title": t} for n, t in titles("Contact", a.contacts).items()],
-		targets=[{k: c[k] for k in ("doctype", "name", "status", "title")} for c in a.candidates],
-		proposed=(
-			{"doctype": a.proposal["target"][0], "name": a.proposal["target"][1], "how": a.proposal["how"]}
-			if a.proposal["target"]
-			else None
+		targets=_readable_via(
+			[
+				{
+					"doctype": c["doctype"],
+					"name": c["name"],
+					"status": c["status"],
+					"title": c["title"],
+					"via": c.get("via"),
+				}
+				for c in a.candidates
+			],
+			user,
 		),
+		proposed=_proposed(a),
 	)
 	return out
+
+
+def _proposed(a):
+	"""The proposal for the panel, with its title and status. A subject tag or an earlier capture can
+	name a closed record, which is not among the open candidates, so the panel would otherwise have
+	nothing to show for it (before v1.927.0 it fell back to "The Account only" without a word)."""
+	if not a.proposal["target"]:
+		return None
+	doctype, name = a.proposal["target"]
+	known = next((c for c in a.candidates if c["doctype"] == doctype and c["name"] == name), None)
+	if known is None:
+		known = record_summary(doctype, name)
+	return {
+		"doctype": doctype,
+		"name": name,
+		"how": a.proposal["how"],
+		"title": known.get("title") or name,
+		"status": known.get("status"),
+	}
 
 
 # --- landing ---------------------------------------------------------------------------------
@@ -691,10 +965,12 @@ def _links(account, contacts, target):
 	return links
 
 
-def log_thread(user, cfg, thread_id, messages, account, target=None):
+def log_thread(user, cfg, thread_id, messages, account, target=None, watched=False):
 	"""The add-on's ``log``: land every new message of the thread on the Account (and target).
 
-	Returns per message what happened, and the attachments the add-on may now upload."""
+	Returns per message what happened, and the attachments the add-on may now upload. A person's
+	**Log** brings back an email taken out of ERPNext earlier (a Withdrawn Email) and clears that
+	record; a ``watched`` log (:func:`log_watched`) leaves it out."""
 	if not is_opted_in(user):
 		raise CaptureRefused("opt_in", _("Turn on email capture for yourself first."))
 	if not account or not isinstance(account, str):
@@ -711,6 +987,9 @@ def log_thread(user, cfg, thread_id, messages, account, target=None):
 		if state["state"] != "new":
 			results.append(dict(state))
 			continue
+		if watched and state.get("withdrawn"):
+			results.append(dict(state, state="skip", reason="withdrawn"))
+			continue
 		frappe.db.savepoint("email_capture_message")
 		try:
 			landed = _land_message(user, cfg, thread_id, m, account, chosen, links, a.staff)
@@ -720,10 +999,12 @@ def log_thread(user, cfg, thread_id, messages, account, target=None):
 			continue
 		except Exception:
 			frappe.db.rollback(save_point="email_capture_message")
-			frappe.log_error(title="Email capture: a message could not be logged")
+			log_failure("Email capture: a message could not be logged")
 			results.append({"message_id": m["message_id"], "state": "error", "reason": "failed"})
 			continue
 		results.append(landed)
+	if not watched:
+		_unwithdraw([r["message_id"] for r in results if r.get("state") == "landed"])
 	return {
 		"ok": True,
 		"results": results,
@@ -968,7 +1249,7 @@ def _owned_rows(user, message_ids):
 	return frappe.get_all(
 		CAPTURED,
 		filters={"message_id": ["in", ids], "captured_by": user},
-		fields=["name", "account", "communication"],
+		fields=["name", "account", "communication", "gmail_thread_id"],
 	)
 
 
@@ -977,8 +1258,13 @@ def undo(user, message_ids):
 	and the Communication's files, with no copy left in Deleted Document. Only rows this person logged
 	are found (:func:`_owned_rows`), which is the permission check, so the delete itself skips it."""
 	message_ids = _message_ids(message_ids)
+	rows = _owned_rows(user, message_ids)
+	# An undone email is new again to the thread, so a watch on it would log it straight back.
+	# Captured Email.after_delete stops it too; doing it here first lets the panel say so.
+	threads = sorted({r.gmail_thread_id for r in rows if r.get("gmail_thread_id")})
+	stopped = stop_watching({"user": user, "gmail_thread_id": ["in", threads]}) if threads else 0
 	removed = 0
-	for row in _owned_rows(user, message_ids):
+	for row in rows:
 		frappe.delete_doc(
 			CAPTURED,
 			row.name,
@@ -987,7 +1273,12 @@ def undo(user, message_ids):
 			flags={"delete_permanently": True},
 		)
 		removed += 1
-	return {"ok": True, "removed": removed}
+	return {
+		"ok": True,
+		"removed": removed,
+		"stopped_watching": stopped,
+		"remaining_watches": _watch_count(user) if stopped else None,
+	}
 
 
 def move(user, message_ids, target):
@@ -1042,7 +1333,7 @@ def move_choices(user, captured_name):
 	]
 
 
-def mine(user, limit=25):
+def mine(user, limit=25, cfg=None):
 	"""This person's most recent captures, for the add-on's home card."""
 	rows = frappe.get_all(
 		CAPTURED,
@@ -1062,6 +1353,13 @@ def mine(user, limit=25):
 	)
 	names = titles("Customer", {r.account for r in rows if r.account})
 	opted_in = is_opted_in(user)
+	watching = frappe.get_all(
+		WATCHED,
+		filters={"user": user},
+		fields=["name", "gmail_thread_id", "subject", "last_logged", "logged_count"],
+		order_by="creation desc",
+		limit=rules.MAX_WATCHES,
+	)
 	return {
 		"ok": True,
 		"opted_in": opted_in,
@@ -1069,6 +1367,18 @@ def mine(user, limit=25):
 		"items": [
 			dict(r, account_title=names.get(r.account), communication_date=str(r.communication_date or ""))
 			for r in rows
+		],
+		"hourly": bool(cfg and cfg.get("watch_hourly")),
+		"watching": [
+			{
+				"name": w.name,
+				# The home card's Stop also takes the thread off the add-on's hourly list (v1.929.0).
+				"thread_id": w.gmail_thread_id or "",
+				"subject": w.subject or "",
+				"last_logged": str(w.last_logged or ""),
+				"logged_count": cint(w.logged_count),
+			}
+			for w in watching
 		],
 	}
 
@@ -1087,6 +1397,362 @@ def search_accounts(user, query):
 		limit_page_length=10,
 	)
 	return {"ok": True, "items": [{"name": r.name, "title": r.customer_name or r.name} for r in rows]}
+
+
+# --- keeping a thread logged (v1.928.0) --------------------------------------------------------
+
+
+def _watch_row(user, thread_id):
+	"""This person's watch on ``thread_id``, or None."""
+	if not thread_id:
+		return None
+	return frappe.db.get_value(
+		WATCHED,
+		{"name": rules.watch_name(user, thread_id), "user": user},
+		["name", "logged_count", "last_logged"],
+		as_dict=True,
+	)
+
+
+def _watch_destination(user, thread_id):
+	"""Where a watched thread's new emails go: where this person's newest capture on it went.
+
+	``{"account": ..., "target": {"doctype", "name"} or None}``, or None when nothing of the thread
+	that this person logged is left. Read without a permission check; every caller checks what it
+	shows, and :func:`log_thread` checks the Account and the record again before it writes."""
+	if not thread_id:
+		return None
+	rows = frappe.get_all(
+		CAPTURED,
+		filters={"captured_by": user, "gmail_thread_id": thread_id},
+		fields=["account", "target_doctype", "target_name"],
+		order_by="creation desc",
+		limit=1,
+	)
+	if not rows or not rows[0].account:
+		return None
+	row = rows[0]
+	target = None
+	if row.target_doctype in TARGET_DOCTYPES and row.target_name:
+		target = {"doctype": row.target_doctype, "name": row.target_name}
+	return {"account": row.account, "target": target}
+
+
+def watch_state(user, thread_id):
+	"""The panel's view of this person's watch on the thread, or None when there is none.
+
+	``account`` and ``target`` are where new emails go, and only when the person can still open
+	them; a watch they can no longer follow still shows, so it can still be stopped. ``reachable``
+	says whether a new email could be logged there now: the person can open the Account and the
+	record, and the record is still the Account's (what :func:`log_thread` checks). While it is not,
+	the add-on sends no bodies: :func:`log_thread` would refuse them."""
+	row = _watch_row(user, thread_id)
+	if not row:
+		return None
+	out = {
+		"name": row.name,
+		"logged_count": cint(row.logged_count),
+		"last_logged": str(row.last_logged or ""),
+		"account": None,
+		"target": None,
+		"reachable": False,
+	}
+	where = _watch_destination(user, thread_id)
+	if where and can_read("Customer", where["account"], user):
+		out["account"] = {
+			"name": where["account"],
+			"title": titles("Customer", {where["account"]}).get(where["account"]),
+		}
+		target = where["target"]
+		if not target:
+			out["reachable"] = True  # kept logged to the Account alone
+		elif can_read(target["doctype"], target["name"], user) and target_belongs(
+			target["doctype"], target["name"], where["account"]
+		):
+			# A closed record (Lost, Closed Won, Completed...) still takes new emails on open, as Log
+			# would; the card says it is closed, so the person can Stop if the thread should not follow
+			# it. The hourly check skips it (:func:`log_watched`).
+			status, is_open = _record_state(target)
+			out["target"] = dict(target, status=status, open=is_open)
+			out["reachable"] = True
+	return out
+
+
+def _record_state(target):
+	"""``(status, open)`` of a watch's record, by the test the card's "closed" uses
+	(:func:`rules.is_open`). Read only after :func:`can_read`."""
+	status = record_summary(target["doctype"], target["name"]).get("status")
+	return status, rules.is_open(dict(target, status=status))
+
+
+def watch(user, thread_id, subject=None):
+	"""Keep logging this thread's new emails for this person, to where their newest capture on it went.
+
+	Needs one email of the thread that this person logged, which is also what says where new ones
+	go. Asking twice is the same as asking once."""
+	if not is_opted_in(user):
+		raise CaptureRefused("opt_in", _("Turn on email capture for yourself first."))
+	thread_id = _thread_id(thread_id)
+	if not thread_id:
+		raise CaptureRefused("bad_request", _("The thread was not readable."))
+	if _watch_row(user, thread_id):
+		return {"ok": True, "watching": True}
+	if not _watch_destination(user, thread_id):
+		raise CaptureRefused(
+			"not_logged",
+			_("Log an email of this thread first. New ones then follow it to the same place."),
+		)
+	if _watch_count(user) >= rules.MAX_WATCHES:
+		raise CaptureRefused(
+			"too_many",
+			_("You are keeping {0} threads logged, the most there can be. Stop one first.").format(
+				rules.MAX_WATCHES
+			),
+		)
+	doc = frappe.get_doc(
+		{
+			"doctype": WATCHED,
+			"user": user,
+			"gmail_thread_id": thread_id,
+			"subject": _plain(subject if isinstance(subject, str) else "", 140),
+		}
+	)
+	try:
+		doc.insert(ignore_permissions=True)
+	except frappe.DuplicateEntryError:
+		pass  # the same person, the same thread, the same second: one row is the point
+	return {"ok": True, "watching": True}
+
+
+def unwatch(user, thread_id=None, name=None):
+	"""Stop keeping a thread logged: by thread from its card, by row from the home card. Only the
+	person's own rows are found, which is the permission check."""
+	filters = {"user": user}
+	if isinstance(name, str) and name:
+		filters["name"] = name
+	elif _thread_id(thread_id):
+		filters["gmail_thread_id"] = _thread_id(thread_id)
+	else:
+		raise CaptureRefused("bad_request", _("Which thread to stop was not sent."))
+	stopped = stop_watching(filters)
+	# The add-on deletes its hourly trigger when nothing is left to check (v1.929.0).
+	return {"ok": True, "stopped": stopped, "remaining_watches": _watch_count(user)}
+
+
+def _watch_count(user):
+	return frappe.db.count(WATCHED, {"user": user})
+
+
+def stop_watching(filters):
+	"""Delete the Watched Email Thread rows that match ``filters``, and say how many. Hooks call it,
+	so it never raises on a site without the table (a fresh install, before the first migrate)."""
+	try:
+		if not frappe.db.table_exists(WATCHED):
+			return 0
+	except Exception:
+		return 0
+	names = frappe.get_all(WATCHED, filters=filters, pluck="name")
+	if names:
+		frappe.db.delete(WATCHED, {"name": ["in", names]})
+	return len(names)
+
+
+#: Refusals that are about the request, not the thread: they leave a watch alone.
+_KEEP_WATCH_REASONS = ("bad_request", "opt_in")
+
+
+def log_watched(user, cfg, thread_id, messages, hourly=False):
+	"""The add-on's log of a kept-logged thread: its new emails, to where this person's newest capture
+	on it went (:func:`_watch_destination`). The add-on sends no Account or record for it.
+
+	Everything goes through :func:`log_thread`: the same skip rules, the same read checks, the same
+	"already in ERPNext" test. When it refuses for a reason about the thread or the record (the
+	thread now touches a blocked domain, the person can no longer open the Account or the record, the
+	record moved to another Account), the watch ends and the answer says why. That answer is an
+	``ok``: a refusal would roll the request back, and the watch with it.
+
+	``hourly`` marks a log from the add-on's hourly trigger (v1.929.0), refused while Email Capture
+	Settings' **Check Kept-Logged Threads Every Hour** is off. The watch stays: the switch decides.
+	An hourly log to a closed record lands nothing either, and is no failure: see below."""
+	if hourly and not cfg.get("watch_hourly"):
+		raise CaptureRefused("hourly_off", _("The hourly check is turned off in ERPNext."))
+	thread_id = _thread_id(thread_id)
+	if not _watch_row(user, thread_id):
+		raise CaptureRefused("not_watching", _("This thread is not being kept logged."))
+	where = _watch_destination(user, thread_id)
+	if not where:
+		return _watch_ended(
+			user,
+			thread_id,
+			"not_logged",
+			_("Nothing you logged from this thread is in ERPNext any more."),
+		)
+	target = where["target"]
+	if (
+		hourly
+		and target
+		and can_read(target["doctype"], target["name"], user)
+		and target_belongs(target["doctype"], target["name"], where["account"])
+		and not _record_state(target)[1]
+	):
+		# The hourly run never logs to a closed record (the operations manager's pick, 2026-12-15): no
+		# one is looking. The add-on sends it no bodies; this holds for one that does. Nothing lands and
+		# the watch stays, so opening the thread still catches up, where the card says the record is
+		# closed and the person decides, and a record that reopens is checked hourly again. An ``ok``,
+		# not a refusal: the add-on counts a refusal as a failed thread. (A record the person can no
+		# longer open, or one now another Account's, falls through to log_thread, which refuses it and
+		# ends the watch, as on open.)
+		return {"ok": True, "skipped": "closed", "results": [], "logged": 0, "landed_on": None}
+	try:
+		out = log_thread(user, cfg, thread_id, messages, where["account"], target, watched=True)
+	except CaptureRefused as e:
+		if e.reason in _KEEP_WATCH_REASONS:
+			raise
+		return _watch_ended(user, thread_id, e.reason, e.message)
+	if any(r.get("state") == "error" for r in out["results"]):
+		# An email that raises while landing would raise again on every open (and, with the hourly
+		# check, every hour), each time with an Error Log. End the watch; Log by hand shows why.
+		stop_watching({"user": user, "gmail_thread_id": thread_id})
+		return dict(
+			out,
+			stopped="failed",
+			message=_(
+				"Stopped keeping this thread logged. An email of it could not be logged; "
+				"press Log to try it yourself."
+			),
+		)
+	now = now_datetime()
+	row = _watch_row(user, thread_id)
+	values = {"last_checked": now}
+	if out.get("logged"):
+		values.update(last_logged=now, logged_count=cint(row.logged_count) + cint(out["logged"]))
+	frappe.db.set_value(WATCHED, row.name, values, update_modified=False)
+	return out
+
+
+def watched_threads(user, cfg, thread_ids=None):
+	"""The add-on's hourly trigger asks which threads to check (v1.929.0).
+
+	``thread_ids`` is the add-on's own list of the threads its person allowed the hourly check to
+	read: only their own **Keep logging** click puts a thread on it, and Stop or Undo takes it off.
+	ERPNext can only narrow that list, never add to it, so a compromised ERPNext cannot point a
+	person's trigger at any other thread of their mailbox. The add-on checks every ID it is handed
+	against its list again before it reads anything.
+
+	Nothing while the hourly check is off, or while the person has capture off; the trigger deletes
+	itself on either. Otherwise the person's own watches among ``thread_ids``, at most
+	``WATCH_RUN_CAP``, the least recently checked first; ``total`` counts them all, and ``unknown``
+	names the IDs on the list that are not watched any more, which the add-on drops from it. Nothing
+	is stamped here: the trigger's lookup of each thread stamps it (:func:`mark_hourly_check`), so a
+	run that stops at its time budget does not cost the threads it never reached their turn."""
+	nothing = {"ok": True, "hourly": True, "opted_in": True, "threads": [], "total": 0, "unknown": []}
+	if not cfg.get("watch_hourly"):
+		return dict(nothing, hourly=False, opted_in=None)
+	if not is_opted_in(user):
+		return dict(nothing, opted_in=False)
+	allowed = rules.hourly_thread_ids(thread_ids)
+	if not allowed:
+		return nothing
+	rows = frappe.get_all(
+		WATCHED,
+		filters={"user": user, "gmail_thread_id": ["in", allowed]},
+		fields=["name", "gmail_thread_id"],
+		order_by="last_hourly_check asc",
+		limit=rules.MAX_WATCHES,
+	)
+	known = {r.gmail_thread_id for r in rows}
+	return dict(
+		nothing,
+		threads=[{"name": r.name, "thread_id": r.gmail_thread_id} for r in rows[: rules.WATCH_RUN_CAP]],
+		total=len(rows),
+		unknown=[t for t in allowed if t not in known],
+	)
+
+
+def mark_hourly_check(user, cfg, thread_id):
+	"""Stamp ``last_hourly_check`` on the person's watch of the thread, when the hourly trigger looks
+	it up (v1.929.0). It is also the TEST check's proof: only a call carrying a valid ID token gets
+	this far, so a stamp means ``ScriptApp.getIdentityToken`` worked inside a time-driven trigger."""
+	if not cfg.get("watch_hourly"):
+		return
+	row = _watch_row(user, _thread_id(thread_id))
+	if row:
+		frappe.db.set_value(WATCHED, row.name, "last_hourly_check", now_datetime(), update_modified=False)
+
+
+def _watch_ended(user, thread_id, reason, message):
+	stop_watching({"user": user, "gmail_thread_id": thread_id})
+	return {
+		"ok": True,
+		"stopped": reason,
+		"message": _("Stopped keeping this thread logged. {0}").format(message),
+		"results": [],
+		"logged": 0,
+		"landed_on": None,
+	}
+
+
+def _withdrawn_table():
+	"""Whether the Withdrawn Email table exists. Hooks call the functions below, so they never raise
+	on a site without it (a fresh install, before the first migrate)."""
+	try:
+		return bool(frappe.db.table_exists(WITHDRAWN))
+	except Exception:
+		return False
+
+
+def withdraw(message_ids):
+	"""Record emails taken out of ERPNext (an undo, a deleted Captured Email or Communication), by
+	Message-ID, so that no watch logs them again: a colleague keeping the same conversation logged
+	sees them as new. Only the Message-ID is kept, with who removed it and when."""
+	ids = sorted({str(m)[:255] for m in message_ids or [] if m})
+	if not ids or not _withdrawn_table():
+		return 0
+	already = set(frappe.get_all(WITHDRAWN, filters={"message_id": ["in", ids]}, pluck="message_id"))
+	user = getattr(getattr(frappe, "session", None), "user", None) or "Administrator"
+	now = now_datetime()
+	added = 0
+	for message_id in ids:
+		if message_id in already:
+			continue
+		try:
+			frappe.get_doc(
+				{
+					"doctype": WITHDRAWN,
+					"message_id": message_id,
+					"withdrawn_by": user,
+					"withdrawn_on": now,
+				}
+			).insert(ignore_permissions=True)
+			added += 1
+		except (frappe.DuplicateEntryError, frappe.UniqueValidationError):
+			pass  # two removals of one email at once: one record is the point
+	return added
+
+
+def withdrawn_ids(message_ids):
+	"""The Message-IDs among ``message_ids`` that were taken out of ERPNext and not logged since."""
+	ids = [m for m in message_ids or [] if m]
+	if not ids or not _withdrawn_table():
+		return set()
+	return set(frappe.get_all(WITHDRAWN, filters={"message_id": ["in", ids]}, pluck="message_id"))
+
+
+def _unwithdraw(message_ids):
+	"""A person logged these emails again on purpose: they are no longer withdrawn."""
+	ids = [m for m in message_ids or [] if m]
+	if ids and _withdrawn_table():
+		frappe.db.delete(WITHDRAWN, {"message_id": ["in", ids]})
+
+
+def on_user_update(doc, method=None):
+	"""User ``on_update``: a disabled person's kept-logged threads end, as when they turn capture off,
+	so re-enabling the account does not quietly start logging them again. Never raises."""
+	try:
+		if not cint(doc.get("enabled")) and doc.get("name"):
+			stop_watching({"user": doc.get("name")})
+	except Exception:
+		log_failure("Email capture: ending a disabled user's watches failed")
 
 
 # --- hooks -----------------------------------------------------------------------------------
@@ -1174,4 +1840,15 @@ def on_communication_trash(doc, method=None):
 			return
 	except Exception:
 		return
+	# The email is gone, so a watch on its thread would log it again: end that watch first, and
+	# record it as withdrawn, which keeps it out of a colleague's watch on the same conversation.
+	rows = frappe.get_all(
+		CAPTURED,
+		filters={"communication": doc.name},
+		fields=["captured_by", "gmail_thread_id", "message_id"],
+	)
+	for row in rows:
+		if row.captured_by and row.gmail_thread_id:
+			stop_watching({"user": row.captured_by, "gmail_thread_id": row.gmail_thread_id})
+	withdraw([row.message_id for row in rows])
 	frappe.db.delete(CAPTURED, {"communication": doc.name})
