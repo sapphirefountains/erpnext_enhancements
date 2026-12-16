@@ -46,35 +46,88 @@ customer Contacts (they keep their address in `custom_email`).
    never the author, never the person who made the latest change, never the person who created or
    last saved one of its audiences, never anyone who added or changed people in one of its Email
    Groups (a fill stamps whoever pressed it on each person it adds), and only for the version they
-   opened. The approval records who, when and a fingerprint of everything reviewed: subject,
-   content, sender, Reply-To, pillar, UTM Campaign, Email Groups and attachments. **Any later change
-   to those takes the approval back** and the campaign returns to Draft. It does not cover what lies
-   outside the campaign: the Email Account's own footer, the advertisement notice in Marketing Email
-   Settings, and any other Newsletter field the content prints through `{{ doc.<field> }}` (a
-   placeholder such as `{{ doc.route }}` prints a field nobody approved). Keep campaign content to the
-   person placeholders. Who created a campaign cannot be
-   changed by a save, because it decides who may approve it.
+   opened. The approval records who, when, **the people it would go to at that moment** (*Approved
+   for*, one address to a line) and a fingerprint of everything reviewed: subject, content, sender,
+   Reply-To, pillar, UTM Campaign, Email Groups and attachments; the recipe of every audience that
+   fills one of its groups; and the email as it would be put together, for a placeholder person,
+   with the sending Email Account's sender settings and footer. **Any later change the approver did
+   not see takes the approval back** (see [Re-approval](#re-approval)). The confirm box says how many
+   people the approval covers, and a campaign that nobody on its groups can receive yet cannot be
+   approved: fill its audience first (*Fill Email Group* on the audience), so the approver sees the
+   list it will go to. Who created a campaign cannot be changed by a save, because it decides who
+   may approve it.
 4. **Start sending** (*Send*). Allowed only for an approved, unchanged campaign while *Send
    campaigns* is on. It locks the campaign, reads it again and checks it as stored, so an edit saved
-   a moment earlier is what it judges. Then it counts who can receive it and marks the campaign
-   *Sending*. It queues nothing itself. **There is no scheduled send**: the newsletter app's
-   *Schedule sending* is removed from the form and refused on save, and its hourly run clears any
-   schedule it finds. A campaign starts only when someone presses *Start sending*.
+   a moment earlier is what it judges. It fills the audiences' groups again from their recipes, then
+   compares who would now receive it with who the approval covered. Anyone new takes the approval
+   back, and the campaign waits as a Draft for a fresh approval instead of starting. Otherwise it
+   counts who can receive it and marks the campaign *Sending*. It queues nothing itself. **There is
+   no scheduled send**: the newsletter app's *Schedule sending* is removed from the form and refused
+   on save, and its hourly run clears any schedule it finds. A campaign starts only when someone
+   presses *Start sending*.
 5. **The ten-minute job** (`sending.queue_due_batches`) queues a sixth of *Emails per hour* each run,
    inside the sending window, across every campaign that is sending, oldest approval first. Each run
    works out who is still to get it from the database: the Email Groups' members, less anyone the
    campaign has already tried (its Campaign Recipient rows), less anyone a Contact or Lead says no
    for. **Consent is checked at send time**, so a person who unsubscribes after the campaign starts
    is skipped. Because nothing waits in a background queue, a deploy (which empties Redis) loses no
-   part of a send.
+   part of a send. Before it queues anything, each run checks the approval again, and a campaign
+   whose approval no longer holds is **Paused**: it queues nothing until a Marketing Manager
+   approves it again and someone presses *Resume sending*.
 6. **Sent** when nobody is left to queue and nothing queued is still waiting.
-7. **Stop sending** at any time. It asks why, deletes every queued email not yet sent, and marks the
-   campaign *Stopped* for good. The job also stops a campaign by itself when the mail server refuses
-   more than the settings' share of its emails, judged after the first *n*. A stopped campaign stays
-   as a record of what went out; to send again, duplicate it (a copy starts as a Draft).
+7. **Stop sending** at any time while it is sending or paused. It asks why, deletes every queued
+   email not yet sent, and marks the campaign *Stopped* for good. The job also stops a campaign by
+   itself when the mail server refuses more than the settings' share of its emails, judged after the
+   first *n*, or when its Email Account starts copying every email to an "Always BCC" address. A
+   stopped campaign stays as a record of what went out; to send again, duplicate it (a copy starts
+   as a Draft).
 
-The status, approval and stop fields change only through these actions. While a campaign is
-sending, sent or stopped, its content, sender and audience cannot be edited.
+The status, approval and stop fields change only through these actions. Once a campaign has
+started sending (Sending, Paused, approved again to resume, Sent or Stopped), its content, sender
+and audience cannot be edited.
+
+## Re-approval
+
+An approval holds only for what the approver saw. **After a campaign is approved, any change they did
+not see takes the approval back**, and the campaign needs a fresh approval before it can start or
+carry on. Nothing goes out in between. The person who approves again follows the same rule as the
+first approval, so whoever made the change cannot approve it.
+
+What takes an approval back:
+
+| What changed | How it is found |
+|---|---|
+| The campaign itself: subject, content, sender, Reply-To, pillar, UTM Campaign, Email Groups or attachments | The approval fingerprint's `content` part, on every save, at *Start sending* and on every run. Once a campaign has started, these cannot be edited at all |
+| An audience recipe: one that fills one of its groups is edited, added or deleted | The fingerprint's `audiences` part, at *Start sending* and on every run |
+| How its email is put together: the email design (`_shell.html`), the advertisement notice in Marketing Email Settings, which Email Account sends it, that account's sender name and address settings, Reply-To addresses or footer, the footer address and standard-footer defaults, and any other Newsletter field the content prints through `{{ doc.<field> }}` | The fingerprint's `render` part: a sample email for a placeholder person, hashed with the account's sender settings (`sending.render_fingerprint`), at *Start sending* and on every run |
+| **Anyone the approval did not cover who would now receive it** | `rules.joined_since_approval` against *Approved for*, at *Start sending* (after the refill) and on every run. It covers a refill that picks up a CRM edit (a new Lead, a changed Contact address, a new maintenance contract), a hand *Fill Email Group*, an *Import from*, someone added to a group by hand or by a sign-up form, a member's address edited, and someone who refused and has since agreed |
+| The approver adds or changes people in one of its groups, or saves one of its audiences | `sending.approver_conflicts`, at *Start sending* and on every run. Someone else must approve it |
+
+People leaving never take an approval back: a removal, an unsubscribe or a refusal only shrinks the
+list. Neither does a deploy (the logo's cache token is left out of the sample), a change to the
+unsubscribe signing secret, or an update to frappe's own email wrapper. **The schedule cannot change**,
+because a scheduled send is refused outright. The pace and window in Marketing Email Settings are not
+part of an approval: they are the site's delivery policy and change only when, not what or to whom.
+
+What happens then:
+
+- **Not started yet** (Approved): the campaign goes back to **Draft**. At *Start sending* the timeline
+  note says it was not started and why, with the refill's counts ("Refilled from its audiences: *n*
+  added and *m* removed since their last fill").
+- **Sending**: the run queues nothing and marks it **Paused**, with a timeline note saying why. Emails
+  already queued go out; the rest wait.
+- **Paused, approved again**: the campaign is *Approved* with its sending record kept. *Resume sending*
+  carries on with the people still to get it, without filling the groups again, and nobody already
+  tried is tried twice. A change before the resume pauses it again.
+
+What the person approving again sees: the form's intro line gives the status and the reason ("Its last
+approval was taken back: …", or "Paused, and its approval taken back: …" with the sent and failed
+counts and how many people are still to get it), and the *Why it needs approving again* field holds
+the same reason. When new people are the reason, it names them, up to ten addresses and "and *n*
+more". The intro also says how many people an approval covers now, and the confirm box repeats it.
+*Approve* is refused if who it would go to changes while they read (the form sends back the
+fingerprint and list it was drawn with), so they approve the list they saw. The timeline note records
+it: "Approved again by …, for the *n* people still to get it."
 
 ## One email per person
 
@@ -134,44 +187,46 @@ does not find and would empty, say, a website sign-up list. The group is filled 
 scheduled), so the campaign goes to the people the recipe finds that day. The refill runs under the
 campaign's row lock, after the approval check; if it fails, *Start sending* shows the error and the
 campaign does not start. Consent is checked again for each address as it is queued either way.
-**The approval covers each audience's recipe.** The fingerprint a Marketing Manager approves holds
-the recipe of every audience that fills one of the campaign's Email Groups (`audiences.reviewed`).
-Change a recipe, or add or delete such an audience, and the campaign needs approving again before
-*Start sending* goes, and a sending run stops a campaign whose recipe changed mid-send. **Only a
-change to a recipe, or the approver adding people, stops it.** The Email Group's members are not part
-of the approval: each run sends to the group's members as they stand then (`sending.outstanding`,
-through the Newsletter's own `get_recipients`), so someone added to the group after the approval, by
-hand, by a sign-up form or by a *Fill Email Group* with the same recipe, still receives the campaign,
-with consent checked for them as for everyone. The one exception is the approver: *Start sending* and
-every run ask the approval rule's audience and Email Group half again of the person who approved
-(`sending.approver_conflicts`), and a campaign whose approver has since added or changed people in
-one of its groups goes back to Draft for someone else to approve (at the start) or stops (while
-sending). Edit an audience that an approved campaign uses only when that campaign should
-go back for approval. *Approve* checks the recipes as
-the form was given them when it was drawn: the form sends that fingerprint back, and an audience
-saved while the approver was reading (it does not touch the Newsletter, so the Newsletter's own
-version cannot show it) refuses the approval until the form is reloaded. The Draft line names the
-audiences whose recipes the approval covers. The person who created an audience, or saved it last,
+**The approval covers each audience's recipe and the people it finds.** The fingerprint a Marketing
+Manager approves holds the recipe of every audience that fills one of the campaign's Email Groups
+(`audiences.reviewed`), and the approval keeps the list of people the campaign would go to at that
+moment (*Approved for*). Change a recipe, or add or delete such an audience, and the approval is taken
+back. So is anyone joining the list after it: the refill at *Start sending* finding someone new
+because a Contact, Lead, Account, contract, Project or Opportunity changed, a hand fill, an import,
+someone added by hand or by a sign-up form, an edited member address. Each run sends only to people
+the approval covered (`sending.outstanding`, through the Newsletter's own `get_recipients`, compared
+with *Approved for*), with consent checked for them as for everyone, and pauses the campaign before
+it queues anything for someone it did not cover. See [Re-approval](#re-approval). *Start sending* and
+every run also ask the approval rule's audience and Email Group half again of the person who approved
+(`sending.approver_conflicts`): a campaign whose approver has since added or changed people in one of
+its groups, or saved one of its audiences, goes back to Draft (at the start) or is paused (while
+sending) for someone else to approve. Edit an audience that an approved campaign uses only when that
+campaign should go back for approval. *Approve* checks the recipes and the list as the form was given
+them when it was drawn: the form sends that fingerprint back, and an audience saved or a person added
+while the approver was reading (neither touches the Newsletter, so the Newsletter's own version cannot
+show it) refuses the approval until the form is reloaded. The Draft line names the audiences whose
+recipes the approval covers and how many people it would cover. The person who created an audience, or saved it last,
 cannot approve a campaign that sends to it, as they cannot approve one they wrote: the recipe
 decides who receives it, and a Newsletter Manager may edit one. *Check list* and *Fill Email Group*
 record their counts without changing who saved it last, so pressing them to see an audience's size
 does not count; *Fill Email Group* does put the person who pressed it on everyone it adds, and that
 person cannot approve a campaign that sends to the group. The refill at *Start sending* puts the
 audience's creator and last editor on the people it adds instead: the approved recipe chose them, and
-the approver, who usually presses *Start sending*, would otherwise stop their own campaign at its first
-run. Only members who would receive the campaign count, so marking someone unsubscribed by hand is not
+the approver, who usually presses *Start sending*, would otherwise pause their own campaign at its
+first run. (Anyone the refill adds that the approval did not cover still takes it back, as above.) Only members who would receive the campaign count, so marking someone unsubscribed by hand is not
 a change. A save cannot change who added a member (`audiences.keep_member_owner`, on every Email Group
 Member) or who created an audience: frappe writes `owner` from the request on an update, and a
 row handed to a colleague and saved once more by someone else would name neither of the people who
-decided it. *Fill Email Group* is refused while a campaign is sending to the group: the people it
-adds would go out with the next run carrying whoever pressed it, and a fill by that campaign's approver
-would stop the campaign for good (*Check list* still answers). **An Email Group that a campaign not yet
+decided it. *Fill Email Group* is refused while a campaign is sending to the group: anyone new it
+found would pause the campaign at its next run, and a fill by that campaign's approver would send it
+to someone else to approve (*Check list* still answers). A paused campaign's groups can be filled, so
+the list is current before it is approved again. **An Email Group that a campaign not yet
 finished sends to, or that an audience fills, cannot be renamed or merged** (`audiences.keep_campaign_groups`,
 `before_rename` on Email Group): frappe moves every member of a merged group into the other with no
 validate and keeps who added each, so a sign-up list merged into a sending campaign's group would go
 out with its next run unseen, and a renamed audience group can no longer be filled. **An audience is
-not deleted while a campaign that has not finished sending sends to its group** (Draft, Approved or
-Sending): the group and the people in it would
+not deleted while a campaign that has not finished sending sends to its group** (Draft, Approved,
+Sending or Paused): the group and the people in it would
 stay, with the recipe and its editors gone from the approval. Remove the group from the campaign
 first, or delete the audience once the campaign is sent or stopped. Newsletter Manager and System Manager
 make and fill audiences; Marketing Manager can read them. A recipe that can find nobody (no Account
@@ -369,26 +424,38 @@ None of these is done by this change.
 - **The hourly scheduled send never sends and never raises.** An approved, scheduled campaign would
   start itself with nobody there, so the run clears the schedule and leaves a timeline note. A
   raise would make the newsletter app reset `email_sent`, log an error and try again next hour.
-- **Start sending and every run check the content against the approval.** *Start sending* locks
-  and re-reads the campaign before it checks anything; a save that comes after it waits for the
-  lock, finds *Sending*, and is refused. Each ten-minute run compares the fingerprint again and
-  stops the campaign if the content no longer matches.
-- **The approval covers a recipe, not the records it reads.** Who a recipe finds depends on
-  Contacts, Leads, Accounts, maintenance contracts, Projects and Opportunities, which many people edit,
-  and nothing records who made a record match a recipe. So an approver who, after approving, creates a
-  Lead or changes a matching Contact's address and then presses *Start sending* sends to that person,
-  and the refill puts the audience's creator and last editor on them, not the approver. The same holds
-  for anyone's edits before the approval. What there is: the *Start sending* note on the timeline says
-  how many people the refill added and removed, and each Contact and Lead keeps its own history.
-  Sending a campaign back for approval whenever the refill adds someone was considered and not built:
-  the same approver could approve it again, so it would not stop this, and it would send back every
-  campaign approved before its audience was first filled.
+- **Start sending and every run check the approval again.** *Start sending* locks and re-reads the
+  campaign before it checks anything; a save that comes after it waits for the lock, finds *Sending*,
+  and is refused. Each ten-minute run compares the fingerprint and the list again before it queues
+  anything, and pauses the campaign if either moved.
+- **Taking an approval back is a write, not a raise.** At *Start sending* the campaign goes back to
+  Draft (or stays Paused) with a timeline note, and the press reports why instead of starting: a raise
+  would roll the change of status back too and leave the campaign approved for something nobody
+  approved. The write leaves `modified` and `modified_by` alone, so whoever pressed *Start sending*
+  can still approve it.
+- **The approval's list is who would receive it, not who is on its groups.** *Approved for* is what
+  `sending.outstanding` returned at the approval: members with a usable address, less anyone already
+  tried and anyone who said no. Someone who refused and has since agreed is therefore new, and takes
+  the approval back; someone who leaves or unsubscribes is not. On a paused campaign the list is the
+  people still to get it, so *Resume sending* never sends to anyone a second time.
+- **A re-approval shows who joined; it does not say who brought them in.** Who a recipe finds depends
+  on Contacts, Leads, Accounts, maintenance contracts, Projects and Opportunities, which many people
+  edit, and a save often cascades (saving a Customer re-saves its primary Contact), so the rule does
+  not judge who last touched those records. What it does is make every new person visible: the reason
+  names them, the person approving again approves that list, and the timeline records who did. The
+  *Start sending* note still counts what the refill added and removed since the audiences' last fill.
+- **The approval covers the email around the content, minus what changes on its own.** The sample
+  render behind the `render` part is a placeholder person with a placeholder unsubscribe link and no
+  open pixel; the logo's `?v=` token is swapped out, because every deploy changes it; and the fields
+  the campaign's own actions write are blanked for `{{ doc.<field> }}`. Without those, every deploy
+  and every status change would pause every campaign. frappe's own `standard.html` wrapper is not
+  part of it, so a framework update does not pause sends either. Content that cannot render
+  fingerprints as such rather than raising, so a broken template never blocks a save.
 - **Start sending and every run check the approver again.** Approving refuses anyone who wrote or
   last saved one of the campaign's audiences, or added or changed people in one of its Email Groups;
   nothing stops them doing either afterwards. So the same check is asked again of the person who
-  approved, after the refill at the start and before every run. At the start the campaign goes back to
-  Draft with a timeline note, rather than raising: a raise would roll the Draft back and leave it
-  approved by someone who may no longer approve it. A sending campaign stops.
+  approved, after the refill at the start and before every run, and the campaign goes back to Draft
+  or is paused for someone else to approve.
 - **A campaign does not send through an Email Account with an "Always BCC" address.** frappe
   copies every email the account sends to that address, and the copy is the very message the person
   got: their own signed Unsubscribe link and one-click headers included, so pressing Unsubscribe in

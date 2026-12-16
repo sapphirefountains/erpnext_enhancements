@@ -165,10 +165,12 @@ template's or a campaign's words and pictures without touching HTML, as the oper
 Marketing email campaigns, part 2: who a campaign goes to, and what its emails did. A saved
 **Campaign Audience** fills an Email Group from a recipe and a list check, opens are counted through
 a signed pixel (as an indicator only), clicks are counted per campaign by UTM tags, and the Contact,
-Lead and Account forms show the campaign emails each was sent. MINOR: a new doctype, three new
-fields on the Campaign Recipient log, one guest endpoint, and a script on three forms. No patch, no
-new Python package. Not run on a bench, and no email of any kind was sent while building it. Guide:
-`docs/email-campaigns.md`, sections *Audiences* and *Opens and clicks*.
+Lead and Account forms show the campaign emails each was sent. An approval now holds only for what
+the approver saw: any later change takes it back, and a sending campaign pauses until it is approved
+again. MINOR: a new doctype, three new fields on the Campaign Recipient log, two Custom Fields and a
+Paused status on Newsletter, one guest endpoint, and a script on three forms. No patch, no new Python
+package. Not run on a bench, and no email of any kind was sent while building it. Guide:
+`docs/email-campaigns.md`, sections *Re-approval*, *Audiences* and *Opens and clicks*.
 
 ### Added
 
@@ -328,11 +330,51 @@ new Python package. Not run on a bench, and no email of any kind was sent while 
     campaign's approver would stop it for good.
   - **Sending a campaign back to Draft at *Start sending* no longer changes its `modified_by`**, so a third
     Marketing Manager who pressed *Start sending* can still approve it.
-  - **The *Start sending* note counts what the refill added and removed.** The approval covers a recipe,
-    not the Contacts, Leads and Accounts it reads; the guide and the module README now say so plainly,
-    and why a re-approval on every addition was not built.
+  - **The *Start sending* note counts what the refill added and removed** since the audiences' last
+    fill. (This round documented that the approval covered a recipe, not the Contacts, Leads and
+    Accounts it reads. The sixth round replaced that limit with re-approval, below.)
   - **The campaign queries run in SQLite in the bench-free suite**, so a test now fails when their
     grouping changes; a hand-written copy of the condition had passed with the parentheses dropped.
+- **Sixth round: re-approval.** The operations manager chose real re-approval over documenting the
+  limit. After a campaign is approved, any change the approver did not see takes the approval back, and
+  the campaign needs a fresh approval before it can start or carry on. Nothing is sent in between.
+  - **What takes it back** (`rules.reapproval_reasons`, asked at *Start sending*, on every save and before
+    every sending run): the campaign's own fields (subject, content, sender, Reply-To, pillar, UTM
+    Campaign, Email Groups, attachments); an audience recipe edited, added or deleted; how the email is
+    put together (the shell, the advertisement notice, the sending Email Account and its sender
+    settings, Reply-To addresses and footer, the footer-address defaults, and anything the content reads
+    as it renders); **anyone the approval did not cover who would now receive it**, which takes in a
+    refill picking up CRM edits, a hand fill, an import, people added by hand, an edited member address
+    and a refusal turned into an agreement; and the approver adding people to its groups or editing its
+    audiences. People leaving never count. The schedule cannot change, because a scheduled send is
+    refused outright; the pace and window in Marketing Email Settings are site delivery policy and do
+    not count.
+  - **The approval keeps who it covers** in a new hidden *Approved for* field (`custom_approved_people`,
+    one address to a line): who `sending.outstanding` said would receive it at that moment. A campaign
+    nobody can receive yet cannot be approved, so the approver sees the filled list, and the confirm box
+    says how many. *Approve* compares the people too, not only the fingerprint, so a list that moved while
+    the approver read refuses the approval until the form is reloaded.
+  - **The approval fingerprint is now in named parts** (`content=… audiences=… render=…`), so the reason
+    says which moved. The `render` part (`sending.render_fingerprint`) renders a sample email for a
+    placeholder person and hashes it with the outgoing account's sender settings, as frappe 16.63.2's
+    `EMail` reads them. Left out on purpose: the logo's `?v=` token, which every deploy changes; the
+    fields the campaign's own actions write; frappe's own `standard.html` wrapper, so a framework update
+    does not pause sends. A render that fails fingerprints as such, never raises, and takes back the
+    message it queued for the browser.
+  - **A new status, Paused.** A sending campaign whose approval no longer holds queues nothing and is
+    marked Paused with a timeline note, where it used to be stopped for good. A Marketing Manager who
+    did not make the change approves it again for the people still to get it, and **Resume sending**
+    carries on without filling the groups again; nobody already tried is tried twice. Before the start,
+    the campaign goes back to Draft as before. Stop works from Paused too. The safety stops (an "Always
+    BCC" address, the failure rate) and a manual Stop stay final.
+  - **What the person approving again sees:** the status and the reason on the form's intro line and in a
+    new *Why it needs approving again* field (`custom_reapproval_reason`), with up to ten of the new
+    addresses named and a count of the rest; on a paused campaign the sent and failed counts and how many
+    are still to get it; the number of people an approval covers now, in the intro and the confirm box.
+    The *Start sending* timeline note keeps the refill's added and removed counts.
+  - **Audiences can no longer be deleted, nor their groups renamed or merged, while a campaign is
+    Paused** or approved to resume (`audiences.unsent_campaigns`), and a paused campaign's groups can be
+    filled by hand so its list is current before it is approved again.
 
 ## [1.927.0] - 2026-12-15
 

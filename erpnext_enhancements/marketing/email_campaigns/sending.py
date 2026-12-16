@@ -34,7 +34,16 @@ A campaign stops itself when the mail server refuses too many of its emails
 
 From v1.928.0 *Start sending* and every run also ask the approval rule's audience and Email Group half
 again of the person who approved (``approver_conflicts``): an approver who has since added or changed
-people in one of its Email Groups takes the approval back at the start, or stops a sending campaign.
+people in one of its Email Groups takes the approval back.
+
+**Re-approval (v1.928.0).** An approval covers what the approver saw and nothing else: the campaign's
+fields, its audiences' recipes, how its email is put together (``render_fingerprint``), and the people
+it would have gone to at that moment (``custom_approved_people``). Any change to one of them that came
+after takes the approval back (``rules.reapproval_reasons``). Before the campaign starts, it goes back
+to Draft (``_take_back_approval``); once it has started, it is Paused (``_pause``). Either way it sends
+to nobody else until a Marketing Manager approves it again, and the form and the timeline say what
+changed, and who joined, by address. A paused campaign approved again carries on with *Resume sending*
+(``start``), without a refill. The safety stops (failures, Always BCC) and *Stop sending* stay final.
 """
 
 import frappe
@@ -87,14 +96,23 @@ def queued_addresses(name):
 	)
 
 
+def tried(name):
+	"""Everyone the campaign has already tried, normalized.
+
+	Its own log, plus its Email Queue rows for a campaign started before the log existed. The queue
+	alone is not enough: frappe deletes its rows after 30 days and queues nothing at all for some
+	addresses (``recipients``)."""
+	found = {rules.normalize_email(a) for a in recipients.logged(name)}
+	found |= {rules.normalize_email(a) for a in queued_addresses(name)}
+	found.discard("")
+	return found
+
+
 def outstanding(doc):
 	"""``(still to queue, {address: consent})``: who the campaign has yet to reach, consent checked now.
 
-	"Already tried" is the campaign's own log, plus its Email Queue rows for a campaign started
-	before the log existed. The queue alone is not enough: frappe deletes its rows after 30 days and
-	queues nothing at all for some addresses (``recipients``)."""
-	tried = set(recipients.logged(doc.name)) | set(queued_addresses(doc.name))
-	todo = rules.pending(doc.get_recipients(), tried, ())
+	"Already tried" is ``tried``."""
+	todo = rules.pending(doc.get_recipients(), tried(doc.name), ())
 	records = consent.records_for(todo)
 	elsewhere = consent.refusals_elsewhere(todo)
 	keep = [
@@ -113,11 +131,15 @@ def outstanding(doc):
 
 
 def _content(doc):
-	if doc.content_type == "Markdown":
-		return frappe.utils.md_to_html(doc.message_md or "")
-	if doc.content_type == "HTML":
-		return doc.message_html or ""
-	return doc.message or ""
+	if doc.get("content_type") == "Markdown":
+		return frappe.utils.md_to_html(doc.get("message_md") or "")
+	if doc.get("content_type") == "HTML":
+		return doc.get("message_html") or ""
+	return doc.get("message") or ""
+
+
+def _as_dict(doc):
+	return doc.as_dict() if hasattr(doc, "as_dict") else dict(doc)
 
 
 def _render(text, context):
@@ -134,22 +156,18 @@ def _render(text, context):
 	return frappe.render_template(text, context, is_path=False)
 
 
-def render_for(doc, email, person, consent_value, values, row=None):
-	"""``(subject, html)`` of the campaign as ``email`` receives it.
-
-	Merge fields (``rules.person_context``) are escaped for the body and plain in the subject.
-	``row`` is the email's Campaign Recipient row, for its open pixel; a test send has none.
-	Raises when the wrapped email does not carry its unsubscribe link, because an email without
-	one must not go out at all: ``email_style.wrap`` returns the bare body rather than raise."""
+def _compose(doc, email, person, consent_value, values, unsubscribe_url, row=None, context_doc=None):
+	"""``(subject, html)`` of the campaign ``doc`` (a Document or a dict) for ``email``; ``render_for``
+	without its check of the unsubscribe link. ``context_doc`` is what ``{{ doc.<field> }}`` reads, the
+	campaign's own fields when not given."""
 	context = rules.person_context(person, email)
-	subject = _render(doc.subject, dict(context))
+	subject = _render(doc.get("subject"), dict(context))
 	subject = " ".join(str(subject).split())
 	escaped = {key: frappe.utils.escape_html(value) for key, value in context.items()}
-	body = _render(_content(doc), {**escaped, "doc": doc.as_dict()})
+	body = _render(_content(doc), {**escaped, "doc": _as_dict(doc) if context_doc is None else context_doc})
 	# Not the newsletter app's add_source: it tags only links to this ERPNext site, which GA4 never
 	# sees, with a source of its own. The website's links are the ones worth counting.
 	body = tracking.tag_campaign_links(body, doc)
-	unsubscribe_url = links.page_url(email, doc.name)
 	campaign = {
 		"notice": rules.ad_notice(values["advertisement_notice"], consent_value),
 		"unsubscribe_url": unsubscribe_url,
@@ -162,11 +180,114 @@ def render_for(doc, email, person, consent_value, values, row=None):
 		pillar=rules.pillar_key(doc.get("custom_pillar")),
 		campaign=campaign,
 	)
+	return subject, html
+
+
+def render_for(doc, email, person, consent_value, values, row=None):
+	"""``(subject, html)`` of the campaign as ``email`` receives it.
+
+	Merge fields (``rules.person_context``) are escaped for the body and plain in the subject.
+	``row`` is the email's Campaign Recipient row, for its open pixel; a test send has none.
+	Raises when the wrapped email does not carry its unsubscribe link, because an email without
+	one must not go out at all: ``email_style.wrap`` returns the bare body rather than raise."""
+	unsubscribe_url = links.page_url(email, doc.get("name"))
+	subject, html = _compose(doc, email, person, consent_value, values, unsubscribe_url, row=row)
 	if unsubscribe_url.replace("&", "&amp;") not in html:
 		frappe.throw(
 			_("The campaign email could not be built with its unsubscribe link, so it was not sent.")
 		)
 	return subject, html
+
+
+# --- what an approval covers of the email itself (v1.928.0) --------------------------------------
+
+#: The placeholder person the approval's sample email is rendered for. Nothing is sent to it.
+SAMPLE_EMAIL = "recipient@example.com"
+#: The sample's unsubscribe link. Each real one is signed for its recipient, so it is no part of the email
+#: an approver reviews, and a rotated signing key must not take every approval back.
+SAMPLE_UNSUBSCRIBE = "https://unsubscribe.example.com/"
+
+#: What of the sending Email Account changes the email a person gets (frappe 16.63.2, ``EMail.validate``
+#: and ``get_footer`` in ``frappe/email/email_body.py``): the From address and name, Reply-To, and the
+#: footer frappe adds under every email. Always BCC has its own stop (``copied_to``).
+ACCOUNT_FIELDS = (
+	"name",
+	"email_id",
+	"always_use_account_email_id_as_sender",
+	"always_use_account_name_as_sender_name",
+	"add_reply_to_header",
+	"footer",
+)
+#: The two system defaults ``get_footer`` prints under every email.
+FOOTER_DEFAULTS = ("email_footer_address", "disable_standard_email_footer")
+
+
+def _outgoing_account(doc):
+	"""The Email Account frappe picks to send the campaign, or None when the lookup fails. The account
+	is the one frappe itself picks for the campaign's sender; a lookup that fails here fails frappe's own
+	send the same way, before anything goes out."""
+	try:
+		from frappe.email.doctype.email_account.email_account import EmailAccount
+
+		return EmailAccount.find_outgoing(
+			match_by_email=doc.get("send_from") or None, match_by_doctype=CAMPAIGN
+		)
+	except Exception:
+		return None
+
+
+def _sender_settings(doc):
+	account = _outgoing_account(doc)
+	found = {}
+	if account:
+		found = {field: account.get(field) for field in ACCOUNT_FIELDS}
+		found["reply_to_addresses"] = [
+			(row.get("_name") or "", row.get("email") or "")
+			for row in account.get("reply_to_addresses") or []
+		]
+	return {"account": found, "defaults": {key: frappe.db.get_default(key) for key in FOOTER_DEFAULTS}}
+
+
+def render_fingerprint(doc):
+	"""A digest of the campaign's email as one placeholder person would get it, and of what frappe adds
+	to it from the sending Email Account, for the approval fingerprint (``audiences.reviewed``).
+
+	The campaign's own fields are fingerprinted already; this covers what changes the email from
+	outside them: the shell this app ships (``templates/emails/_shell.html``), the advertisement notice
+	in Marketing Email Settings, which Email Account sends it and that account's sender settings,
+	Reply-To addresses and footer, and anything the content reads at render time. An edit to any of
+	them after the approval takes it back.
+
+	Left out on purpose: the logo's cache-busting token, which every deploy of this app changes
+	(``email_style.logo_url``); each recipient's own unsubscribe link and open pixel; and the fields the
+	campaign's actions write (``rules.VOLATILE_FIELDS``). Never raises: content that cannot be rendered
+	fingerprints as that, and whatever message the failed render queued for the browser is taken back
+	out, or it would open over every save and status read."""
+	values = _as_dict(doc)
+	context_doc = {
+		key: "" if key in rules.VOLATILE_FIELDS or key.startswith("_") else value
+		for key, value in values.items()
+	}
+	log = getattr(getattr(frappe, "local", None), "message_log", None)
+	queued = len(log) if isinstance(log, list) else None
+	try:
+		subject, html = _compose(
+			values,
+			SAMPLE_EMAIL,
+			None,
+			rules.NOT_ASKED,
+			settings(),
+			SAMPLE_UNSUBSCRIBE,
+			context_doc=context_doc,
+		)
+	except Exception as error:
+		if queued is not None:
+			del log[queued:]
+		subject, html = "", f"cannot be rendered: {type(error).__name__}"
+	logo = email_style.logo_url()
+	if logo:
+		html = html.replace(logo, "{logo}")
+	return rules.digest({"subject": subject, "html": html, "sender": _sender_settings(values)})
 
 
 def _send(doc, email, subject, html, test):
@@ -263,14 +384,7 @@ def copied_to(doc):
 	a sending one stops, while it is set. The account is the one frappe itself picks for the
 	campaign's sender. A lookup that fails reads as no copy: frappe's own send would then fail on
 	the same lookup before anything went out."""
-	try:
-		from frappe.email.doctype.email_account.email_account import EmailAccount
-
-		account = EmailAccount.find_outgoing(
-			match_by_email=doc.get("send_from") or None, match_by_doctype=CAMPAIGN
-		)
-	except Exception:
-		return ""
+	account = _outgoing_account(doc)
 	return str((account.get("always_bcc") if account else "") or "").strip()
 
 
@@ -290,29 +404,65 @@ def approver_conflicts(doc):
 	)
 
 
-def _take_back_approval(doc, conflicts):
-	"""Return an approved campaign to Draft because ``conflicts`` hold, saying so on its timeline and to
-	the person pressing *Start sending*. Not a raise: that would roll the Draft back too, and the
-	campaign would stay Approved by someone who may no longer approve it, with no way to ask for another
-	approval.
+def _refill_note(refill):
+	if not refill:
+		return ""
+	return (
+		f" Refilled from its audiences: {refill.get('added', 0)} added and {refill.get('removed', 0)} removed "
+		"since their last fill."
+	)
 
-	``modified_by`` is left alone: whoever made the latest change may not approve, and pressing *Start
-	sending* is not a change to the campaign. Written as the press, a third Marketing Manager who
-	happened to press it could no longer approve the campaign it sent back."""
+
+def _withdraw(doc, status, reasons):
+	"""Take the campaign's approval back, leaving it ``status`` with ``reasons`` for the form to show.
+
+	``modified`` and ``modified_by`` are left alone: whoever made the latest change may not approve, and
+	neither pressing *Start sending* nor a sending run is a change to the campaign. Written as the press,
+	a third Marketing Manager who happened to press it could no longer approve the campaign it sent back."""
+	reason = "; ".join(reasons)
 	doc.db_set(
 		{
-			"custom_campaign_status": rules.DRAFT,
+			"custom_campaign_status": status,
 			"custom_approved_by": None,
 			"custom_approved_on": None,
 			"custom_approval_hash": None,
+			"custom_approved_people": None,
+			"custom_reapproval_reason": reason,
 		},
 		update_modified=False,
 	)
+	return reason
+
+
+def _take_back_approval(doc, reasons, refill=None):
+	"""Return an approved campaign to Draft, or to Paused if it had started and was waiting to resume,
+	because ``reasons`` hold (``rules.reapproval_reasons``), saying so on its timeline and to the person
+	pressing *Start sending*. Not a raise: that would roll the change of status back too, and the
+	campaign would stay approved for something nobody approved, with no way to ask for another approval.
+	The refill it did is kept, so the next approval sees the list as the recipes now find it."""
+	resuming = bool(doc.get("email_sent"))
+	reason = _withdraw(doc, rules.taken_back_status(doc.as_dict()), reasons)
 	text = (
-		f"Not started, and the approval was taken back: {'; '.join(conflicts)}. Someone else must approve it."
+		f"{'Not resumed' if resuming else 'Not started'}, and the approval was taken back: {reason}."
+		f"{_refill_note(refill)} It needs approving again before it can "
+		f"{'carry on' if resuming else 'start'}."
 	)
 	_note(doc, text)
-	frappe.msgprint(frappe.utils.escape_html(text), title=_("Not sent"), indicator="red")
+	frappe.msgprint(
+		frappe.utils.escape_html(text), title=_("Not resumed" if resuming else "Not sent"), indicator="red"
+	)
+
+
+def _pause(doc, reasons):
+	"""A sending run found the approval no longer covers what the campaign would send: it sends nothing
+	more until a Marketing Manager approves it again. What earlier runs queued still goes out: those
+	emails are what was approved, to people it covered."""
+	reason = _withdraw(doc, rules.PAUSED, reasons)
+	_note(
+		doc,
+		f"Paused, and the approval was taken back: {reason}. Nobody else gets it until a Marketing Manager "
+		"approves it again; then Resume sending carries on, or Stop sending ends it.",
+	)
 
 
 def start(doc):
@@ -323,8 +473,11 @@ def start(doc):
 	and a save can land between that read and this write: an edit to the approved content, which
 	takes the approval back to Draft. Writing Sending over it would have the job send the edited,
 	unapproved content. Under the lock, a save that comes later waits for it, then finds a Sending
-	campaign and is refused (``rules.edit_problem``); one that came first is what this reads, and
-	``send_problems`` refuses it. ``run_one`` checks the fingerprint again on every run.
+	campaign and is refused (``rules.edit_problem``); one that came first is what this reads.
+	``run_one`` checks the approval again on every run.
+
+	A campaign changed since its approval in a way no save shows (an audience's recipe, how its email
+	is put together) has the approval taken back here, before anything else (``_take_back_approval``).
 
 	It does not start while the campaign's Email Account copies every email elsewhere
 	(``copied_to``).
@@ -333,26 +486,50 @@ def start(doc):
 	finds today. That holds the row for as long as the fill takes (its address checks stop at
 	``audiences.REFILL_MX_DEADLINE``); a sending run on the same campaign waits for it.
 
-	Then the approver is checked again (``approver_conflicts``), after the refill, which has already
-	deleted anyone added by hand to a group an audience fills. When the check fails the campaign goes
-	back to Draft for someone else to approve, and nothing starts."""
+	Then the approval is asked whether it covers everyone the campaign would now go to, after the
+	refill: anyone it does not cover (``rules.joined_since_approval``), or an approver who has since
+	decided who receives it (``approver_conflicts``), takes it back, with the refill kept and the
+	timeline saying who joined. The next approval covers them, and *Start sending* then finds nothing
+	new unless the records moved again.
+
+	A campaign paused and approved again (Approved, ``email_sent``) resumes here: the same checks,
+	without a refill, and without starting the count again."""
 	lock_status(doc.name)
 	doc = frappe.get_doc(CAMPAIGN, doc.name)
-	problems = rules.send_problems(audiences.reviewed(doc), settings()["enabled"])
+	resuming = bool(doc.get("email_sent"))
+	reviewed = audiences.reviewed(doc)
+	if rules.status_of(reviewed) == rules.APPROVED and rules.content_unapproved(reviewed):
+		# Before the refill: a campaign that needs approving again never pays for a fill.
+		_take_back_approval(doc, rules.reapproval_reasons(reviewed))
+		return doc
+	problems = rules.send_problems(reviewed, settings()["enabled"])
 	if copied_to(doc):
 		problems.append(rules.COPIED_PROBLEM)
 	if problems:
 		frappe.throw("<br>".join(frappe.utils.escape_html(p) for p in problems), title=_("Not sent"))
-	# Checked first, so a campaign that cannot start never pays for a fill.
 	refill = {}
-	audiences.refill_for(doc, tally=refill)
-	conflicts = approver_conflicts(doc)
-	if conflicts:
-		_take_back_approval(doc, conflicts)
-		return doc
+	if not resuming:
+		audiences.refill_for(doc, tally=refill)
 	todo, _consents = outstanding(doc)
+	joined = rules.joined_since_approval(todo, doc.get("custom_approved_people"))
+	reasons = rules.reapproval_reasons(reviewed, joined, approver_conflicts(doc))
+	if reasons:
+		_take_back_approval(doc, reasons, refill)
+		return doc
 	if not todo:
 		frappe.throw(_("Nobody on this campaign's Email Groups can receive it."), title=_("Not sent"))
+	if resuming:
+		doc.db_set(
+			{
+				"custom_campaign_status": rules.SENDING,
+				"total_recipients": len(tried(doc.name) | set(todo)),
+				"schedule_sending": 0,
+			}
+		)
+		_note(
+			doc, f"Sending resumed for the {len(todo)} recipients still to get it, by {frappe.session.user}."
+		)
+		return doc
 	doc.db_set(
 		{
 			"custom_campaign_status": rules.SENDING,
@@ -362,15 +539,9 @@ def start(doc):
 			"schedule_sending": 0,
 		}
 	)
-	note = f"Sending started for {len(todo)} recipients by {frappe.session.user}."
-	if refill:
-		# The approval covers the recipes, not the Contacts, Leads and Accounts they read, so the
-		# timeline says how far the list moved between the approval and the start.
-		note += (
-			f" Refilled from its audiences: {refill.get('added', 0)} added and "
-			f"{refill.get('removed', 0)} removed since their last fill."
-		)
-	_note(doc, note)
+	# The approval covered the recipes, and the people they found then; the timeline says how far the
+	# list moved between the last fill and the start.
+	_note(doc, f"Sending started for {len(todo)} recipients by {frappe.session.user}.{_refill_note(refill)}")
 	return doc
 
 
@@ -403,12 +574,18 @@ def _delete_unsent(name):
 	return list(unsent)
 
 
+STOP_PROBLEM = "Only a campaign that is sending, or paused for a new approval, can be stopped."
+
+
 def stop(doc, reason, locked=False):
 	"""Stop a campaign for good: nothing more is queued, and what is queued and unsent is deleted.
 
-	``locked`` when the caller already holds the campaign's row lock (the sending run)."""
-	if not locked and lock_status(doc.name) != rules.SENDING:
-		frappe.throw(_("Only a campaign that is sending can be stopped."), title=_("Not stopped"))
+	``locked`` when the caller already holds the campaign's row lock (the sending run). A paused
+	campaign, or one approved again and not yet resumed, can be stopped too (``rules.stoppable``)."""
+	if not locked:
+		status = lock_status(doc.name)
+		if not rules.stoppable({"custom_campaign_status": status, "email_sent": doc.get("email_sent")}):
+			frappe.throw(_(STOP_PROBLEM), title=_("Not stopped"))
 	deleted = _delete_unsent(doc.name)
 	recipients.stopped(deleted)
 	doc.db_set({"custom_campaign_status": rules.STOPPED, "custom_stopped_reason": reason})
@@ -422,22 +599,16 @@ def _finish(doc):
 
 
 def run_one(name, values, budget):
-	"""One run for one Sending campaign, holding its row lock. Returns how many emails it queued."""
+	"""One run for one Sending campaign, holding its row lock. Returns how many emails it queued.
+
+	The safety stops come first (Always BCC, too many failures): they are final, and delete what is
+	queued. Then the approval is asked whether it still covers what the run would send: the campaign's
+	fields, recipes and email (``rules.content_unapproved``), who it would go to now
+	(``rules.joined_since_approval``), and its approver (``approver_conflicts``). If not, it pauses
+	(``_pause``) before queueing anything."""
 	if lock_status(name) != rules.SENDING:
 		return 0
 	doc = frappe.get_doc(CAMPAIGN, name)
-	if rules.content_unapproved(audiences.reviewed(doc)):
-		# Sending says an approval was checked once; this says the content, and the recipe of each
-		# audience it sends to, are still what was approved. A fill by hand after a recipe change
-		# would otherwise send the rest of the campaign to people nobody approved.
-		stop(doc, "its content or an audience's recipe no longer matches what was approved", locked=True)
-		return 0
-	conflicts = approver_conflicts(doc)
-	if conflicts:
-		# The approver added people to one of its groups after approving: the rest of the list is one
-		# only they have seen.
-		stop(doc, "; ".join(conflicts), locked=True)
-		return 0
 	if copied_to(doc):
 		# Set on the account after the campaign started: nothing more goes out through it.
 		stop(doc, rules.COPIED_PROBLEM, locked=True)
@@ -449,6 +620,17 @@ def run_one(name, values, budget):
 		stop(doc, reason, locked=True)
 		return 0
 	todo, consents = outstanding(doc)
+	# Sending says an approval was checked once; this asks whether it still covers this run. A fill by
+	# hand after a recipe change, an edited shell or footer, or someone added to a group would otherwise
+	# go out to people, or in a form, nobody approved.
+	reasons = rules.reapproval_reasons(
+		audiences.reviewed(doc),
+		rules.joined_since_approval(todo, doc.get("custom_approved_people")),
+		approver_conflicts(doc),
+	)
+	if reasons:
+		_pause(doc, reasons)
+		return 0
 	if rules.finished(len(todo), counts):
 		_finish(doc)
 		return 0

@@ -23,6 +23,11 @@ What changes on a Newsletter:
   Approval follows the Social Post rule: a Marketing Manager, from a signed-in browser, never the
   author or the last editor, for the version they opened. Any change to what was approved takes the
   approval back.
+* **An approval covers what the approver saw** (v1.928.0): the campaign, its audiences' recipes, how its
+  email is put together, and the people it would go to as they opened it (``custom_approved_people``).
+  Anything that changes after takes the approval back, before the start or while it sends
+  (``sending``), and the form says what changed. A campaign that had started is **Paused** rather than
+  sent back to Draft, and is approved again like a Draft.
 * Status, approval and stop fields change only through these actions (``rules.edit_problem``), and
   a campaign's content is fixed once it starts sending.
 * **Who created a campaign cannot change** (``rules.owner_change_problem``): it decides who may
@@ -68,12 +73,16 @@ class CampaignNewsletter:
 		problem = rules.edit_problem(before.as_dict() if before else None, self.as_dict())
 		if problem:
 			frappe.throw(_(problem), title=_("Not saved"))
-		if rules.approval_stale(audiences.reviewed(self)):
-			# An edit to approved content takes the approval back; it goes for review again.
-			self.custom_campaign_status = rules.DRAFT
+		reviewed = audiences.reviewed(self)
+		if rules.approval_stale(reviewed):
+			# An edit to approved content takes the approval back; it goes for review again. One that
+			# was waiting to resume after a pause is Paused again, since some people already have it.
+			self.custom_campaign_status = rules.taken_back_status(self.as_dict())
 			self.custom_approved_by = None
 			self.custom_approved_on = None
 			self.custom_approval_hash = None
+			self.custom_approved_people = None
+			self.custom_reapproval_reason = "; ".join(rules.reapproval_reasons(reviewed))
 			frappe.msgprint(
 				_("This campaign changed after it was approved, so it needs approving again."), alert=True
 			)
@@ -124,14 +133,19 @@ class CampaignNewsletter:
 
 	@frappe.whitelist(methods=["POST"])
 	def approve_campaign(self, modified=None, fingerprint=None):
-		"""Approve the campaign as it stood when the approver opened it.
+		"""Approve the campaign as it stood when the approver opened it, for the people it would go to then.
 
-		``modified`` is the saved version the form showed, and ``fingerprint`` the approval fingerprint
-		``campaign_status`` gave the form at the same time. Both must still hold. The fingerprint also
-		covers the recipe of each audience that fills one of the campaign's Email Groups
-		(``audiences.reviewed``), and an audience is saved without touching the Newsletter, so
-		``modified`` alone would approve an audience widened while the approver was reading. A form
-		that sends no fingerprint is refused the same way."""
+		``modified`` is the saved version the form showed, and ``fingerprint`` what ``campaign_status``
+		gave the form at the same time (``rules.view_fingerprint``). Both must still hold. The fingerprint
+		also covers the recipe of each audience that fills one of the campaign's Email Groups and how its
+		email is put together (``audiences.reviewed``), neither of which is saved on the Newsletter, so
+		``modified`` alone would approve an audience widened while the approver was reading. And it covers
+		who the campaign would go to (``sending.outstanding``): the approval records exactly them
+		(``custom_approved_people``), so someone added to a group while the approver read is refused
+		rather than approved unseen. A form that sends no fingerprint is refused the same way.
+
+		A Paused campaign is approved again the same way, for the people still to get it; *Resume
+		sending* then carries on (``sending.start``)."""
 		from erpnext_enhancements.marketing.publish import approval
 
 		doc = _saved(self)
@@ -139,12 +153,14 @@ class CampaignNewsletter:
 		doc.check_permission("read")
 		user = frappe.session.user
 		current = rules.approval_hash(audiences.reviewed(doc))
+		todo, _consents = sending.outstanding(doc)
 		unchanged = (
 			bool(modified)
 			and str(frappe.utils.get_datetime(modified)) == str(frappe.utils.get_datetime(doc.modified))
 			and bool(fingerprint)
-			and str(fingerprint) == current
+			and str(fingerprint) == rules.view_fingerprint(current, todo)
 		)
+		resuming = rules.status_of(doc.as_dict()) == rules.PAUSED
 		problems = rules.approval_problems(
 			doc.as_dict(),
 			user,
@@ -153,6 +169,7 @@ class CampaignNewsletter:
 			unchanged,
 			audience_editors=audiences.editors_of(doc),
 			member_editors=audiences.member_editors(doc),
+			people=len(todo),
 		)
 		_refuse(problems, _("Not approved"))
 		doc.db_set(
@@ -163,18 +180,28 @@ class CampaignNewsletter:
 				# What was checked against the form's copy, not a second read: an audience saved in
 				# between then makes the campaign stale rather than approved.
 				"custom_approval_hash": current,
+				"custom_approved_people": rules.people_text(todo),
+				"custom_reapproval_reason": None,
 			}
 		)
-		doc.add_comment("Info", frappe.utils.escape_html(f"Approved for sending by {user}."))
-		return {"status": rules.APPROVED}
+		if resuming:
+			text = (
+				f"Approved again by {user}, for the {len(todo)} people still to get it. "
+				"Resume sending carries on."
+			)
+		else:
+			text = f"Approved for sending by {user}, to the {len(todo)} people it would go to now."
+		doc.add_comment("Info", frappe.utils.escape_html(text))
+		return {"status": rules.APPROVED, "people": len(todo)}
 
 	@frappe.whitelist(methods=["POST"])
 	def stop_campaign(self, reason=None):
-		"""Stop a sending campaign. What is queued and not yet sent is deleted."""
+		"""Stop a campaign that has started: sending, paused, or approved again and not yet resumed. What
+		is queued and not yet sent is deleted."""
 		doc = _saved(self)
 		doc.check_permission("write")
-		if rules.status_of(doc.as_dict()) != rules.SENDING:
-			frappe.throw(_("Only a campaign that is sending can be stopped."), title=_("Not stopped"))
+		if not rules.stoppable(doc.as_dict()):
+			frappe.throw(_(sending.STOP_PROBLEM), title=_("Not stopped"))
 		reason = " ".join(str(reason or "").split())[:500] or "stopped by hand"
 		deleted = sending.stop(doc, f"{reason} ({frappe.session.user})")
 		return {"status": rules.STOPPED, "deleted": deleted}
@@ -191,13 +218,28 @@ def campaign_status(name):
 	doc.check_permission("read")
 	counts = recipients.counts(doc.name)
 	reviewed = audiences.reviewed(doc)
+	status = rules.status_of(doc.as_dict())
+	fingerprint = rules.approval_hash(reviewed)
+	would_send = None
+	if status in (rules.DRAFT, rules.PAUSED):
+		# Who an approval made from this view would cover: the form says how many, and sends back a
+		# fingerprint that holds them, so Approve refuses a list that moved while the approver read.
+		todo, _consents = sending.outstanding(doc)
+		would_send = len(todo)
+		fingerprint = rules.view_fingerprint(fingerprint, todo)
 	return {
-		"status": rules.status_of(doc.as_dict()),
+		"status": status,
 		"approved_by": doc.get("custom_approved_by"),
 		"approved_on": doc.get("custom_approved_on"),
 		"stale": rules.approval_stale(reviewed),
 		# What an approval made from this view covers; the form sends it back with Approve.
-		"fingerprint": rules.approval_hash(reviewed),
+		"fingerprint": fingerprint,
+		"would_send": would_send,
+		"approved_for": len(rules.people_of(doc.get("custom_approved_people"))),
+		# Approved again after a pause: Start sending resumes it.
+		"resume": status == rules.APPROVED and bool(doc.get("email_sent")),
+		# Why its last approval was taken back, for a Draft or Paused campaign to show its next approver.
+		"reapproval_reason": doc.get("custom_reapproval_reason"),
 		"audiences": sorted(reviewed.get(rules.AUDIENCE_RECIPES) or {}),
 		"stopped_reason": doc.get("custom_stopped_reason"),
 		"recipients": doc.get("total_recipients") or 0,

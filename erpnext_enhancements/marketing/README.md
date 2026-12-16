@@ -87,11 +87,11 @@ until the switches are on and a network's platform approval has cleared.
 | `doctype/ga4_daily_metric/`, `doctype/search_console_daily_metric/` | One day × (total \| landing page \| channel) of GA4, and × (total \| page \| query) of Search Console. Hash-named rows replaced by day; the deterministic name is `rules.record_name` |
 | `doctype/business_profile_daily_metric/`, `doctype/social_page_daily_metric/` | One listing-day and one account-day, named from their keys (`GBP-{location_id}-{date}`, `SPDM-{social_account}-{date}`), so a restated day updates the same row. `metrics_read` / `reviews_read` / `followers_read` say which figures a row really holds: an Int column is never blank in the database |
 | `doctype/business_profile_review/` | One Google review per row, snapshotted nightly (stars, comment, reply, first and last seen). One that a complete read no longer returns is marked *Gone From Google*, never deleted: Google does not give a deleted review back |
-| `email_campaigns/rules.py` | **Pure** (v1.927.0): email campaigns' rules. Consent (Not asked, Subscribed, Unsubscribed) kept in step with the stock Unsubscribed box, one refusal refusing an address everywhere; the Newsletter's campaign life (Draft, Approved, Sending, Sent, Stopped) and the Social Post approval rule; the pace, the window and the automatic stop; the signed unsubscribe link. See [`docs/email-campaigns.md`](../../docs/email-campaigns.md) |
+| `email_campaigns/rules.py` | **Pure** (v1.927.0): email campaigns' rules. Consent (Not asked, Subscribed, Unsubscribed) kept in step with the stock Unsubscribed box, one refusal refusing an address everywhere; the Newsletter's campaign life (Draft, Approved, Sending, Paused, Sent, Stopped), the Social Post approval rule and, from v1.928.0, what takes an approval back (`reapproval_reasons`: a fingerprint part that moved, or anyone the approval did not cover); the pace, the window and the automatic stop; the signed unsubscribe link. See [`docs/email-campaigns.md`](../../docs/email-campaigns.md) |
 | `email_campaigns/consent.py`, `links.py`, `unsubscribe.py` | Consent read from every address field a Contact or Lead has (`custom_email`, the Contact Email table, Lead's three); an unsubscribe that sets all of them and every Email Group Member, and **never** frappe's global Email Unsubscribe; the two signed links; the two guest POST endpoints (one-click and the `/email-preferences` button) |
 | `email_campaigns/audience_rules.py` | **Pure** (v1.928.0): an audience recipe as bound SQL conditions, the screening order (staff, blocked domain, supplier, disabled, refused, broken address, no mail server, role address), the campaign's UTM tag, link tagging that rebuilds only changed `<a>` tags, and the open pixel's signature |
 | `email_campaigns/audiences.py`, `mx.py`, `tracking.py` | Building an audience's list from every address field and filling its Email Group to exactly that list; the hand-written DNS MX check (no new package), cached in Redis; the signed open pixel (guest GET) and the website-only link tagger |
-| `email_campaigns/sending.py`, `newsletter.py` | The ten-minute job that queues a share of each Sending campaign, re-checking consent; one email per person in the shell's campaign footer with `List-Unsubscribe` headers; the Newsletter extension (`extend_doctype_class`) with Approve, Start sending, Stop and a test to yourself. All read the saved document |
+| `email_campaigns/sending.py`, `newsletter.py` | The ten-minute job that queues a share of each Sending campaign, re-checking consent; one email per person in the shell's campaign footer with `List-Unsubscribe` headers; the Newsletter extension (`extend_doctype_class`) with Approve, Start sending, Resume sending, Stop and a test to yourself. From v1.928.0 *Start sending* and every run take the approval back (Draft, or Paused once started) when what the approver saw has changed. All read the saved document |
 | `doctype/marketing_email_settings/` | Single: campaign sending on or off (off), emails per hour, the sending window, the automatic stop and the advertisement notice. System Manager writes; Marketing Manager reads |
 | `doctype/campaign_recipient/` | One row per email a campaign tried to send: address, Contact or Lead, Account, and Queued / Sent / Failed / Stopped. The campaign's own record of who it has tried, because frappe deletes Email Queue rows after 30 days. From v1.928.0 also the first open, the open count and an unsubscribe through that email, shown in the Campaigns panel on Contact, Lead and Account (`public/js/email_campaigns/campaign_history.js`, `recipients.history`). Read-only; System Manager and Marketing Manager read |
 | `doctype/campaign_audience/` | (v1.928.0) A saved recipe of who a campaign is for: Account types, business size, relationship (maintenance contract, finished Project, open Opportunity), Leads. *Check list* and *Fill Email Group* buttons; the audience owns one Email Group, filled again when a campaign sending to it starts. Newsletter Manager writes, Marketing Manager reads |
@@ -276,14 +276,14 @@ connected.
 
 ## Not here on purpose
 
-- **Who made a Contact or Lead match a campaign audience.** A campaign's approval covers its content
-  and its audiences' recipes, and refuses anyone who wrote or saved an audience or added people to its
-  Email Groups, at approval, at *Start sending* and on every run. It does not cover the CRM records a
-  recipe reads, which many people edit: an approver who creates a Lead, or changes a matching Contact's
-  address, before *Start sending* gets that person into the send, recorded as added by the audience's
-  authors. The start note counts what the refill added and removed. A re-approval on every addition
-  would not stop it, because the same approver could give it. See "The approval covers a recipe, not
-  the records it reads" in [`docs/email-campaigns.md`](../../docs/email-campaigns.md).
+- **Who made a Contact or Lead match a campaign audience.** A campaign's approval keeps the people it
+  covered, and anyone who would now receive it beyond them takes the approval back (v1.928.0): a refill
+  that picks up a CRM edit, a hand fill, someone added to a group. The re-approval names who joined, so
+  the person approving again approves that list and the timeline says who did. What it does not judge
+  is who edited the Contact, Lead, Account, contract, Project or Opportunity that brought someone in:
+  many records feed a recipe and saves cascade (a Customer save re-saves its primary Contact), so a rule
+  keyed on their last editor would refuse approvals for edits nobody made to the campaign. See
+  "Re-approval" in [`docs/email-campaigns.md`](../../docs/email-campaigns.md).
 
 - **`Marketing Spend` stays in `kpi_dashboards`.** It is retained for *offline* spend — trade
   shows, print, sponsorship — and is not superseded by `Ad Daily Metric`. Both roll into one
