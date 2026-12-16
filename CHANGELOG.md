@@ -13,7 +13,7 @@ The CI runners themselves: one-job Spot VMs in a Google Cloud project of their o
 reconciler for each queued job. This is the owner's pick of 2026-12-15 ("our own GCP runners").
 Nothing runs yet: a new Terraform root, `infra/ci-runners/`, that the owner applies by hand in a new
 project. No Cloud Build applies it, and nothing here touches the ERPNext project. The switch that sends
-jobs to the runners is the `CI_RUNNER_LABEL` variable (v1.928.1), set only after the repository is
+jobs to the runners is the `CI_RUNNER_LABEL` variable (v1.929.1), set only after the repository is
 private and the runners are proven. MINOR: new infrastructure and a service.
 
 ### Added
@@ -124,6 +124,7 @@ private and the runners are proven. MINOR: new infrastructure and a service.
     - no build or root module applies this directory.
   - **The README:** GitHub's settings named as the controls, this repository watched only after the
     flip, and the undo steps for going public again.
+
 ## [1.929.1] - 2026-12-15
 
 The switch that moves CI's heavy jobs to the organization's own runners once the repository is

@@ -7,7 +7,7 @@ the approval gate.
 
 This directory is the runners: Terraform for their project, and a small reconciler that starts a VM for
 each queued job. The switch that points CI at them is the `CI_RUNNER_LABEL` repository variable
-(v1.928.1). It is set **after the flip**, once the runners are proven on a scratch private repository,
+(v1.929.1). It is set **after the flip**, once the runners are proven on a scratch private repository,
 and this repository joins `github_repos` at the same time, not before.
 [`../docs/private-repo.md`](../docs/private-repo.md), "Our own runners", has the switch and what to do
 if the runners are not ready at the flip.
