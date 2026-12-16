@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.930.1] - 2026-12-16
+## [1.930.2] - 2026-12-16
 
 ### Security
 
@@ -33,9 +33,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The guard now also refuses a registration whose `software_id` contains `kremio`
     (400 `invalid_client_metadata`, counted toward the address's refused limit), and one whose
     `software_id` is not a string.
-  - The test folds the id (NFKC, case folding, ASCII letters and digits only) because the site's
-    lookup compares under a case- and trailing-space-blind collation. So `IO.INFINARY.KREMIO `, a
-    zero-width space or fullwidth letters don't get past it.
+  - The site's lookup compares under the column's collation, `utf8mb4_unicode_ci`, which ignores
+    case, accents, width and trailing spaces: `kremío`, `krëmio` and `KREMİO` all equal `kremio`
+    there. So the id is tested twice:
+    - **In Python:** case folding and NFKD, with the combining marks dropped, then ASCII letters
+      and digits only. An accented letter becomes its base letter instead of vanishing, so
+      `kremío` folds to `kremio`, not `kremo`. `IO.INFINARY.KREMIO `, a zero-width space and
+      fullwidth letters fold the same way.
+    - **Then in MariaDB,** under that collation (`SELECT %s COLLATE utf8mb4_unicode_ci LIKE %s`,
+      with bound values). This catches any equivalence the Python fold doesn't know. A database
+      error refuses.
+    - Letters the collation keeps apart from `i`, `o` and `k` (dotless `ı`, `ø`, `ĸ`) pass both,
+      as they should.
   - Kremio Connect also gets its own fix: look the client up by the name it stored, not by
     `software_id`.
 

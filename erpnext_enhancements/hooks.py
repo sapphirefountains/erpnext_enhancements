@@ -4072,8 +4072,9 @@ before_request = [
 	# ends the request with a 400/429 JSON body in RFC 7591's error shape; site config
 	# `oauth_registration_guard: 0` turns it off. Every other request returns after a method check
 	# and a string test and never raises. It also refuses a registration whose software_id
-	# contains `kremio` (v1.930.1): Kremio Connect finds the app's own OAuth client by that id,
-	# newest first, so a self-registered client under it would take that client's place.
+	# contains `kremio` (v1.930.2), in any spelling the column's collation equates (case, accents,
+	# width; checked in Python and again in MariaDB): Kremio Connect finds the app's own OAuth
+	# client by that id, newest first, so a self-registered client under it would take its place.
 	# See oauth_registration.py.
 	"erpnext_enhancements.oauth_registration.guard_registration",
 	# Kremio's MCP stays off (v1.914.0): a 404 for any request that would run a whitelisted

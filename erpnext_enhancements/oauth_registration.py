@@ -42,7 +42,7 @@ accepted only in its ``xn--`` form, and only if listed so).
   user name are ignored.
 * ``oauth_registration_guard``: ``0`` turns this hook off; anything else, or no key, leaves it on.
 
-**Reserved software ids (v1.930.1).** Both endpoints copy the caller's ``software_id`` onto the new
+**Reserved software ids (v1.930.2).** Both endpoints copy the caller's ``software_id`` onto the new
 OAuth Client unchecked (frappe ``integrations/utils.py`` ``create_new_oauth_client``). Kremio
 Connect finds the mobile app's own client by ``software_id`` (``io.infinary.kremio``), and frappe
 v16's ``get_value`` returns the newest match. So a guest who registers an allow-listed client under
@@ -50,11 +50,14 @@ that id becomes "the app's client" for Kremio: every phone is handed a client wi
 ``kremio://`` redirect, so app sign-in fails for everyone; sign-out stops ending the rest of a
 sign-in; and a repair with ``kremio seed oauth-client`` would hand the guest's client the app's
 redirect. The W11 security review found this (2026-12-15). A registration whose ``software_id``
-contains ``kremio`` is refused (400 ``invalid_client_metadata``). The test strips everything but
-ASCII letters and digits after NFKC and case folding, because the site's lookup compares under a
-case- and trailing-space-blind collation that also equates compatibility forms. No client this site
-lets register itself sends such an id; the app's real client is created by ``kremio seed``, not by
-registration.
+contains ``kremio`` is refused (400 ``invalid_client_metadata``). The site's lookup compares under
+the column's collation, ``utf8mb4_unicode_ci``, which is blind to case, accents, width and trailing
+spaces (``kremío``, ``krëmio`` and ``KREMİO`` all equal ``kremio`` there). So the test runs twice:
+first in Python (case folding, NFKD with the combining marks dropped, then ASCII letters and digits
+only, so ``í`` becomes ``i`` instead of vanishing), then in MariaDB under that collation
+(:func:`refused_by_collation`), which catches any equivalence the Python fold doesn't know. A
+database error there refuses, like everything else unexpected. No client this site lets register
+itself sends such an id; the app's real client is created by ``kremio seed``, not by registration.
 
 **Rate.** Two counters per client address per :data:`RATE_WINDOW_SECONDS`. Refused requests
 count toward :data:`REFUSED_LIMIT`; once an address reaches it, every registration from that
@@ -268,8 +271,13 @@ def refused_redirect_uri(data, rules=BUILTIN_RULES):
 
 
 def _software_id_letters(value):
-	"""``value`` folded for the reserved-id test: NFKC, case-folded, ASCII letters and digits only."""
-	return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKC", value).casefold())
+	"""``value`` folded for the reserved-id test: decomposed (NFKD), case-folded and decomposed again,
+	its combining marks dropped, then ASCII letters and digits only. A compatibility form (fullwidth
+	``ｋ``, the Kelvin sign) and an accented letter (``í``, ``ë``, ``İ``) become their base letter, as
+	the site's collation compares them, rather than vanishing and leaving ``kremo`` behind."""
+	text = unicodedata.normalize("NFKD", unicodedata.normalize("NFKD", value).casefold())
+	text = "".join(ch for ch in text if not unicodedata.combining(ch))
+	return re.sub(r"[^a-z0-9]", "", text)
 
 
 def refused_software_id(data):
@@ -288,6 +296,22 @@ def refused_software_id(data):
 	letters = _software_id_letters(value)
 	if any(word in letters for word in RESERVED_SOFTWARE_ID_WORDS):
 		return ("invalid_client_metadata", "This software_id is reserved on this site.")
+	return None
+
+
+def refused_by_collation(data):
+	"""The reserved-id test asked of MariaDB, under the ``software_id`` column's own collation
+	(``utf8mb4_unicode_ci``), for an id :func:`refused_software_id` let through. That collation is
+	what Kremio Connect's lookup compares with, so this is the judge of what "the same id" means; the
+	Python fold is a first pass that needs no query. Raises on a database error, and :func:`judge`
+	then refuses."""
+	value = data.get("software_id") if isinstance(data, dict) else None
+	if not isinstance(value, str) or not value:
+		return None
+	for word in RESERVED_SOFTWARE_ID_WORDS:
+		rows = frappe.db.sql("SELECT %s COLLATE utf8mb4_unicode_ci LIKE %s", (value, f"%{word}%"))
+		if rows and rows[0][0]:
+			return ("invalid_client_metadata", "This software_id is reserved on this site.")
 	return None
 
 
@@ -351,7 +375,11 @@ def judge():
 		if refused_too_often(ip):
 			return too_many
 		data = _request_json()
-		refusal = refused_redirect_uri(data, configured_rules()) or refused_software_id(data)
+		refusal = (
+			refused_redirect_uri(data, configured_rules())
+			or refused_software_id(data)
+			or refused_by_collation(data)
+		)
 		if refusal:
 			note_refusal(ip)
 			return (400, *refusal)

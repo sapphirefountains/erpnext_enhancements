@@ -104,11 +104,27 @@ class _PermissionError(Exception):
 	pass
 
 
+class _DB:
+	"""``frappe.db.sql`` for the collation check: records each call and answers ``match``."""
+
+	def __init__(self, match=0, raises=False):
+		self.match = match
+		self.raises = raises
+		self.calls = []
+
+	def sql(self, query, values=None):
+		self.calls.append((query, values))
+		if self.raises:
+			raise RuntimeError("database unavailable")
+		return ((self.match,),)
+
+
 def _install_frappe_stub():
 	frappe = types.ModuleType("frappe")
 	frappe.local = types.SimpleNamespace(request=None, form_dict={}, conf={}, request_ip="203.0.113.7")
 	frappe.cache = _Cache()
 	frappe.PermissionError = _PermissionError
+	frappe.db = _DB()
 	STATE["frappe"] = frappe
 	sys.modules["frappe"] = frappe
 
@@ -168,6 +184,7 @@ class _Base(unittest.TestCase):
 		frappe.local.conf = {}
 		frappe.local.request_ip = "203.0.113.7"
 		frappe.cache = _Cache()
+		frappe.db = _DB()
 		self.frappe = frappe
 		patcher = mock.patch.dict(sys.modules, _werkzeug_stub())
 		patcher.start()
@@ -328,8 +345,9 @@ class TestRegistrationBody(unittest.TestCase):
 
 
 class TestReservedSoftwareId(unittest.TestCase):
-	"""v1.930.1: a self-registered client may not claim Kremio's ``software_id``, because Kremio Connect
-	finds the app's own client by that id and takes the newest match."""
+	"""v1.930.2: a self-registered client may not claim Kremio's ``software_id``, because Kremio Connect
+	finds the app's own client by that id and takes the newest match. The lookup compares under
+	``utf8mb4_unicode_ci``, which ignores case, accents and width, so the Python fold must too."""
 
 	def test_ordinary_ids_and_no_id_pass(self):
 		for body in (
@@ -355,6 +373,35 @@ class TestReservedSoftwareId(unittest.TestCase):
 			error, _d = oauth.refused_software_id({"redirect_uris": [CLAUDE], "software_id": value})
 			self.assertEqual(error, "invalid_client_metadata", repr(value))
 
+	def test_accented_and_compatibility_forms_are_refused(self):
+		# Each of these equals "kremio" under utf8mb4_unicode_ci, so each would be found by the lookup.
+		for value in (
+			"io.infinary.krem\u00edo",  # i with acute
+			"kr\u00ebmio",  # e with diaeresis
+			"kremi\u00f6",  # o with diaeresis
+			"KREM\u0130O",  # capital I with dot above
+			"\uff2b\uff32\uff25\uff2d\uff29\uff2f",  # fullwidth capitals
+			"\uff4b\uff52\uff45\uff4d\u00ed\uff4f",  # fullwidth, with an accented i
+			"kremi\u0301o",  # i followed by a combining acute
+			"\u212aremio",  # Kelvin sign
+			"\U0001d424\U0001d42b\U0001d41e\U0001d426\U0001d422\U0001d428",  # mathematical bold
+		):
+			error, _d = oauth.refused_software_id({"redirect_uris": [CLAUDE], "software_id": value})
+			self.assertEqual(error, "invalid_client_metadata", repr(value))
+
+	def test_an_accented_letter_folds_to_its_base_letter_rather_than_vanishing(self):
+		self.assertEqual(oauth._software_id_letters("io.infinary.krem\u00edo"), "ioinfinarykremio")
+		self.assertEqual(oauth._software_id_letters("KREM\u0130O"), "kremio")
+
+	def test_letters_the_collation_keeps_apart_pass_the_python_fold(self):
+		# Dotless i, o with stroke and kra are distinct letters in utf8mb4_unicode_ci as well: the
+		# collation does not equate them with i, o and k, so neither does the fold. Should one ever be
+		# equated, refused_by_collation still refuses it.
+		for value in ("krem\u0131o", "kremi\u00f8", "\u0138remio"):
+			self.assertIsNone(
+				oauth.refused_software_id({"redirect_uris": [CLAUDE], "software_id": value}), repr(value)
+			)
+
 	def test_a_non_string_id_is_refused(self):
 		for value in (1, ["io.infinary.kremio"], {"id": "x"}, True):
 			error, _d = oauth.refused_software_id({"redirect_uris": [CLAUDE], "software_id": value})
@@ -363,6 +410,41 @@ class TestReservedSoftwareId(unittest.TestCase):
 	def test_a_body_that_is_not_an_object_is_refused(self):
 		error, _d = oauth.refused_software_id(["io.infinary.kremio"])
 		self.assertEqual(error, "invalid_client_metadata")
+
+
+class TestCollationCheck(_Base):
+	"""v1.930.2: the reserved-id test asked again of MariaDB, under the column's own collation."""
+
+	def test_an_id_the_database_equates_with_kremio_is_refused(self):
+		self.frappe.db = _DB(match=1)
+		error, _d = oauth.refused_by_collation({"redirect_uris": [CLAUDE], "software_id": "com.example.app"})
+		self.assertEqual(error, "invalid_client_metadata")
+
+	def test_an_id_the_database_does_not_equate_passes(self):
+		self.assertIsNone(
+			oauth.refused_by_collation({"redirect_uris": [CLAUDE], "software_id": "com.anthropic.claude"})
+		)
+		self.assertEqual(len(self.frappe.db.calls), len(oauth.RESERVED_SOFTWARE_ID_WORDS))
+
+	def test_the_query_uses_the_columns_collation_and_bound_values(self):
+		value = "com.example.app' OR '1'='1"
+		oauth.refused_by_collation({"redirect_uris": [CLAUDE], "software_id": value})
+		query, values = self.frappe.db.calls[0]
+		self.assertIn("COLLATE utf8mb4_unicode_ci LIKE", query)
+		self.assertNotIn("com.example", query)
+		self.assertEqual(values, (value, "%kremio%"))
+
+	def test_no_query_without_a_string_id(self):
+		for body in (
+			{"redirect_uris": [CLAUDE]},
+			{"redirect_uris": [CLAUDE], "software_id": None},
+			{"redirect_uris": [CLAUDE], "software_id": ""},
+			{"redirect_uris": [CLAUDE], "software_id": 7},
+			["io.infinary.kremio"],
+			None,
+		):
+			self.assertIsNone(oauth.refused_by_collation(body), repr(body))
+		self.assertEqual(self.frappe.db.calls, [])
 
 
 class TestConfiguredEntries(unittest.TestCase):
@@ -578,6 +660,30 @@ class TestHook(_Base):
 			self.assertEqual(body["error"], "invalid_client_metadata")
 		# A refusal counts toward the address's refused limit, like a refused redirect URI.
 		self.assertEqual(oauth._count("203.0.113.7", "refused", 0), 2)
+
+	def test_an_accented_kremio_id_gets_a_400(self):
+		self.request(body={"redirect_uris": [CLAUDE], "software_id": "io.infinary.krem\u00edo"})
+		status, body = self.refusal()
+		self.assertEqual(status, 400)
+		self.assertEqual(body["error"], "invalid_client_metadata")
+
+	def test_an_id_the_database_equates_with_kremio_gets_a_400(self):
+		self.frappe.db = _DB(match=1)
+		self.request(body={"redirect_uris": [CLAUDE], "software_id": "com.example.app"})
+		status, body = self.refusal()
+		self.assertEqual(status, 400)
+		self.assertEqual(body["error"], "invalid_client_metadata")
+		self.assertEqual(oauth._count("203.0.113.7", "refused", 0), 1)
+
+	def test_a_database_error_in_the_collation_check_refuses(self):
+		self.frappe.db = _DB(raises=True)
+		self.request(body={"redirect_uris": [CLAUDE], "software_id": "com.anthropic.claude"})
+		self.assertEqual(self.refusal()[0], 400)
+
+	def test_an_ordinary_id_asks_the_database_and_passes(self):
+		self.request(body={"redirect_uris": [CLAUDE], "software_id": "com.anthropic.claude"})
+		self.assertIsNone(oauth.guard_registration())
+		self.assertEqual(len(self.frappe.db.calls), 1)
 
 	def test_both_endpoints_and_every_route_are_judged(self):
 		bad = {"redirect_uris": ["https://other.example/cb"]}
