@@ -1328,10 +1328,21 @@ def test_a_gif_is_refused_on_a_pillow_its_reading_was_not_checked_against(env, m
 		assert env.api.prepare_picture(raw)[1] == "gif"
 
 
+def _ci_step_running(suite):
+	"""The ``ci-suites.yml`` step whose commands run ``suite``, as text: from its ``- name:`` to the next."""
+	workflow = (REPO_ROOT / ".github" / "workflows" / "ci-suites.yml").read_text(encoding="utf-8")
+	steps = re.split(r"\n(?=\s*- name: )", workflow)
+	found = [step for step in steps if f"python -m pytest erpnext_enhancements/tests/{suite}" in step]
+	assert len(found) == 1, f"one step runs {suite}"
+	return found[0]
+
+
 def test_the_checked_pillows_include_the_one_ci_installs(env):
-	step = (REPO_ROOT / ".github" / "workflows" / "ci-suites.yml").read_text(encoding="utf-8")
-	pinned = re.search(r'"Pillow~=(\d+)\.(\d+)\.\d+"', step)
-	assert pinned and (int(pinned.group(1)), int(pinned.group(2))) in env.api.GIF_PILLOW
+	# The editor's own step, not the first Pillow pin in the file: another suite's step pins 12.3.
+	step = _ci_step_running("test_email_editor.py")
+	pins = re.findall(r'"Pillow~=(\d+)\.(\d+)\.\d+"', step)
+	assert len(pins) == 1, step
+	assert (int(pins[0][0]), int(pins[0][1])) in env.api.GIF_PILLOW
 
 
 def test_a_gif_that_ends_inside_a_frame_is_refused_in_words(env):

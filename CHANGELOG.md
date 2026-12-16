@@ -145,6 +145,12 @@ template's or a campaign's words and pictures without touching HTML, as the oper
   PNG and to tell whoever looks after ERPNext; adding a release means reading its GIF plugin and running
   the editor's tests on it. A test holds the Pillow that CI installs to the list.
 
+### Fifth re-review fixes before merge
+- **The test that holds CI's Pillow to `GIF_PILLOW` reads the editor's own step.** It took the first
+  `Pillow~=` in `ci-suites.yml`, which is another suite's 12.3.0 pin, so it passed whatever the editor
+  step installed. It now finds the one step that runs `test_email_editor.py` and reads that step's
+  single pin; with that pin changed to 13.1.0 it fails.
+
 ### Notes
 - **Who can save is the record's permission.** The page is open to every Desk user. On prod, an Email
   Template is written by System Manager, Agent and Agent Manager, and a Newsletter by Newsletter
