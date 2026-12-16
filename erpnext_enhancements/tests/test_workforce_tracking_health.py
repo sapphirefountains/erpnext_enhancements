@@ -225,5 +225,135 @@ class TestAsDatetime(unittest.TestCase):
         self.assertIsNone(th.as_datetime(None))
 
 
+
+class TestPauses(unittest.TestCase):
+    """v1.930.1: a break is not a gap. Nothing records a fix on a break, so a shift with a lunch
+    scored "Gaps" whatever the trail did (a fully tracked two-hour morning, a 100-minute break and
+    a clock-out read 55 %)."""
+
+    def test_no_pauses_is_the_whole_span(self):
+        self.assertEqual(th.active_spans(at(0), at(60)), [(at(0), at(60))])
+        self.assertEqual(th.active_spans(at(0), at(60), []), [(at(0), at(60))])
+
+    def test_a_pause_splits_the_span(self):
+        self.assertEqual(
+            th.active_spans(at(0), at(60), [(at(20), at(30))]), [(at(0), at(20)), (at(30), at(60))]
+        )
+
+    def test_an_open_pause_runs_to_the_end(self):
+        self.assertEqual(th.active_spans(at(0), at(60), [(at(45), None)]), [(at(0), at(45))])
+
+    def test_pauses_are_clipped_sorted_and_merged(self):
+        pauses = [(at(50), at(70)), (at(-10), at(5)), (at(20), at(30)), (at(25), at(35))]
+        self.assertEqual(th.active_spans(at(0), at(60), pauses), [(at(5), at(20)), (at(35), at(50))])
+
+    def test_a_resume_before_its_pause_is_zero_length(self):
+        self.assertEqual(
+            th.active_spans(at(0), at(60), [(at(30), at(10))]), [(at(0), at(30)), (at(30), at(60))]
+        )
+
+    def test_unreadable_entries_are_skipped(self):
+        self.assertEqual(th.active_spans(at(0), at(60), [None, (None, at(5))]), [(at(0), at(60))])
+
+    def test_a_break_is_not_a_gap(self):
+        trail = fixes(0, 5, 10, 15, 20, 35, 40, 45, 50, 55)
+        self.assertEqual(len(th.gaps(at(0), at(60), trail, 5)), 1)
+        self.assertEqual(th.gaps(at(0), at(60), trail, 5, [(at(21), at(34))]), [])
+
+    def test_a_silence_while_working_is_still_a_gap(self):
+        found = th.gaps(at(0), at(60), fixes(0, 5, 10, 35, 40, 45, 50, 55), 5, [(at(12), at(20))])
+        # 10 -> 12 is short; the stretch from the resume at 20 to the next fix at 35 is the gap.
+        self.assertEqual(found, [{"from": at(20), "to": at(35), "minutes": 15.0}])
+
+    def test_the_shift_with_a_lunch_is_good(self):
+        trail = fixes(*range(0, 125, 4))
+        pause = [(at(125.5), at(225))]
+        before = th.compute_health(at(0), at(225.1), trail)
+        self.assertEqual(before["health"], "Gaps")
+        after = th.compute_health(at(0), at(225.1), trail, pauses=pause)
+        self.assertEqual(after["health"], "Good")
+        self.assertEqual(after["gap_minutes"], 0.0)
+        self.assertEqual(after["coverage_pct"], 100.0)
+        self.assertEqual(after["fix_count"], before["fix_count"])
+
+    def test_coverage_is_measured_on_working_time(self):
+        # 60 minutes, 20 of them paused, a 10-minute silence in the 40 worked: 75 %.
+        trail = fixes(0, 5, 10, 20, 45, 50, 55, 60)
+        h = th.compute_health(at(0), at(60), trail, 5, pauses=[(at(25), at(45))])
+        self.assertEqual(h["gap_minutes"], 10.0)
+        self.assertEqual(h["coverage_pct"], 75.0)
+
+    def test_paused_for_all_but_a_moment(self):
+        pause = [(at(0) + timedelta(seconds=20), None)]
+        self.assertEqual(th.compute_health(at(0), at(90), fixes(0), pauses=pause)["health"], "Good")
+        self.assertEqual(th.compute_health(at(0), at(90), [], pauses=pause)["health"], "None")
+
+    def test_no_pauses_changes_nothing(self):
+        trail = fixes(1, 5, 12, 16, 21, 26, 31, 36, 41, 46, 51, 56)
+        for pauses in (None, []):
+            with_pauses = th.compute_health(at(0), at(60), trail, 5, pauses=pauses)
+            self.assertEqual(with_pauses, th.compute_health(at(0), at(60), trail, 5))
+            self.assertEqual(th.gaps(at(0), at(60), trail, 5, pauses), th.gaps(at(0), at(60), trail, 5))
+
+
+class TestKioskPassesThePauses(unittest.TestCase):
+    """The kiosk's scorer reads ``pause_log`` and hands it to ``compute_health``. Cut out of
+    ``api/time_kiosk.py`` with no ``frappe`` installed, so this suite still needs no stub."""
+
+    @classmethod
+    def setUpClass(cls):
+        import ast
+        import json
+        import types
+
+        path = REPO_ROOT / "erpnext_enhancements" / "api" / "time_kiosk.py"
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        wanted = {"_pause_log_entries", "_pause_windows", "_stamp_tracking_health"}
+        nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in wanted]
+        assert {n.name for n in nodes} == wanted
+        cls.errors = []
+        frappe = types.SimpleNamespace(log_error=lambda **kwargs: cls.errors.append(kwargs))
+        cls.ns = {
+            "json": json,
+            "frappe": frappe,
+            "tracking_health": th,
+            "get_datetime": th.as_datetime,
+            "now_datetime": lambda: at(300),
+            "flt": float,
+            "cint": int,
+            "_fix_times": lambda name: fixes(*range(0, 125, 4)),
+            "_health_inputs": lambda settings=None: {"gap_minutes": 15, "tracking_enabled": True},
+        }
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), "exec"), cls.ns)
+
+    def _doc(self, pause_log):
+        doc = {"name": "JI-1", "start_time": at(0), "end_time": at(225.1), "pause_log": pause_log}
+
+        class Doc(dict):
+            __getattr__ = dict.get
+
+            def __setattr__(self, key, value):
+                self[key] = value
+
+        return Doc(doc)
+
+    def test_a_logged_lunch_scores_good(self):
+        doc = self._doc('[["2026-09-17 10:05:30","2026-09-17 11:45:00"]]')
+        self.ns["_stamp_tracking_health"](doc)
+        self.assertEqual((doc["tracking_health"], doc["tracking_coverage_pct"]), ("Good", 100.0))
+
+    def test_no_log_scores_as_before(self):
+        doc = self._doc(None)
+        self.ns["_stamp_tracking_health"](doc)
+        self.assertEqual(doc["tracking_health"], "Gaps")
+
+    def test_an_unreadable_log_scores_as_before(self):
+        for raw in ("not json", '[["garbage", "2026-09-17 11:45:00"]]', "{}"):
+            doc = self._doc(raw)
+            self.ns["_stamp_tracking_health"](doc)
+            self.assertEqual(doc["tracking_health"], "Gaps", raw)
+        self.assertEqual(self.errors, [])
+
+
 if __name__ == "__main__":
     unittest.main()

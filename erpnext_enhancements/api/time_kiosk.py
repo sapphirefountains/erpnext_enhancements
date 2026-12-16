@@ -377,6 +377,28 @@ def _pause_log_closed(raw, resumed_at):
     return json.dumps(entries, separators=(",", ":")) if entries else raw
 
 
+def _pause_windows(raw):
+    """``pause_log`` as ``[(paused_at, resumed_at or None), ...]`` datetimes, for tracking health:
+    a break is not a gap in the trail (v1.930.1). An unreadable entry is skipped, and an interval
+    with no log (paused before v1.912.0) is scored as before, from start to end."""
+    windows = []
+    for paused_at, resumed_at in _pause_log_entries(raw):
+        try:
+            windows.append((get_datetime(paused_at), get_datetime(resumed_at) if resumed_at else None))
+        except Exception:
+            continue
+    return windows
+
+
+def _with_pause_log(fields):
+    """``fields`` and ``pause_log``, where Job Interval has that column (v1.912.0 added it)."""
+    try:
+        has_log = bool(frappe.db.has_column("Job Interval", "pause_log"))
+    except Exception:
+        has_log = False
+    return [*fields, "pause_log"] if has_log else list(fields)
+
+
 
 @frappe.whitelist(methods=["POST"])
 def close_interval_for_employee(employee=None, skip_reason=None, source="Triton"):
@@ -929,7 +951,8 @@ def _stamp_tracking_health(doc, settings=None):
     try:
         end = get_datetime(doc.end_time) if doc.end_time else now_datetime()
         result = tracking_health.compute_health(
-            get_datetime(doc.start_time), end, _fix_times(doc.name), **_health_inputs(settings)
+            get_datetime(doc.start_time), end, _fix_times(doc.name), **_health_inputs(settings),
+            pauses=_pause_windows(doc.get("pause_log")),
         )
     except Exception:
         frappe.log_error(title=f"Time Kiosk: tracking health failed for {doc.name}")
@@ -1931,8 +1954,8 @@ def get_shift_summary():
     rows = frappe.get_all(
         "Job Interval",
         filters={"employee": employee, "start_time": ["between", [start_of_day, end_of_day]]},
-        fields=["name", "project", "start_time", "end_time", "status", "total_paused_seconds",
-                "last_pause_time", "fix_count", "last_fix_at"],
+        fields=_with_pause_log(["name", "project", "start_time", "end_time", "status", "total_paused_seconds",
+                                "last_pause_time", "fix_count", "last_fix_at"]),
         order_by="start_time asc",
     )
     titles = _titles("Project", [r.project for r in rows], "project_name")
@@ -1948,8 +1971,8 @@ def get_shift_summary():
         active_row = frappe.db.get_value(
             "Job Interval",
             {"employee": employee, "status": ["in", ["Open", "Paused"]]},
-            ["name", "project", "start_time", "end_time", "status", "total_paused_seconds",
-             "last_pause_time", "fix_count", "last_fix_at"],
+            _with_pause_log(["name", "project", "start_time", "end_time", "status", "total_paused_seconds",
+                             "last_pause_time", "fix_count", "last_fix_at"]),
             as_dict=True,
         )
         active = active_row
@@ -1967,7 +1990,8 @@ def get_shift_summary():
     if active:
         fixes = _fix_times(active.name)
         health = tracking_health.compute_health(
-            get_datetime(active.start_time), now, fixes, **_health_inputs()
+            get_datetime(active.start_time), now, fixes, **_health_inputs(),
+            pauses=_pause_windows(active.get("pause_log")),
         )
         summary.update({
             "interval": active.name,
@@ -2571,10 +2595,11 @@ def _interval_meta(employee, names, from_dt, to_dt):
     (health ``None``) still has to appear on the timeline, or the day it
     describes reads as a day off."""
     filters = [["employee", "=", employee], ["start_time", "between", [from_dt, to_dt]]]
-    rows = {iv.name: iv for iv in frappe.get_all("Job Interval", filters=filters, fields=INTERVAL_META_FIELDS)}
+    fields = _with_pause_log(INTERVAL_META_FIELDS)
+    rows = {iv.name: iv for iv in frappe.get_all("Job Interval", filters=filters, fields=fields)}
     missing = [n for n in names if n not in rows]
     if missing:
-        for iv in frappe.get_all("Job Interval", filters={"name": ["in", missing]}, fields=INTERVAL_META_FIELDS):
+        for iv in frappe.get_all("Job Interval", filters={"name": ["in", missing]}, fields=fields):
             rows[iv.name] = iv
     return rows
 
@@ -2608,6 +2633,8 @@ def _describe_group(meta, points, from_dt, to_dt, now, settings_inputs):
     else:
         start, end = from_dt, to_dt
     window_start, window_end = max(start, from_dt), min(end, to_dt)
+    # A break is not a gap (v1.930.1): the timeline draws no dashed segment across it.
+    pauses = _pause_windows(meta.get("pause_log")) if meta else None
 
     stored = bool(meta) and meta.get("end_time") and meta.get("tracking_health") not in (None, "", "Pending")
     if stored:
@@ -2617,10 +2644,11 @@ def _describe_group(meta, points, from_dt, to_dt, now, settings_inputs):
             "health": meta.get("tracking_health"),
         }
     else:
-        health = tracking_health.compute_health(start, end, fix_times, **settings_inputs)
+        health = tracking_health.compute_health(start, end, fix_times, **settings_inputs, pauses=pauses)
 
-    gap_list = tracking_health.gaps(window_start, window_end, fix_times, settings_inputs["gap_minutes"]) \
-        if window_end > window_start else []
+    gap_list = tracking_health.gaps(
+        window_start, window_end, fix_times, settings_inputs["gap_minutes"], pauses
+    ) if window_end > window_start else []
     stops = tracking_health.detect_stops(precise, STOP_RADIUS_M, STOP_MIN_MINUTES)
     for stop in stops:
         stop["at_site"] = bool(
