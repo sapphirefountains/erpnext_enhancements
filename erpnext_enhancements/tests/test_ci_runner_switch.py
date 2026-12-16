@@ -13,6 +13,13 @@ code on the machine. So each job reads the variable only behind ``github.event.r
 while the repository is public, a variable set too early still changes nothing. The owner sets it
 after the flip, once the runners are proven (infra/docs/private-repo.md, "Our own runners").
 
+This holds the workflows on ``main``, against an accident there. It is not a control against a pull
+request: a ``pull_request`` run uses the pull request's own copy of the workflow and of this test, so
+a pull request can name the runners' label outright. GitHub's settings are the control for that (the
+runner group serves no public repository; fork pull requests run nothing), with the runners' own
+reconciler, which makes VMs only for private repositories it watches. The runbook says so, and the
+last class below checks that it does.
+
 What this holds:
 - the three jobs carry exactly the guarded expression;
 - the expression, **evaluated** with GitHub's ``&&``/``||`` rules, gives a GitHub-hosted runner
@@ -24,8 +31,8 @@ What this holds:
 - the runbook names the same variable and has the section the workflow comment points to.
 
 The failure direction, if GitHub ever dropped ``private`` from a payload: the guard reads null and
-the job falls back to ubuntu-latest. CI keeps running and the bill shows it, rather than a public
-pull request reaching our runners.
+the job falls back to ubuntu-latest. CI keeps running and the bill shows it, rather than the variable
+alone sending a public repository's jobs to our runners.
 
 Run: python -m unittest erpnext_enhancements.tests.test_ci_runner_switch -v
 """
@@ -351,6 +358,22 @@ class TheRunbookAgrees(unittest.TestCase):
 	def test_it_says_the_variable_waits_for_the_flip(self):
 		section = RUNBOOK.read_text(encoding="utf-8").split("Our own runners", 1)[1]
 		self.assertIn("after the flip", section)
+
+	def test_it_does_not_sell_the_guard_as_more_than_it_is(self):
+		# The guard holds main. A pull request runs its own copy of the workflow and of this test, so
+		# the runbook has to name the settings that hold then.
+		text = RUNBOOK.read_text(encoding="utf-8")
+		self.assertIn("not a control against a pull request", text)
+		self.assertIn("Allow public repositories", text)
+		self.assertIn("Run workflows from fork pull requests", text)
+
+	def test_the_rollback_turns_the_runners_off_before_going_public(self):
+		text = RUNBOOK.read_text(encoding="utf-8")
+		step = re.search(r"\n10\. \*\*Rollback.*?(?=\n## )", text, re.S)
+		self.assertIsNotNone(step)
+		self.assertIn(f"delete the `{VARIABLE}`", step.group(0))
+		self.assertIn("gcloud scheduler jobs pause ci-reconcile", step.group(0))
+		self.assertIn("github_repos", step.group(0))
 
 
 if __name__ == "__main__":

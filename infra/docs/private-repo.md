@@ -437,9 +437,11 @@ Cloud Build with the approval gate. The runners themselves, their Terraform and 
 in their own pull request.
 
 - **What moves:** the two unit-test jobs (`ci.yml` "Standalone unit tests" and `ci-suites.yml`
-  "part 2") and the secret scan, PR range and full walk. What stays on GitHub costs about $6 to $8
-  a month at these paces, inside the $12. The $12 is shared by every private repository in the
-  organization, though.
+  "part 2") and the secret scan on pull requests and merges. The nightly full walk probably stays
+  on GitHub's runners: a scheduled run's payload may carry no repository, and the guard then reads
+  it as public. It costs about $0.006 a run, under $0.20 a month. What stays on GitHub, that walk
+  included, costs about $6 to $8 a month at these paces, inside the $12. The $12 is shared by every
+  private repository in the organization, though.
 - **Self-hosted runner minutes are free today.** GitHub announced a platform charge of $0.002 a
   minute for self-hosted runners in private repositories, then postponed it with no new date (read
   2026-12-15). If it starts, it adds about $14 to $19 a month at these paces.
@@ -449,15 +451,28 @@ in their own pull request.
 - **The variable does nothing while the repository is public.** Each job reads
   `(github.event.repository.private && vars.CI_RUNNER_LABEL) || ...`. GitHub says self-hosted
   runners "should almost never be used for public repositories", because anyone can open a pull
-  request there and run code on the runner. The guard is there in case the variable is set early.
+  request there and run code on the runner. This guard stops an **accident on `main`**: the
+  variable set before the flip changes nothing.
+- **The guard is not a control against a pull request.** A `pull_request` run uses the pull
+  request's own copy of the workflow file, and of the test that holds the guard, so a pull request
+  can write `runs-on:` with the runners' label outright. `github.event.repository` is the base
+  repository and cannot be faked from a fork, but it does not need to be. What keeps other people's
+  code off the runners is GitHub's settings and the runners' own checks
+  (`infra/ci-runners/README.md`, "What keeps other people's code off these VMs"):
+  - the Default runner group's *Allow public repositories* is off, so GitHub gives the runners no
+    job from a public repository, whoever asks;
+  - *Run workflows from fork pull requests* is off for private repositories;
+  - the runners' reconciler makes VMs only for its `github_repos`, only while GitHub says each is
+    private now, and only for jobs whose `runs-on` is exactly the label. This repository joins
+    `github_repos` only after the flip.
 - **Set it only after the flip,** once the runners have run a job for a scratch private repository
   in the organization. Never before.
 - **To turn it off,** delete the variable or empty it. The next run uses GitHub's runners. A job
   that was already waiting for the label waits up to 24 hours and then fails: cancel it and re-run.
   Do the same if the runners are down and jobs sit queued.
-- `tests/test_ci_runner_switch.py` holds the three jobs to that expression and evaluates it. It also
-  checks that every other job stays on a GitHub-hosted runner, and that no workflow that can write
-  (Release) reads the variable.
+- `tests/test_ci_runner_switch.py` holds the three jobs on `main` to that expression and evaluates
+  it. It also checks that every other job stays on a GitHub-hosted runner, and that no workflow that
+  can write (Release) reads the variable.
 
 ### If the runners are not ready at the flip
 
@@ -566,13 +581,22 @@ depends on it. Step 7 is the flip itself. It waits until steps 5 and 6 are done.
      reason that is not GitHub. `COMMIT_SHA is blank, and main's tip could not be read from GitHub`
      is GitHub: the signed-in read failed (see the account's roles above).
    - **Secret scanning:** decide whether to buy Secret Protection ([below](#what-going-private-changes-for-good)).
-   - **Our own runners, once proven** on a scratch private repository: set `CI_RUNNER_LABEL`
-     ([Our own runners](#our-own-runners)). The next PR's unit tests and secret scan should show
-     the runner's name in their log. Not before the flip.
+   - **Our own runners, once proven** on a scratch private repository: add this repository to the
+     runners' `github_repos` and to their GitHub App's installation, then set `CI_RUNNER_LABEL`
+     ([Our own runners](#our-own-runners); `infra/ci-runners/README.md`, step 12). The next PR's
+     unit tests and secret scan should show the runner's name in their log. Not before the flip.
 9. **If a prod build cannot get or use the token** after the flip: see
    [If the token path breaks](#if-the-token-path-breaks).
 10. **Rollback, if anything above fails:** flip the visibility back to public (same menu). Every
     reader works again at once, the anonymous ones included. Stars and watchers do not come back.
+    If the runners are on, first, before the flip back:
+    - delete the `CI_RUNNER_LABEL` repository variable;
+    - pause the runners' schedule:
+      `gcloud scheduler jobs pause ci-reconcile --location=us-east1 --project=<runners-project>`;
+    - take this repository out of the runners' `github_repos` and apply, and out of their App's
+      installation (`infra/ci-runners/README.md`, "If this repository is made public again").
+
+    A run re-run after the flip back carries its old payload, which still says private.
 
 ## If the token path breaks
 

@@ -217,8 +217,10 @@ jobs:
     # variable names a label; then the organization's own ephemeral runners in Google Cloud
     # (infra/docs/private-repo.md, "Our own runners"). The `private` test is the guard, not the
     # variable: GitHub says self-hosted runners "should almost never be used for public
-    # repositories", where anyone can open a pull request, so a variable set before the flip still
-    # changes nothing. An unset variable reads as '', and an event with no repository in its payload
+    # repositories", so a variable set before the flip changes nothing here on main. It is NOT a
+    # control against a pull request, which runs its own copy of this file and can name the label
+    # outright; GitHub's runner-group and fork settings are (infra/ci-runners/README.md,
+    # "Security"). An unset variable reads as '', and an event with no repository in its payload
     # reads `private` as null; both fall back to ubuntu-latest. The same expression picks the runner
     # for ci-suites.yml's part 2 and for the secret scan below. tests/test_ci_runner_switch.py
     # evaluates it, holds all three jobs to it, and keeps it out of release.yml, which can write.

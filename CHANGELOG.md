@@ -23,13 +23,20 @@ a runbook section and a test. The runners themselves come in their own release.
   `runs-on: ${{ (github.event.repository.private && vars.CI_RUNNER_LABEL) || ... }}`.
   - The `private` test is the guard. GitHub's hardening guide says self-hosted runners "should
     almost never be used for public repositories", where anyone can open a pull request and run
-    code on the machine. So a variable set before the flip still changes nothing.
+    code on the machine. So a variable set before the flip changes nothing on `main`.
+  - **That guard holds `main` against an accident, not a pull request.** A `pull_request` run uses
+    the pull request's own copy of the workflow and of the test, so it can name the runners' label
+    outright. The workflow comment, the runbook and the test's docstring say so, and name what
+    holds then: the runner group's *Allow public repositories* off, fork pull request workflows
+    off, and the runners' reconciler, which serves only private repositories it watches.
   - An unset variable reads as `''`. An event with no repository in its payload reads `private` as
     null. Both fall back to the runner each job used before: `ubuntu-latest`, or `ubuntu-slim` for
     the secret scan's PR range.
   - **Why the secret scan moves too.** Its PR range is the biggest of the small jobs: about $3.50 of
     the roughly $11.40 they cost in a busy month. That is close to Free's $12, and every private
-    repository in the organization shares the $12.
+    repository in the organization shares the $12. The nightly full walk probably stays on GitHub's
+    runners, since a scheduled run's payload may carry no repository; it costs under $0.20 a month,
+    and the runbook's figure for what stays includes it.
 - **`infra/docs/private-repo.md`.** It has a new "Our own runners" section: how the switch works,
   when to set the variable (after the flip, once the runners are proven), and how to turn it off.
   - A new "If the runners are not ready at the flip" section covers the gap. From a flip on
@@ -37,6 +44,12 @@ a runbook section and a test. The runners themselves come in their own release.
     8½ at the weeks 47-50 average. Then every check stops until the billing cycle turns.
   - It gives the three ways through that gap, in order: switch the runners on; add a card with a
     budget for the gap; or merge only what was tested locally.
+  - **The rollback (owner step 10) turns the runners off first** when they are on: delete the
+    variable, pause the runners' schedule, and take this repository out of their `github_repos`
+    and their App's installation. A run re-run after the flip back carries its old payload, which
+    still says private.
+  - Owner step 8 adds this repository to the runners' `github_repos` and App installation only
+    after the flip, with the variable.
 
 ### Fixed
 
@@ -59,7 +72,8 @@ a runbook section and a test. The runners themselves come in their own release.
   - It keeps the variable out of any workflow that can write (Release), and out of any workflow
     that runs on `pull_request_target` or `workflow_run`.
   - It checks that the runbook names the same variable and has the section the workflow comment
-    points to.
+    points to, that it does not sell the guard as a control against a pull request and names the
+    settings that are, and that its rollback turns the runners off before going public.
 
 ## [1.928.0] - 2026-12-15
 
