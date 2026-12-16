@@ -14,7 +14,8 @@ both kinds this app has:
   recipient sees it.
 
 It opens from the page's list or from **Edit in the email editor** on either form
-(`public/js/email_editor_link.js`). The code is `marketing/page/email_editor/` (the page),
+(`public/js/email_editor_link.js`). The form shows that button only to someone who can change the
+record; anyone else could open the page and find it read-only. The code is `marketing/page/email_editor/` (the page),
 `api/email_editor.py` (the server) and `email_markup.py` (the template to editor and back).
 
 ## What a person can do

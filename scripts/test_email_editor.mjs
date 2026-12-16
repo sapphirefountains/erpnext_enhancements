@@ -171,9 +171,15 @@ vm.runInNewContext(LINK_JS, form_context);
 vm.runInNewContext(LINK_JS, form_context);
 check("registered once for each DocType", [handlers["Email Template"].length, handlers["Newsletter"].length], [1, 1]);
 
-function open_form(doctype, name, is_new) {
+function open_form(doctype, name, is_new, can_write = true) {
 	const buttons = [];
-	const frm = { doctype, doc: { name }, is_new: () => is_new, add_custom_button: (label, fn) => buttons.push([label, fn]) };
+	const frm = {
+		doctype,
+		doc: { name },
+		is_new: () => is_new,
+		has_perm: (ptype) => ptype === "read" || (ptype === "write" && can_write),
+		add_custom_button: (label, fn) => buttons.push([label, fn]),
+	};
 	handlers[doctype][0].refresh(frm);
 	return buttons;
 }
@@ -187,6 +193,8 @@ check("each opens its own kind", routes, [
 	["email-editor", "campaign", "Spring 2027"],
 ]);
 check("no button on a new, unsaved record", open_form("Newsletter", "new-newsletter-1", true), []);
+check("no button for someone who can only read the template", open_form("Email Template", "Sales - Your quote", false, false), []);
+check("no button for someone who can only read the campaign", open_form("Newsletter", "Spring 2027", false, false), []);
 
 // ------------------------------------------------------------------ result
 

@@ -162,6 +162,13 @@ template's or a campaign's words and pictures without touching HTML, as the oper
 - **The Newsletter toolbar pair**: Approve shows in Draft or Paused, and Stop sending is a loose button
   only while Sending (under *Send* when Paused), so the two still never show loose together.
 
+### Seventh-round review fix
+- **Edit in the email editor shows only to someone who can change the record** (`frm.has_perm("write")`).
+  The page is open to every Desk user, and for anyone who could only read the template or campaign the
+  button led to a read-only page. Saving is checked against the same permission on the server, so
+  this tidies the toolbar and grants or removes no access. Two node checks cover it, and both fail on
+  the previous script.
+
 ### Notes
 - **Who can save is the record's permission.** The page is open to every Desk user. On prod, an Email
   Template is written by System Manager, Agent and Agent Manager, and a Newsletter by Newsletter
