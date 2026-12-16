@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.930.2] - 2026-12-16
+
+### Security
+
+- **OAuth client registration refuses Kremio's `software_id`** (`oauth_registration.py`). Found by
+  the Kremio on Sapphire security review (W11, 2026-12-15). Kremio Connect was installed on
+  production on 2026-12-15, so this applies there now.
+  - Both self-registration endpoints (frappe's and Frappe Assistant Core's) copy the caller's
+    `software_id` onto the new OAuth Client unchecked (frappe `integrations/utils.py`
+    `create_new_oauth_client`).
+  - Kremio Connect finds the mobile app's own client with `get_value("OAuth Client",
+    {"software_id": "io.infinary.kremio"})`, and frappe v16's `get_value` returns the newest match.
+  - Dynamic registration is on in production, and Kremio Connect is installed there, so a guest could
+    register an allow-listed client (Claude's callback, say) under that id. Kremio would then treat
+    the guest's client as the app's:
+    - The handshake hands every phone a client with no `kremio://` redirect, so app sign-in fails
+      for everyone.
+    - Signing out of the app stops ending the rest of that sign-in, and the time clock is no longer
+      told about the sign-out.
+    - Running `kremio seed oauth-client` to repair it would give the guest's client the app's
+      redirect.
+  - This gives no access to data. The app's real client is created by `kremio seed`, never by
+    registration, and no client this site lets register itself sends such an id.
+  - The guard now also refuses a registration whose `software_id` contains `kremio`
+    (400 `invalid_client_metadata`, counted toward the address's refused limit), and one whose
+    `software_id` is not a string.
+  - The site's lookup compares under the column's collation, `utf8mb4_unicode_ci`, which ignores
+    case, accents, width and trailing spaces: `kremío`, `krëmio` and `KREMİO` all equal `kremio`
+    there. So the id is tested twice:
+    - **In Python:** case folding and NFKD, with the combining marks dropped, then ASCII letters
+      and digits only. An accented letter becomes its base letter instead of vanishing, so
+      `kremío` folds to `kremio`, not `kremo`. `IO.INFINARY.KREMIO `, a zero-width space and
+      fullwidth letters fold the same way.
+    - **Then in MariaDB,** under that collation (`SELECT %s COLLATE utf8mb4_unicode_ci LIKE %s`,
+      with bound values). This catches any equivalence the Python fold doesn't know. A database
+      error refuses.
+    - Letters the collation keeps apart from `i`, `o` and `k` (dotless `ı`, `ø`, `ĸ`) pass both,
+      as they should.
+  - Kremio Connect also gets its own fix: look the client up by the name it stored, not by
+    `software_id`.
+
 ## [1.930.1] - 2026-12-16
 
 ### Fixed
