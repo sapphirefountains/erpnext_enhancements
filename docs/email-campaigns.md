@@ -344,6 +344,24 @@ asks for at least 30 days, and an old link that still works costs nothing.
 
 An altered or unsigned link writes nothing and says nothing about the address.
 
+**The newsletter app's own doors are closed** (`newsletter_guard.py`, v1.928.0). Both reach the same
+Email Groups a campaign sends to, and neither asks who is calling:
+
+- **Its sign-up.** The guest method `subscribe` emails "Confirm Your Email" to any address it is
+  given, and the link's `confirm_subscription` adds the address to whichever Email Group the link
+  names, creating the group if it is missing. Both are overridden with functions that refuse
+  (`override_whitelisted_methods`), and the originals are taken off frappe's whitelist before every
+  request, so no second dotted name reaches them either. Neither stand-in is guest-callable. With
+  re-approval, a stranger joining a sending campaign's group would otherwise pause it at every run.
+  Campaigns go to people the company already works with, and no sign-up form uses these: prod had
+  no Email Group at all on 2026-12-15.
+- **Its `/unsubscribe` page.** A POST with `user_email` and group names marks those Email Group
+  Member rows unsubscribed with no signature, and a member row unsubscribed in any group refuses
+  the address for every campaign (`consent.refusals_elsewhere`). So a POST that would render that page
+  is answered 403 (a `page_renderer`, matched as frappe's own `TemplatePage` resolves the address, so
+  `/unsubscribe/` and `/unsubscribe.html` are caught too). Its GET still shows the form. Nothing this
+  app sends links to it.
+
 ## Marketing Email Settings
 
 | Field | Default | Range |
@@ -454,7 +472,14 @@ None of these is done by this change.
   that mailbox would unsubscribe the customer. *Start sending* refuses while it is set, and a run
   stops a sending campaign if it is set later (`sending.copied_to`, which asks frappe's own
   `EmailAccount.find_outgoing` for the campaign's sender). Prod's account has none (checked
-  2026-12-15). *Send a test to me* still goes; its copy carries only the tester's own link.
+  2026-12-15). *Send a test to me* still goes, but without the one-click headers when the account
+  copies it (`headers.add_list_unsubscribe` adds them only to an email with no Cc and no Bcc): in
+  that mailbox they would let whoever reads it unsubscribe the tester for good. Its footer link
+  still goes, because that opens a page that asks first.
+- **The one-click hook runs for every email the site sends.** frappe calls `make_email_body_message`
+  hooks for invoices, password resets and everything else, and its queue catches nothing an import
+  error there would raise. So `headers.py` imports only frappe and the pure `rules`, and the suite
+  fails if it imports anything else from the campaign package.
 - **A doctype JSON's `modified` must move forward when fields are added.** `bench migrate` skips a
   doctype file that is not newer than the database's copy, so new fields with an older stamp never
   arrive. Campaign Recipient's stamp went past part 1's for that reason.

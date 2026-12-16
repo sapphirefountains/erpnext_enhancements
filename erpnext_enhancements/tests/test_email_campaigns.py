@@ -1021,6 +1021,8 @@ def env():
 			"audiences",
 			"sending",
 			"newsletter",
+			"headers",
+			"newsletter_guard",
 		)
 	}
 	yield types.SimpleNamespace(frappe=frappe, db=frappe.db, style=style, **modules)
@@ -1460,8 +1462,8 @@ def test_the_headers_go_on_the_flagged_email_and_stay_on_one_line(env):
 	assert len(url) > 150
 	env.frappe.flags.ee_list_unsubscribe = {"recipient": "pat@example.com", "url": url}
 	mail = _email_object(["Pat@Example.com"])
-	env.sending.add_list_unsubscribe(mail)
-	env.sending.add_list_unsubscribe(mail)  # twice: still one of each
+	env.headers.add_list_unsubscribe(mail)
+	env.headers.add_list_unsubscribe(mail)  # twice: still one of each
 	text = mail.msg_root.as_string(policy=email.policy.SMTP)
 	assert text.count("List-Unsubscribe:") == 1
 	assert f"List-Unsubscribe: <{url}>\r\n" in text
@@ -1494,7 +1496,7 @@ def test_the_headers_go_on_the_flagged_email_and_stay_on_one_line(env):
 def test_every_other_email_passes_untouched(env, flag, recipients, cc):
 	env.frappe.flags.ee_list_unsubscribe = flag
 	mail = _email_object(recipients, cc)
-	env.sending.add_list_unsubscribe(mail)
+	env.headers.add_list_unsubscribe(mail)
 	assert "List-Unsubscribe" not in mail.msg_root
 
 
@@ -1827,11 +1829,18 @@ def test_a_run_that_finds_the_campaign_stopped_under_the_lock_sends_nothing(env)
 	assert env.frappe.sent == [] and env.db.tables["Campaign Recipient"] == []
 
 
-def test_the_headers_survive_the_email_accounts_always_bcc(env):
-	# frappe adds the account's always-Bcc address before the hook runs.
+def test_a_test_send_copied_to_an_always_bcc_mailbox_goes_without_the_one_click_headers(env):
+	# frappe adds the account's Always BCC address before the hook runs, and that mailbox's copy is the
+	# same message: a one-click header there would let anyone reading it unsubscribe the tester, for
+	# good. A campaign never sends through such an account (copied_to), so only a test arrives here.
 	env.frappe.flags.ee_list_unsubscribe = {"recipient": "pat@example.com", "url": "https://x.test/u"}
 	mail = _email_object(["pat@example.com"], bcc=["archive@example.com"])
-	env.sending.add_list_unsubscribe(mail)
+	env.headers.add_list_unsubscribe(mail)
+	assert "List-Unsubscribe" not in mail.msg_root
+	assert "List-Unsubscribe-Post" not in mail.msg_root
+	# Without the Bcc the same email still gets them.
+	mail = _email_object(["pat@example.com"])
+	env.headers.add_list_unsubscribe(mail)
 	assert mail.msg_root["List-Unsubscribe"] == "<https://x.test/u>"
 
 
@@ -2205,7 +2214,7 @@ def test_the_hooks_wire_every_piece():
 	hooks = _hooks()
 	assert hooks["extend_doctype_class"]["Newsletter"] == [f"{PKG}.newsletter.CampaignNewsletter"]
 	assert "Newsletter" not in hooks["override_doctype_class"]
-	assert hooks["make_email_body_message"] == [f"{PKG}.sending.add_list_unsubscribe"]
+	assert hooks["make_email_body_message"] == [f"{PKG}.headers.add_list_unsubscribe"]
 	assert f"{PKG}.sending.queue_due_batches" in hooks["scheduler_events"]["cron"]["*/10 * * * *"]
 	for doctype in ("Contact", "Lead"):
 		assert f"{PKG}.consent.on_validate" in hooks["doc_events"][doctype]["validate"]
@@ -3839,3 +3848,171 @@ def test_the_form_approves_a_paused_campaign_and_resumes_it():
 		"Paused, and its approval taken back",
 	):
 		assert shown in script, shown
+
+
+# --- the newsletter app's own sign-up and unsubscribe, and the email hook's imports (v1.928.0) -----
+
+
+def _imports(path):
+	"""Every module ``path`` imports as it loads, as dotted names (``from a import b`` gives ``a.b``).
+	An import inside a function runs only when it is called, so it is not counted."""
+	tree = ast.parse(path.read_text(encoding="utf-8"))
+	found = set()
+	for node in tree.body:
+		if isinstance(node, ast.Import):
+			found.update(alias.name for alias in node.names)
+		elif isinstance(node, ast.ImportFrom):
+			found.update(f"{node.module}.{alias.name}" for alias in node.names)
+	return found
+
+
+def test_the_email_hook_imports_nothing_from_the_campaign_package_but_the_rules(env):
+	# frappe runs make_email_body_message for every email the site sends; an import error in the hook's
+	# module would make every invoice and password reset fail, so it stays this small.
+	folder = APP / "marketing" / "email_campaigns"
+	assert _imports(folder / "headers.py") == {"frappe", f"{PKG}.rules"}
+	assert all(name.split(".")[0] in sys.stdlib_module_names for name in _imports(folder / "rules.py"))
+	for name in list(sys.modules):
+		if name.startswith(PKG):
+			del sys.modules[name]
+	importlib.import_module(f"{PKG}.headers")
+	loaded = {name for name in sys.modules if name.startswith(PKG)}
+	assert loaded == {PKG, f"{PKG}.rules", f"{PKG}.headers"}
+
+
+def test_the_newsletter_apps_sign_up_is_refused_under_every_name(env):
+	hooks = _hooks()
+	overrides = hooks["override_whitelisted_methods"]
+	for original, name in (
+		(env.newsletter_guard.SUBSCRIBE, "subscribe"),
+		(env.newsletter_guard.CONFIRM, "confirm_subscription"),
+	):
+		assert overrides[original] == f"{PKG}.newsletter_guard.{name}"
+		with pytest.raises(PermissionError_, match="turned off"):
+			getattr(env.newsletter_guard, name)(email="anyone@example.com", email_group="Spring")
+	assert set(env.newsletter_guard.ORIGINALS) == {
+		"newsletter.newsletter.doctype.newsletter.newsletter.subscribe",
+		"newsletter.newsletter.doctype.newsletter.newsletter.confirm_subscription",
+	}
+	assert f"{PKG}.newsletter_guard.seal_originals" in hooks["before_request"]
+	# Neither stand-in is guest-callable: a guest is refused by frappe's whitelist before it runs.
+	tree = ast.parse(
+		(APP / "marketing" / "email_campaigns" / "newsletter_guard.py").read_text(encoding="utf-8")
+	)
+	decorated = {
+		node.name: [ast.unparse(d) for d in node.decorator_list]
+		for node in tree.body
+		if isinstance(node, ast.FunctionDef) and node.decorator_list
+	}
+	assert decorated == {
+		"subscribe": ["frappe.whitelist(methods=['POST'])"],
+		"confirm_subscription": ["frappe.whitelist(methods=['POST'])"],
+	}
+
+
+def test_the_seal_takes_the_newsletter_apps_originals_off_the_whitelist_and_back(env, monkeypatch):
+	guard = env.newsletter_guard
+	originals = {name: (lambda *a, **k: None) for name in guard.ORIGINALS}
+	overridden = dict.fromkeys(guard.ORIGINALS, True)
+	monkeypatch.setattr(env.frappe, "get_attr", lambda name: originals[name], raising=False)
+	monkeypatch.setattr(
+		env.frappe,
+		"override_whitelisted_method",
+		lambda name: f"{PKG}.newsletter_guard.x" if overridden[name] else name,
+		raising=False,
+	)
+	monkeypatch.setattr(env.frappe, "whitelisted", set(originals.values()), raising=False)
+	guard.seal_originals()
+	assert env.frappe.whitelisted == set()
+	guard.seal_originals()  # again: still off, nothing re-added
+	assert env.frappe.whitelisted == set()
+	overridden[guard.SUBSCRIBE] = False
+	guard.seal_originals()
+	assert env.frappe.whitelisted == {originals[guard.SUBSCRIBE]}
+	assert env.frappe.errors == []
+
+
+def test_the_seal_is_quiet_without_the_newsletter_app_and_never_raises(env, monkeypatch):
+	guard = env.newsletter_guard
+
+	def missing(name):
+		raise ModuleNotFoundError(name)
+
+	monkeypatch.setattr(env.frappe, "get_attr", missing, raising=False)
+	monkeypatch.setattr(env.frappe, "whitelisted", set(), raising=False)
+	guard.seal_originals()
+	assert env.frappe.errors == []
+
+	def broken(name):
+		raise RuntimeError("no database")
+
+	monkeypatch.setattr(env.frappe, "get_attr", broken, raising=False)
+	monkeypatch.setattr(env.frappe, "get_traceback", lambda: "trace", raising=False)
+	guard.seal_originals()
+	guard.seal_originals()
+	assert env.frappe.errors == ["Email campaigns: sealing the newsletter app's sign-up failed"]
+
+
+def _website_stubs(monkeypatch, pages):
+	"""frappe's TemplatePage and ErrorPage, resolving ``pages`` ({path: (app, name)}) as frappe would."""
+	template_page = types.ModuleType("frappe.website.page_renderers.template_page")
+	error_page = types.ModuleType("frappe.website.page_renderers.error_page")
+
+	class TemplatePage:
+		def __init__(self, path, http_status_code=None):
+			if path in pages:
+				self.app, self.name = pages[path]
+
+	class ErrorPage:
+		def __init__(self, path=None, http_status_code=None, exception=None, title=None, message=None):
+			self.http_status_code, self.message = http_status_code, message
+
+		def render(self):
+			return (self.http_status_code, self.message)
+
+	template_page.TemplatePage = TemplatePage
+	error_page.ErrorPage = ErrorPage
+	for name in ("frappe.website", "frappe.website.page_renderers"):
+		monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+	monkeypatch.setitem(sys.modules, template_page.__name__, template_page)
+	monkeypatch.setitem(sys.modules, error_page.__name__, error_page)
+
+
+def test_a_post_to_the_newsletter_apps_unsubscribe_page_is_refused(env, monkeypatch):
+	_website_stubs(
+		monkeypatch,
+		{
+			"unsubscribe": ("newsletter", "unsubscribe"),
+			"unsubscribe.html": ("newsletter", "unsubscribe"),
+			"email-preferences": ("erpnext_enhancements", "email-preferences"),
+		},
+	)
+	page = env.newsletter_guard.NewsletterUnsubscribePost
+
+	def asked(method, path):
+		monkeypatch.setattr(env.frappe.local, "request", types.SimpleNamespace(method=method), raising=False)
+		return page(path, 200).can_render()
+
+	for path in ("unsubscribe", "/unsubscribe/", "unsubscribe.html"):
+		assert asked("POST", path), path
+		assert not asked("GET", path), path
+	assert not asked("POST", "email-preferences")
+	assert not asked("POST", "unsubscribe-me"), "an address that renders no unsubscribe page passes"
+	status, message = page("unsubscribe", 200).render()
+	assert status == 403 and "Unsubscribe link" in message
+	assert f"{PKG}.newsletter_guard.NewsletterUnsubscribePost" in _hooks()["page_renderer"]
+
+
+def test_the_unsubscribe_guard_refuses_when_it_cannot_tell(env, monkeypatch):
+	template_page = types.ModuleType("frappe.website.page_renderers.template_page")
+
+	class Broken:
+		def __init__(self, *a, **k):
+			raise RuntimeError("no site")
+
+	template_page.TemplatePage = Broken
+	monkeypatch.setitem(sys.modules, template_page.__name__, template_page)
+	monkeypatch.setattr(env.frappe.local, "request", types.SimpleNamespace(method="POST"), raising=False)
+	assert env.newsletter_guard.NewsletterUnsubscribePost("unsubscribe", 200).can_render()
+	monkeypatch.setattr(env.frappe.local, "request", None, raising=False)
+	assert not env.newsletter_guard.NewsletterUnsubscribePost("unsubscribe", 200).can_render()
