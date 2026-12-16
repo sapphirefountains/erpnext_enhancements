@@ -212,6 +212,12 @@ def jobs_and_runners(path):
 	return jobs
 
 
+def switched_runners():
+	"""``((file, job), runs-on as the file has it)`` for each switched job: the tests below evaluate
+	what the workflow says, not what this module expects it to say."""
+	return [(key, jobs_and_runners(WORKFLOWS / key[0]).get(key[1]) or "") for key in SWITCHED]
+
+
 def uses_variable(path):
 	return VARIABLE in path.read_text(encoding="utf-8")
 
@@ -249,7 +255,7 @@ class TheSwitchedJobs(unittest.TestCase):
 				self.assertEqual(jobs_and_runners(WORKFLOWS / name).get(job), expected)
 
 	def test_a_public_repository_never_reaches_the_label(self):
-		for (name, job), expression in SWITCHED.items():
+		for (name, job), expression in switched_runners():
 			for event in ("pull_request", "push", "schedule", "workflow_dispatch"):
 				with self.subTest(file=name, job=job, event=event):
 					runner = evaluate(expression, context(event, private=False, label=LABEL))
@@ -257,7 +263,7 @@ class TheSwitchedJobs(unittest.TestCase):
 					self.assertRegex(runner, GITHUB_HOSTED)
 
 	def test_an_unset_or_empty_variable_falls_back(self):
-		for (name, job), expression in SWITCHED.items():
+		for (name, job), expression in switched_runners():
 			for label in (None, ""):
 				with self.subTest(file=name, job=job, label=label):
 					runner = evaluate(expression, context(private=True, label=label))
@@ -266,24 +272,27 @@ class TheSwitchedJobs(unittest.TestCase):
 	def test_an_event_with_no_repository_falls_back(self):
 		# The nightly schedule may carry no repository object. Its secret walk then stays on
 		# GitHub's runner, as before: the safe direction.
-		for (name, job), expression in SWITCHED.items():
+		for (name, job), expression in switched_runners():
 			with self.subTest(file=name, job=job):
 				runner = evaluate(expression, context("schedule", label=LABEL, repository=False))
 				self.assertEqual(runner, "ubuntu-latest")
 
 	def test_a_private_repository_with_the_variable_set_runs_on_the_label(self):
-		for (name, job), expression in SWITCHED.items():
+		for (name, job), expression in switched_runners():
 			for event in ("pull_request", "push"):
 				with self.subTest(file=name, job=job, event=event):
 					self.assertEqual(evaluate(expression, context(event, private=True, label=LABEL)), LABEL)
 
 	def test_the_fallbacks_are_the_runners_these_jobs_used_before(self):
 		public = {"private": False, "label": LABEL}
-		self.assertEqual(evaluate(UNIT, context("pull_request", **public)), "ubuntu-latest")
-		self.assertEqual(evaluate(UNIT, context("push", **public)), "ubuntu-latest")
-		self.assertEqual(evaluate(SCAN, context("pull_request", **public)), "ubuntu-slim")
-		self.assertEqual(evaluate(SCAN, context("push", **public)), "ubuntu-latest")
-		self.assertEqual(evaluate(SCAN, context("schedule", **public)), "ubuntu-latest")
+		runners = dict(switched_runners())
+		unit, scan = runners[("ci.yml", "unit-tests")], runners[("ci.yml", "secret-scan")]
+		self.assertEqual(runners[("ci-suites.yml", "unit-tests-2")], unit)
+		self.assertEqual(evaluate(unit, context("pull_request", **public)), "ubuntu-latest")
+		self.assertEqual(evaluate(unit, context("push", **public)), "ubuntu-latest")
+		self.assertEqual(evaluate(scan, context("pull_request", **public)), "ubuntu-slim")
+		self.assertEqual(evaluate(scan, context("push", **public)), "ubuntu-latest")
+		self.assertEqual(evaluate(scan, context("schedule", **public)), "ubuntu-latest")
 
 
 class NoOtherWayToASelfHostedRunner(unittest.TestCase):
