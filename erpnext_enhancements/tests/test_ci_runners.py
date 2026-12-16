@@ -429,7 +429,7 @@ class StartupScript(unittest.TestCase):
 		self.assertLess(check, self.code.index("./run.sh"))
 
 	def test_the_jit_config_is_never_printed(self):
-		self.assertNotRegex(self.code, r"set -x|bash -x|set -o xtrace")
+		self.assertNotRegex(self.code, r"\b(set|bash) -[a-wyz]*x|xtrace")
 		uses = [line.strip() for line in self.code.splitlines() if "JIT" in line]
 		self.assertEqual(uses, ['JIT="$(attr jit-config)"', 'sudo -u runner -H ./run.sh --jitconfig "$JIT"'])
 
