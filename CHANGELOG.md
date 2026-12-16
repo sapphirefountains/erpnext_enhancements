@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.931.0] - 2026-12-15
+## [1.931.0] - 2026-12-16
 
 Marketing email campaigns from ERPNext, part 1 of the operations manager's picks in
 `docs/email-templates-plan.md` (option M1, audience (a): people the company already does business with,
@@ -143,6 +143,7 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
   through profiles, a From address and Reply-To mailbox, the footer address, Postmaster Tools, a small
   first Email Group, the on switch, and each approval. Audience recipes, a list check, the Campaigns
   panel on the Contact, Lead and Account, opens and per-campaign clicks are part 2.
+
 ## [1.930.3] - 2026-12-16
 
 ### Documentation
