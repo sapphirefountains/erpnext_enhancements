@@ -2838,7 +2838,7 @@ jobs:
       # variable out of any workflow that can write or runs on pull_request_target or workflow_run.
       - name: CI runner switch (private-only guard)
         run: python -m unittest erpnext_enhancements.tests.test_ci_runner_switch -v
-      # CI runners (v1.929.0), infra/ci-runners/: the reconciler's arithmetic (how many one-job VMs a
+      # CI runners (v1.930.0), infra/ci-runners/: the reconciler's arithmetic (how many one-job VMs a
       # queue needs, which VMs and registrations are finished or stuck) and whole passes against fake
       # GitHub and Google APIs: a VM gets no service account and Compute deletes it on a timer, each
       # credential goes only where it belongs, and no key, token or JIT config reaches anything printed,

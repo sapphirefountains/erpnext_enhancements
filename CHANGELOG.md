@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.929.0] - 2026-12-15
+## [1.930.0] - 2026-12-15
 
 The CI runners themselves: one-job Spot VMs in a Google Cloud project of their own, started by a small
 reconciler for each queued job. This is the owner's pick of 2026-12-15 ("our own GCP runners").
