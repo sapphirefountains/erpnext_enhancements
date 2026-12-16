@@ -1,0 +1,242 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:audience_name",
+ "creation": "2026-12-15 12:00:00.000000",
+ "description": "A saved recipe of who a marketing email campaign is for. It fills its own Email Group, which a campaign (Newsletter) sends to.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "audience_name",
+  "description",
+  "accounts_section",
+  "include_accounts",
+  "relationship",
+  "finished_within_years",
+  "business_size",
+  "column_break_types",
+  "commercial",
+  "residential",
+  "partnership",
+  "leads_section",
+  "include_leads",
+  "lead_scope",
+  "check_section",
+  "leave_out_role_addresses",
+  "column_break_check",
+  "always_left_out",
+  "result_section",
+  "email_group",
+  "last_count",
+  "column_break_result",
+  "last_checked_on",
+  "last_filled_on",
+  "summary_section",
+  "check_summary"
+ ],
+ "fields": [
+  {
+   "fieldname": "audience_name",
+   "fieldtype": "Data",
+   "label": "Audience name",
+   "reqd": 1,
+   "unique": 1,
+   "description": "Also the name of the Email Group it fills. Pick that group on a campaign (Newsletter) to send to this audience."
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Who it is for"
+  },
+  {
+   "fieldname": "accounts_section",
+   "fieldtype": "Section Break",
+   "label": "Accounts"
+  },
+  {
+   "fieldname": "include_accounts",
+   "fieldtype": "Check",
+   "label": "Include Account contacts",
+   "default": "1"
+  },
+  {
+   "fieldname": "relationship",
+   "fieldtype": "Select",
+   "label": "Relationship",
+   "options": "Any Account\nActive maintenance contract\nFinished Project\nActive contract or finished Project\nOpen Opportunity",
+   "default": "Any Account",
+   "depends_on": "include_accounts"
+  },
+  {
+   "fieldname": "finished_within_years",
+   "fieldtype": "Int",
+   "label": "Project finished within (years)",
+   "default": "0",
+   "depends_on": "eval:doc.include_accounts && ['Finished Project','Active contract or finished Project'].includes(doc.relationship)",
+   "description": "0 means any time. A number counts only Projects with an end date (actual, else expected); many finished Projects have none, so a number leaves those out."
+  },
+  {
+   "fieldname": "business_size",
+   "fieldtype": "Select",
+   "label": "Business size",
+   "options": "Any\nSmall or larger\nMedium or larger\nLarge",
+   "default": "Any",
+   "depends_on": "include_accounts",
+   "description": "Any includes Accounts whose size was never assessed."
+  },
+  {
+   "fieldname": "column_break_types",
+   "fieldtype": "Column Break",
+   "label": "Account types"
+  },
+  {
+   "fieldname": "commercial",
+   "fieldtype": "Check",
+   "label": "Commercial",
+   "default": "1"
+  },
+  {
+   "fieldname": "residential",
+   "fieldtype": "Check",
+   "label": "Residential",
+   "default": "1"
+  },
+  {
+   "fieldname": "partnership",
+   "fieldtype": "Check",
+   "label": "Partnership",
+   "default": "1",
+   "description": "For Accounts, and for Leads by their account type. All three ticked also takes in records with no type."
+  },
+  {
+   "fieldname": "leads_section",
+   "fieldtype": "Section Break",
+   "label": "Leads"
+  },
+  {
+   "fieldname": "include_leads",
+   "fieldtype": "Check",
+   "label": "Include Leads",
+   "default": "0"
+  },
+  {
+   "fieldname": "lead_scope",
+   "fieldtype": "Select",
+   "label": "Which Leads",
+   "options": "Open Leads\nAll Leads but Do Not Contact",
+   "default": "Open Leads",
+   "depends_on": "include_leads",
+   "description": "Open Leads leaves out Converted, Lost Quotation and Do Not Contact. Do Not Contact is never included."
+  },
+  {
+   "fieldname": "check_section",
+   "fieldtype": "Section Break",
+   "label": "List check"
+  },
+  {
+   "fieldname": "leave_out_role_addresses",
+   "fieldtype": "Check",
+   "label": "Leave out role addresses",
+   "default": "1",
+   "description": "Shared mailboxes such as accounts@, billing@ or info@. Mail to them reaches whoever reads the box, often accounts payable, where marketing is marked as spam."
+  },
+  {
+   "fieldname": "column_break_check",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "always_left_out",
+   "fieldtype": "HTML",
+   "label": "Always left out",
+   "options": "<p class=\"text-muted small\">Always left out: staff addresses and domains, the block list in Email Capture Settings, supplier contacts, disabled contacts, anyone who refused campaigns or is on the global unsubscribe list, broken addresses, and domains with no mail server.</p>"
+  },
+  {
+   "fieldname": "result_section",
+   "fieldtype": "Section Break",
+   "label": "Last run"
+  },
+  {
+   "fieldname": "email_group",
+   "fieldtype": "Link",
+   "label": "Email Group",
+   "options": "Email Group",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "last_count",
+   "fieldtype": "Int",
+   "label": "Will receive",
+   "read_only": 1,
+   "no_copy": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_result",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_checked_on",
+   "fieldtype": "Datetime",
+   "label": "Last checked",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "last_filled_on",
+   "fieldtype": "Datetime",
+   "label": "Group last filled",
+   "read_only": 1,
+   "no_copy": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "summary_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "check_summary",
+   "fieldtype": "Small Text",
+   "label": "Last check",
+   "read_only": 1,
+   "no_copy": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-15 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Marketing",
+ "name": "Campaign Audience",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Newsletter Manager",
+   "write": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Marketing Manager"
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "audience_name",
+ "track_changes": 1
+}

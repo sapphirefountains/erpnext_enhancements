@@ -20,7 +20,12 @@
   "queued_on",
   "sent_on",
   "column_break_delivery",
-  "email_queue"
+  "email_queue",
+  "response_section",
+  "opened_on",
+  "open_count",
+  "column_break_response",
+  "unsubscribed_on"
  ],
  "fields": [
   {
@@ -127,12 +132,42 @@
    "label": "Email Queue",
    "read_only": 1,
    "description": "The Email Queue row it went into. frappe deletes those after 30 days; this row stays."
+  },
+  {
+   "fieldname": "response_section",
+   "fieldtype": "Section Break",
+   "label": "Response"
+  },
+  {
+   "fieldname": "opened_on",
+   "fieldtype": "Datetime",
+   "label": "Opened on",
+   "read_only": 1,
+   "description": "When the email's image was first fetched. An indicator, not a fact: mail filters and privacy features fetch images on delivery, and a reader who blocks images never fetches it."
+  },
+  {
+   "fieldname": "open_count",
+   "fieldtype": "Int",
+   "label": "Open count",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "column_break_response",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "unsubscribed_on",
+   "fieldtype": "Datetime",
+   "label": "Unsubscribed on",
+   "read_only": 1,
+   "description": "When the person unsubscribed through this email's link."
   }
  ],
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-15 12:00:00.000000",
+ "modified": "2026-12-15 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Marketing",
  "name": "Campaign Recipient",

@@ -7,6 +7,245 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.932.0] - 2026-12-16
+
+Marketing email campaigns, part 2: who a campaign goes to, and what its emails did. A saved
+**Campaign Audience** fills an Email Group from a recipe and a list check, opens are counted through
+a signed pixel (as an indicator only), clicks are counted per campaign by UTM tags, and the Contact,
+Lead and Account forms show the campaign emails each was sent. An approval now holds only for what
+the approver saw: any later change takes it back, and a sending campaign pauses until it is approved
+again. MINOR: a new doctype, three new fields on the Campaign Recipient log, two Custom Fields and a
+Paused status on Newsletter, one guest endpoint, and a script on three forms. No patch, no new Python
+package. Not run on a bench, and no email of any kind was sent while building it. Guide:
+`docs/email-campaigns.md`, sections *Re-approval*, *Audiences* and *Opens and clicks*.
+
+### Added
+
+- **Campaign Audience** (`marketing/doctype/campaign_audience/`, `email_campaigns/audiences.py`,
+  `audience_rules.py`). A recipe in ticks and choices: Account types (Commercial, Residential,
+  Partnership; all three ticked also takes in records with no type), business size, the relationship
+  (any Account, an active maintenance contract, a finished Project, either, or an open Opportunity),
+  how recently the Project finished, and whether to include open Leads or all but Do Not Contact.
+  Every choice becomes a bound condition; no field value reaches the SQL text. Addresses come from
+  every field that holds one, so the Contacts that keep theirs in `custom_email` are found (the Email
+  Group's own *Import from* reads `email_id` only). *Check list* says how many it reaches, what it
+  left out and why, and the first ten people; *Fill Email Group* makes the audience's own group hold
+  exactly that list. The group is filled again when someone presses *Start sending* on a campaign
+  that sends to it, so the campaign goes to who the recipe finds that day. A recipe that can find nobody
+  is refused when saved. Newsletter Manager writes; Marketing Manager reads.
+- **An audience fills only its own Email Group.** A fill deletes every member the recipe does not
+  find, and frappe lets an API update or a Data Import write the read-only *Email Group* field. So no
+  save may set, change or clear that field: only the audience's first fill writes it, making a group
+  named after the audience, and refusing when a group of that name already exists. A fill also
+  refuses any group but its own.
+- **The refill runs under the campaign's row lock**, after the approval check, so a campaign that
+  cannot start never pays for one. A refill that fails shows its error and the campaign does not
+  start. (Campaigns are never scheduled: part 1 removed the newsletter app's scheduled send.)
+- **The list check.** Always left out, counted under the first reason that applies: staff (every
+  enabled System User and Email Capture Settings' internal domains), its blocked domains, supplier
+  Contacts, disabled Contacts, anyone who refused campaigns (part 1's `consent.refused`: a Contact or
+  Lead, an unsubscribed member of any group, frappe's Email Unsubscribe list) or is marked
+  unsubscribed in the audience's own group (a fill never deletes that row, so the next one cannot add
+  them back, however they were unsubscribed), any address an earlier campaign email failed to (a
+  Failed row in the log), a broken address, a domain with no mail server, and (on by default) role addresses such as
+  `accounts@`. The mail-server check (`mx.py`) asks the server's own resolver for each domain's MX
+  record over UDP, by hand, because dnspython is not a frappe dependency and the deploy cannot install
+  one. A null MX or a domain that does not exist means no; no MX but a domain that resolves means yes,
+  since mail falls back to it. A domain that does not answer in 20 seconds in all, or answers with a
+  reply cut short, is "not checked" and stays in. A campaign's start, a web request, gives all its
+  audiences 8 seconds together, then answers from the cache. Answers are cached in Redis for a week, a "no" for a
+  day.
+- **Opens, as an indicator** (`tracking.py`, `templates/emails/_shell.html`). Each campaign email
+  carries a 1x1 image whose address names its Campaign Recipient row, signed with HMAC-SHA256 under the
+  site secret. The guest GET endpoint always answers with the image and records an open only when the
+  signature holds, after the response, as frappe's own read tracker does. The row keeps the first open
+  and a count. Mail filters and privacy features fetch images on delivery, so opens are shown as an
+  indicator and never as proof anyone read it. A test send carries no pixel.
+- **Clicks per campaign, by UTM.** Every link in the content to the company's website gets
+  `utm_source=newsletter`, `utm_medium=email` and the campaign (the Newsletter's *Campaign*, else its
+  subject without merge fields), through the Tracked Link code, so GA4 and the Marketing Performance
+  page count the visits and a web lead's source reads "Email Campaign". This replaces the newsletter
+  app's `add_source`, which tags only links to this ERPNext site, which GA4 never sees. A link the
+  author already tagged is left as written, as for social posts. Only changed `<a>` tags are rebuilt,
+  from their parsed attributes with every value escaped; the rest of the HTML is kept byte for byte.
+  No per-person click tracking and no redirect, per the operations manager's pick.
+- **The Campaigns panel** on the Contact, Lead and Account forms
+  (`public/js/email_campaigns/campaign_history.js`, `recipients.history`). One line per campaign email:
+  status, dates, opened (indicator) and unsubscribed. A Contact's or Lead's lines are the rows naming
+  it and the rows sent to any address it holds; an Account's are the rows naming it. It shows only to
+  someone who can read the Campaign Recipient log (System Manager, Marketing Manager) and the record,
+  checked against the DocType, then the record's existence, then the record. The Newsletter's status
+  line now counts opens and unsubscribes too.
+- **Campaign Recipient** gains *Opened on*, *Open count* and *Unsubscribed on*. An unsubscribe through
+  a campaign's link stamps that campaign's row; the first date is kept.
+
+### Notes
+
+- **The log's JSON `modified` stamp moves past part 1's.** `bench migrate` skips a doctype file that is
+  not newer than the database's copy, so the new fields would otherwise never arrive on a site that
+  already has part 1.
+- **`frm.dashboard.add_section` returns the section's body**, not the section, so the panel finds its
+  section by a class of its own to replace it; and frappe never resets form handlers, so the one script
+  listed on three doctypes registers its handlers once. The section is cleared through
+  `frm.dashboard.parent`, the wrapper frappe's `FormDashboard` keeps, so the Customer form's node harness
+  (`scripts/test_customer_related_lists.mjs`) gives its stub form a dashboard with one.
+- The guard that nothing writes frappe's Email Unsubscribe still allows reading it; the audience's own
+  read of the global list went, because part 1's `consent.refused` now covers it.
+- *Open Opportunity* treats ERPNext's own Converted and Closed as closed too, beside Lost and Closed
+  Won: ERPNext's Quotation flow can still write them onto a deal (none on prod on 2026-12-15).
+- **Review fixes before merge.**
+  - **A campaign's approval did not cover its audiences' recipes.** *Start sending* fills each
+    audience's Email Group again from the recipe as it stands then, so a recipe widened after the
+    approval (Any Account, all Leads, role addresses back in) sent to people nobody approved. The
+    approval fingerprint now includes the recipe of every audience that fills one of the campaign's
+    groups (`audiences.reviewed`). A changed, added or deleted audience makes the campaign need
+    approving again, as changed content does, and a sending run stops a campaign whose audience
+    changed mid-send. A campaign with no audience keeps the fingerprint it had.
+  - **The panel showed every campaign's subject and recipient to anyone who could read a Customer.**
+    `recipients.history` read the log with raw SQL. It now answers no rows unless the user can read
+    Campaign Recipient (System Manager, Marketing Manager), and the form script does not call it for
+    anyone else.
+  - **"Project finished within" had no upper bound.** Past about 2025 years, `datetime.date` raised,
+    which broke *Check list*, *Fill Email Group* and the refill at *Start sending*. The recipe refuses
+    anything outside 0–100 on save, `finished_since` reads a larger stored value as 100, and a check,
+    fill or refill of an audience saved before the rule stops with the reason.
+  - **Addresses a campaign email failed to stayed in.** They are now left out, under their own reason
+    in the list check. frappe keeps no bounce record for mail sent over SMTP (Communication's
+    *Bounced* is set only by an email service's webhooks), so a bounce that comes back later as a
+    message is not seen.
+  - **Leading spaces** are handled in part 1's lookups (`lower(trim(column))`). A read-only check on
+    prod on 2026-12-15 found no address starting with whitespace, and none with a tab or newline, in
+    Contact, Lead, Contact Email or Email Unsubscribe; Email Group Member was empty.
+- **Re-review fixes before merge.**
+  - **Approve checked only the Newsletter's own version**, and an audience is saved without touching
+    the Newsletter, so an audience widened while the approver was reading would have been approved.
+    The form now sends back the approval fingerprint it was given when it was drawn
+    (`campaign_status`), and *Approve* refuses when that is missing or no longer matches. The Draft
+    line names the audiences the approval covers.
+  - **An audience could be pointed at an existing Email Group of its own name** through an API save,
+    and a fill would then have emptied that group of everyone its recipe did not find. A save can no
+    longer set the field at all (above).
+  - **The UTM Campaign is part of the approval fingerprint**: the website links are tagged with it.
+    What the fingerprint does not cover is listed in the guide: the Email Account's footer, the
+    advertisement notice, and Newsletter fields the content prints through `{{ doc.<field> }}`.
+- **Second re-review fixes before merge.**
+  - **The person who created an audience, or saved it last, can no longer approve a campaign that
+    sends to it** (`audiences.editors_of`, `rules.approval_problems`). A Newsletter Manager may edit
+    an audience, and every approver holds that role, so an approver could widen a recipe, reload and
+    approve a fingerprint that matched only their own recipe: nobody else would have seen the wider
+    list. *Check list* and *Fill Email Group* now record their counts, and the first fill its Email
+    Group, without changing the audience's `modified_by`, so pressing them is not a change.
+  - **The guide says exactly what stops a send.** Only a change to a recipe does. People added to the
+    Email Group after the approval, by hand, by a sign-up form or by a fill of the same recipe, still
+    receive the campaign, because each run sends to the group's members as they stand then. The
+    behaviour is unchanged.
+- **Third re-review fixes before merge.**
+  - **Whoever added or changed people in a campaign's Email Group cannot approve it**
+    (`audiences.member_editors`). Deleting an audience took its recipe and its editors out of the
+    approval while its group, and everyone a fill had put in it, stayed: a Newsletter Manager could
+    widen an audience, fill it, delete it and approve. A fill stamps the person who pressed it on every
+    member it adds, so the group itself now names them.
+  - **An audience is not deleted while an unsent campaign sends to its group** (`on_trash`,
+    `audiences.unsent_campaigns`): Draft, Approved and Sending campaigns, and any not marked sent.
+- **Fourth re-review fixes before merge.**
+  - **Start sending and every sending run check the approver again** (`sending.approver_conflicts`,
+    `rules.approver_problems`). The approval check ran only at approval, so an approver could approve and
+    then add people to the campaign's Email Group: a group no audience fills keeps them at the start, and
+    nothing refills any group once it is sending. A campaign whose approver has since added or changed
+    people in one of its groups, or saved one of its audiences, now goes back to Draft at *Start sending*
+    (with a timeline note, not a raise, which would roll the Draft back) or stops while sending.
+  - **The refill at Start sending stamps the audience's creator and last editor on the people it adds**,
+    not the person who pressed it. The approved recipe chose them, and the approver usually presses
+    *Start sending*: stamped with them, their campaign would stop at its first run, and they could never
+    approve another one to the same group. *Fill Email Group* by hand still stamps whoever pressed it.
+  - **Members marked unsubscribed no longer count as edits** (`audiences.member_editors`): recording a
+    "take me off" by hand takes someone off the list, and must not stop a campaign.
+  - **Who added an Email Group Member, or created a Campaign Audience, cannot be changed by a save**
+    (`audiences.keep_member_owner`, a `validate` doc_event on Email Group Member, and the audience's own
+    `validate`). frappe writes `owner` from the request on an update, so an adder could hand the row to a
+    colleague, let someone else save it once, and leave neither of them on it.
+  - **A Sending campaign blocks deleting its audience whatever `email_sent` says.** *Start sending* marks
+    it sent as it starts, so the deletion check missed every campaign that was actually sending.
+- **Fifth re-review fixes before merge.**
+  - **An Email Group a campaign not yet finished sends to, or an audience fills, cannot be renamed or
+    merged** (`audiences.keep_campaign_groups`, a `before_rename` doc_event on Email Group). frappe
+    16.63.2's merge moves every member into the other group with `frappe.db.set_value` and no validate,
+    keeping each row's `owner` and `modified_by`, so a sign-up list merged into a sending campaign's group
+    went out with its next run, unseen by the approval, the fingerprint and `member_editors`.
+  - **A hand *Fill Email Group* is refused while a campaign is sending to the group**
+    (`audiences.sending_campaigns`). The people it adds go out with the next run, and a fill by that
+    campaign's approver would stop it for good.
+  - **Sending a campaign back to Draft at *Start sending* no longer changes its `modified_by`**, so a third
+    Marketing Manager who pressed *Start sending* can still approve it.
+  - **The *Start sending* note counts what the refill added and removed** since the audiences' last
+    fill. (This round documented that the approval covered a recipe, not the Contacts, Leads and
+    Accounts it reads. The sixth round replaced that limit with re-approval, below.)
+  - **The campaign queries run in SQLite in the bench-free suite**, so a test now fails when their
+    grouping changes; a hand-written copy of the condition had passed with the parentheses dropped.
+- **Sixth round: re-approval.** The operations manager chose real re-approval over documenting the
+  limit. After a campaign is approved, any change the approver did not see takes the approval back, and
+  the campaign needs a fresh approval before it can start or carry on. Nothing is sent in between.
+  - **What takes it back** (`rules.reapproval_reasons`, asked at *Start sending*, on every save and before
+    every sending run): the campaign's own fields (subject, content, sender, Reply-To, pillar, UTM
+    Campaign, Email Groups, attachments); an audience recipe edited, added or deleted; how the email is
+    put together (the shell, the advertisement notice, the sending Email Account and its sender
+    settings, Reply-To addresses and footer, the footer-address defaults, and anything the content reads
+    as it renders); **anyone the approval did not cover who would now receive it**, which takes in a
+    refill picking up CRM edits, a hand fill, an import, people added by hand, an edited member address
+    and a refusal turned into an agreement; and the approver adding people to its groups or editing its
+    audiences. People leaving never count. The schedule cannot change, because a scheduled send is
+    refused outright; the pace and window in Marketing Email Settings are site delivery policy and do
+    not count.
+  - **The approval keeps who it covers** in a new hidden *Approved for* field (`custom_approved_people`,
+    one address to a line): who `sending.outstanding` said would receive it at that moment. A campaign
+    nobody can receive yet cannot be approved, so the approver sees the filled list, and the confirm box
+    says how many. *Approve* compares the people too, not only the fingerprint, so a list that moved while
+    the approver read refuses the approval until the form is reloaded.
+  - **The approval fingerprint is now in named parts** (`content=… audiences=… render=…`), so the reason
+    says which moved. The `render` part (`sending.render_fingerprint`) renders a sample email for a
+    placeholder person and hashes it with the outgoing account's sender settings, as frappe 16.63.2's
+    `EMail` reads them. Left out on purpose: the logo's `?v=` token, which every deploy changes; the
+    fields the campaign's own actions write; frappe's own `standard.html` wrapper, so a framework update
+    does not pause sends. A render that fails fingerprints as such, never raises, and takes back the
+    message it queued for the browser.
+  - **A new status, Paused.** A sending campaign whose approval no longer holds queues nothing and is
+    marked Paused with a timeline note, where it used to be stopped for good. A Marketing Manager who
+    did not make the change approves it again for the people still to get it, and **Resume sending**
+    carries on without filling the groups again; nobody already tried is tried twice. Before the start,
+    the campaign goes back to Draft as before. Stop works from Paused too. The safety stops (an "Always
+    BCC" address, the failure rate) and a manual Stop stay final.
+  - **What the person approving again sees:** the status and the reason on the form's intro line and in a
+    new *Why it needs approving again* field (`custom_reapproval_reason`), with up to ten of the new
+    addresses named and a count of the rest; on a paused campaign the sent and failed counts and how many
+    are still to get it; the number of people an approval covers now, in the intro and the confirm box.
+    The *Start sending* timeline note keeps the refill's added and removed counts.
+  - **Audiences can no longer be deleted, nor their groups renamed or merged, while a campaign is
+    Paused** or approved to resume (`audiences.unsent_campaigns`), and a paused campaign's groups can be
+    filled by hand so its list is current before it is approved again.
+- **Seventh round: review fixes.**
+  - **The newsletter app's own sign-up is refused** (`newsletter_guard.subscribe` and
+    `confirm_subscription`, in `override_whitelisted_methods`). Its guest `subscribe` emailed "Confirm Your
+    Email" to any address with no approval, and the link's `confirm_subscription` added the address to
+    any Email Group named, creating the group if missing. With re-approval, a stranger joining a sending
+    campaign's group would pause it at every run. The originals are taken off frappe's whitelist in
+    `before_request` (`newsletter_guard.seal_originals`), because frappe's whitelist matches the function
+    object and an importing module would serve them under another name. Neither stand-in is
+    guest-callable. No sign-up form uses them: prod had no Email Group on 2026-12-15.
+  - **A POST to the newsletter app's `/unsubscribe` page is answered 403**
+    (`newsletter_guard.NewsletterUnsubscribePost`, a `page_renderer`). It marked Email Group Member rows
+    unsubscribed with no signature, and a member row unsubscribed in any group refuses the address for
+    every campaign, so anyone could take any address off all of them. The match follows frappe's own
+    `TemplatePage`, so `/unsubscribe/` and `/unsubscribe.html` are caught; GET still shows the form.
+    Campaigns use their signed `/email-preferences` page.
+  - **The one-click header hook moved to `headers.py`**, which imports only frappe and `rules`. frappe
+    runs `make_email_body_message` for every email the site sends and its queue catches nothing an
+    import error there would raise, so `sending.py`'s nine imports put every invoice and password reset
+    behind the campaign package. The suite fails if `headers.py` imports anything else from it.
+  - **A test send copied to an "Always BCC" mailbox goes without the one-click headers.** That copy is
+    the same message, and pressing its Unsubscribe button would have marked the tester unsubscribed by
+    one-click, which staff cannot undo. The hook now adds the headers only to an email with no Cc and
+    no Bcc. Campaign sends are unchanged, because a campaign never sends through such an account.
+
 ## [1.931.0] - 2026-12-16
 
 Marketing email campaigns from ERPNext, part 1 of the operations manager's picks in
