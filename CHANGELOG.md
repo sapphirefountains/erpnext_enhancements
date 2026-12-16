@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.928.0] - 2026-12-15
+## [1.932.0] - 2026-12-16
 
 Marketing email campaigns, part 2: who a campaign goes to, and what its emails did. A saved
 **Campaign Audience** fills an Email Group from a recipe and a list check, opens are counted through

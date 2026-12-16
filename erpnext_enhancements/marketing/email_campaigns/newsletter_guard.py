@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Close the newsletter app's own sign-up and unsubscribe routes (v1.928.0).
+"""Close the newsletter app's own sign-up and unsubscribe routes (v1.932.0).
 
 Campaigns go to people the company already works with (audience (a), opt-out), and each one carries
 its own signed unsubscribe links (``unsubscribe.py``, ``/email-preferences``). The newsletter app

@@ -148,8 +148,8 @@ doctype_js = {
 	# v1.861.0 -- estimating B8: View / Create > Sales Invoice on a certified Pay Application. Its own
 	# file beside the form script (the doctype-folder pay_application.js), which it does not touch.
 	"Pay Application": ["public/js/estimating/pay_application_invoice.js"],
-	# v1.927.0 -- email campaigns: the Newsletter form's campaign headline and its Approve, Stop and
-	# "Send a test to me" buttons (marketing/email_campaigns/newsletter.py has the rules). v1.928.0 adds
+	# v1.931.0 -- email campaigns: the Newsletter form's campaign headline and its Approve, Stop and
+	# "Send a test to me" buttons (marketing/email_campaigns/newsletter.py has the rules). v1.932.0 adds
 	# Resume sending, for a campaign paused until it is approved again.
 	"Newsletter": ["public/js/email_campaigns/newsletter_campaign.js"],
 	# v1.889.0 -- the Quotes overview: View > Quotations on an Estimate opens the deal's quotations in a
@@ -380,7 +380,7 @@ doctype_js = {
 		# completions with expiry computed against today. The endpoint answering it
 		# had no caller until v1.334.0.
 		"public/js/training/training_customer_view.js",
-		# Email campaigns (v1.928.0): the Campaigns panel, one line per campaign email the Account's
+		# Email campaigns (v1.932.0): the Campaigns panel, one line per campaign email the Account's
 		# Contacts were sent, from the Campaign Recipient log. The same file is listed on Contact
 		# and Lead and registers its handlers once (recipients.history answers it).
 		"public/js/email_campaigns/campaign_history.js",
@@ -473,7 +473,7 @@ doctype_js = {
 		# primary_contact.js is not listed here since v1.799.1: Lead's primary_contact set
 		# (0 of 227 leads filled) is hidden by the UI field audit, so there is no field
 		# for it to fill.
-		# Email campaigns (v1.928.0): the Campaigns panel (see Customer).
+		# Email campaigns (v1.932.0): the Campaigns panel (see Customer).
 		"public/js/email_campaigns/campaign_history.js",
 	],
 	"Contact": [
@@ -492,7 +492,7 @@ doctype_js = {
 		# portals S1: also "Invite to supplier portal" on a Contact linked to a Supplier (System,
 		# Purchase and Accounts Managers), and "Invite to portal" on one linked to both.
 		"public/js/portals/contact_portal_invite.js",
-		# Email campaigns (v1.928.0): the Campaigns panel (see Customer).
+		# Email campaigns (v1.932.0): the Campaigns panel (see Customer).
 		"public/js/email_campaigns/campaign_history.js",
 	],
 	"Address": [
@@ -649,7 +649,7 @@ extend_doctype_class = {
 # email. frappe's email_headers cannot: it puts "X-" in front of every name. Acts only on an email
 # the campaign sender flagged for exactly one recipient, with no Cc or Bcc; every other email passes
 # untouched. frappe runs this for every email the site sends, so it lives in a module that imports
-# only frappe and the pure rules (v1.928.0): an import error there would stop every invoice and
+# only frappe and the pure rules (v1.932.0): an import error there would stop every invoice and
 # password reset, not just campaigns.
 make_email_body_message = ["erpnext_enhancements.marketing.email_campaigns.headers.add_list_unsubscribe"]
 
@@ -701,14 +701,14 @@ doc_events = {
 	"Material Request": {
 		"on_change": "erpnext_enhancements.task_enhancements.auto_close.on_change",
 	},
-	# Email campaigns (v1.928.0): who added someone to an Email Group cannot change. A campaign's
+	# Email campaigns (v1.932.0): who added someone to an Email Group cannot change. A campaign's
 	# approver may not be anyone who added or last changed people in its groups (approval, Start
 	# sending and every sending run check it), and frappe writes `owner` from the request on an
 	# update, so an adder could hand the row to a colleague and be gone from it.
 	"Email Group Member": {
 		"validate": "erpnext_enhancements.marketing.email_campaigns.audiences.keep_member_owner",
 	},
-	# Email campaigns (v1.928.0): an Email Group a campaign not yet finished sends to, or an audience
+	# Email campaigns (v1.932.0): an Email Group a campaign not yet finished sends to, or an audience
 	# fills, is never renamed or merged. A merge moves every member into the other group with
 	# frappe.db.set_value and no validate, so a sign-up list merged into a sending campaign's group
 	# would go out with its next run, invisible to the approval and to member_editors.
@@ -3056,7 +3056,7 @@ website_route_rules = [
 # website_route_rules, never raises, and does not overlap the web-form routes above. See
 # portals/route_guard.py.
 #
-# Email campaigns (v1.928.0): a POST that would render another app's `unsubscribe` page (the
+# Email campaigns (v1.932.0): a POST that would render another app's `unsubscribe` page (the
 # newsletter app's /unsubscribe) gets a 403. That POST marks Email Group Member rows unsubscribed
 # with no signature check, and a member row unsubscribed in any group refuses the address for every
 # campaign. Campaigns use their own signed /email-preferences page. GET still renders the form; every
@@ -4047,7 +4047,7 @@ override_whitelisted_methods = {
 	# sealed in before_request (project_revenue.seal_original), as fieldlevel_read's are. See
 	# erpnext_enhancements/project_revenue.py.
 	"erpnext.projects.doctype.project.costing.project_costing.get_project_costing": "erpnext_enhancements.project_revenue.get_project_costing",
-	# Email campaigns (v1.928.0): the newsletter app's own sign-up, refused for everyone. Its guest
+	# Email campaigns (v1.932.0): the newsletter app's own sign-up, refused for everyone. Its guest
 	# `subscribe` emails "Confirm Your Email" to any address with no approval, and the link's
 	# `confirm_subscription` adds the address to any Email Group named, creating it if missing. With
 	# re-approval, a stranger joining a sending campaign's group would pause it at every run.
@@ -4132,7 +4132,7 @@ before_request = [
 	# above is the only way in under any dotted name. Never raises. See
 	# project_revenue.seal_original.
 	"erpnext_enhancements.project_revenue.seal_original",
-	# Email campaigns (v1.928.0): the same seal for the newsletter app's subscribe and
+	# Email campaigns (v1.932.0): the same seal for the newsletter app's subscribe and
 	# confirm_subscription, so the refusing overrides above are the only way in under any dotted name.
 	# A site without the newsletter app has nothing to seal. Never raises. See
 	# marketing/email_campaigns/newsletter_guard.py.

@@ -23,7 +23,7 @@ wrapped in the shell with the campaign footer (the advertisement line, the posta
 unsubscribe link), and carries ``List-Unsubscribe`` and ``List-Unsubscribe-Post`` headers for
 one-click unsubscribe.
 
-From v1.928.0 the links in the content to the company's website carry the campaign's UTM tags
+From v1.932.0 the links in the content to the company's website carry the campaign's UTM tags
 (``tracking.tag_campaign_links``), each email carries its own signed open pixel
 (``tracking.open_url``, naming its Campaign Recipient row, which is why the row is written before
 the email is rendered), and ``start`` fills every Campaign Audience the campaign sends to again
@@ -32,11 +32,11 @@ before it counts who is left (``audiences.refill_for``).
 A campaign stops itself when the mail server refuses too many of its emails
 (``rules.stop_reason``), deleting what is still queued. Stopping by hand does the same.
 
-From v1.928.0 *Start sending* and every run also ask the approval rule's audience and Email Group half
+From v1.932.0 *Start sending* and every run also ask the approval rule's audience and Email Group half
 again of the person who approved (``approver_conflicts``): an approver who has since added or changed
 people in one of its Email Groups takes the approval back.
 
-**Re-approval (v1.928.0).** An approval covers what the approver saw and nothing else: the campaign's
+**Re-approval (v1.932.0).** An approval covers what the approver saw and nothing else: the campaign's
 fields, its audiences' recipes, how its email is put together (``render_fingerprint``), and the people
 it would have gone to at that moment (``custom_approved_people``). Any change to one of them that came
 after takes the approval back (``rules.reapproval_reasons``). Before the campaign starts, it goes back
@@ -199,7 +199,7 @@ def render_for(doc, email, person, consent_value, values, row=None):
 	return subject, html
 
 
-# --- what an approval covers of the email itself (v1.928.0) --------------------------------------
+# --- what an approval covers of the email itself (v1.932.0) --------------------------------------
 
 #: The placeholder person the approval's sample email is rendered for. Nothing is sent to it.
 SAMPLE_EMAIL = "recipient@example.com"

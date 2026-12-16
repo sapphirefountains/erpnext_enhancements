@@ -173,7 +173,7 @@ def records_for(emails):
 
 def addresses_of(doctype, name):
 	"""Every address one Contact or Lead holds, normalized: its address fields, and for a Contact
-	the Contact Email table too (v1.928.0, for the Campaigns panel)."""
+	the Contact Email table too (v1.932.0, for the Campaigns panel)."""
 	if doctype not in ADDRESS_FIELDS or not name:
 		return set()
 	found = set()
@@ -283,7 +283,7 @@ def unsubscribe(email, source, ip=None, campaign=None):
 	):
 		frappe.db.set_value("Email Group Member", member, "unsubscribed", 1)
 		changed["members"] += 1
-	# The campaign's own row says which email the person left from (v1.928.0).
+	# The campaign's own row says which email the person left from (v1.932.0).
 	recipients.unsubscribed(email, campaign)
 	return changed
 

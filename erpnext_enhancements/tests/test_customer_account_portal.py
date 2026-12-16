@@ -440,7 +440,7 @@ class TestRouteGuard(unittest.TestCase):
 			if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "page_renderer"
 		)
 		# The two come first and in this order. A later renderer must not overlap them: the email
-		# campaigns' NewsletterUnsubscribePost (v1.928.0) answers only a POST to an unsubscribe page.
+		# campaigns' NewsletterUnsubscribePost (v1.932.0) answers only a POST to an unsubscribe page.
 		self.assertEqual(
 			hooked[:2],
 			[

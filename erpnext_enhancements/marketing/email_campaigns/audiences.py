@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Campaign audiences: saved recipes that fill an Email Group (v1.928.0).
+"""Campaign audiences: saved recipes that fill an Email Group (v1.932.0).
 
 A Campaign Audience says who a campaign is for in ticks and choices: Account types, business size,
 the relationship (an active maintenance contract, a finished Project, an open Opportunity), and
@@ -481,7 +481,7 @@ def reviewed(newsletter):
 	Without the recipes in the fingerprint, an author could widen an approved campaign's audience
 	(Any Account, all Leads, role addresses back in) and start it with no new approval. With them,
 	a changed, added or deleted audience makes the campaign need approving again, as changed
-	content does. The same goes, from v1.928.0, for the email around the content: the shell, the
+	content does. The same goes, from v1.932.0, for the email around the content: the shell, the
 	advertisement notice, and the sending Email Account (``sending.render_fingerprint``)."""
 	# Here, not at the top: sending imports this module.
 	from erpnext_enhancements.marketing.email_campaigns import sending

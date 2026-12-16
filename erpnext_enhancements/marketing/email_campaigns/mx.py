@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Does a domain take email? The list check's mail-server lookup (v1.928.0).
+"""Does a domain take email? The list check's mail-server lookup (v1.932.0).
 
 Most Contacts here came from the QuickBooks era, and a domain that has since lapsed bounces every
 address at it. Before a first send the audience asks DNS, from our own server, whether each domain

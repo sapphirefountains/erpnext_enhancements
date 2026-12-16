@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The pure rules behind campaign audiences, the list check and campaign tracking (v1.928.0).
+"""The pure rules behind campaign audiences, the list check and campaign tracking (v1.932.0).
 
 No frappe import, so every rule here is tested without a bench. ``audiences.py``, ``mx.py``,
 ``recipients.py`` and ``tracking.py`` do the reading and writing.
