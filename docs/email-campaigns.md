@@ -379,7 +379,7 @@ it, so a page that was never saved still sends at the declared pace. At the defa
 
 ## Editing a campaign without HTML
 
-From v1.929.0 a campaign can be written and changed in the email editor (`/desk/email-editor`, or
+From v1.933.0 a campaign can be written and changed in the email editor (`/desk/email-editor`, or
 **Edit in the email editor** on the Newsletter form): inside its shell, with pictures uploaded as public,
 re-encoded files and a preview that is *Send a test to me*'s render without the send. A campaign that
 that has started sending (Sending, Paused, approved again to resume, Sent or Stopped) opens read-only,

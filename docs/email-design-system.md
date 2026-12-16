@@ -412,7 +412,7 @@ same thing twice:
 The first two travel as `sign_off` on the add-on's `render_template`, which sets
 `frappe.flags.ee_sign_off` for that one render and clears it after, even when the render raises.
 
-**Editing a template without HTML** (v1.929.0). The `/desk/email-editor` page edits any of these, and
+**Editing a template without HTML** (v1.933.0). The `/desk/email-editor` page edits any of these, and
 any campaign, as the email it is: words, placeholders as chips, a campaign's pictures. Its preview of a
 personal template is `addon_templates.render_record`, the same render the Gmail add-on inserts with.
 See [`email-editor.md`](email-editor.md).

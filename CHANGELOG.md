@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.929.0] - 2026-12-15
+## [1.933.0] - 2026-12-16
 
 The email editor: a Desk page where the person who maintains the email templates changes a personal
 template's or a campaign's words and pictures without touching HTML, as the operations manager asked.
@@ -152,7 +152,7 @@ template's or a campaign's words and pictures without touching HTML, as the oper
   single pin; with that pin changed to 13.1.0 it fails.
 
 ### Re-approval (sixth round, from #1630)
-- **A campaign paused for a new approval, or approved again to resume, opens read-only.** 1.928.0 added
+- **A campaign paused for a new approval, or approved again to resume, opens read-only.** 1.932.0 added
   the Paused status: a sending campaign whose approval no longer holds stops queueing until it is
   approved again and resumed, and its content stays fixed because some people already have it. The
   editor locked by a list of statuses (`FIXED_CAMPAIGN`: Sending, Sent, Stopped), which would have opened
@@ -175,8 +175,8 @@ template's or a campaign's words and pictures without touching HTML, as the oper
   Manager. Giving the template maintainer one of those is the operations manager's step, not part of
   this change.
 - Not run on a bench. No email was sent and nothing was written to prod.
-- Stacked on #1630 (1.928.0), which contains #1629 (1.927.0), whose campaign layout the editor edits;
-  #1631 is in main as 1.926.0. The version is renumbered when those merge.
+- Built on #1630 (1.932.0) and #1629 (1.931.0), whose campaign layout the editor edits, and on #1631
+  (1.926.0); all three are in main.
 
 ## [1.932.0] - 2026-12-16
 

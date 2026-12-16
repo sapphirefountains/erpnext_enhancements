@@ -1,4 +1,4 @@
-"""Bench-free pytest suite for the email editor (v1.929.0): ``email_markup.py``, ``api/email_editor.py``
+"""Bench-free pytest suite for the email editor (v1.933.0): ``email_markup.py``, ``api/email_editor.py``
 and the ``email-editor`` Desk page.
 
 The editor is for the person who maintains the email templates, who is not expected to read HTML. What
@@ -240,7 +240,7 @@ def fake_campaign_modules(state):
 	rules = types.ModuleType("erpnext_enhancements.marketing.email_campaigns.rules")
 	rules.looks_like_a_file_name = real.looks_like_a_file_name
 	rules.FILE_NAME_PROBLEM = real.FILE_NAME_PROBLEM
-	# Whether a campaign has started sending, and so has fixed content, is the real rule too (v1.928.0:
+	# Whether a campaign has started sending, and so has fixed content, is the real rule too (v1.932.0:
 	# Paused, and Approved again to resume, count as started).
 	rules.APPROVED = real.APPROVED
 	rules.status_of = real.status_of
@@ -724,7 +724,7 @@ def test_a_template_opens_read_only_without_write_or_once_a_campaign_is_going_ou
 	for status in ("Sending", "Paused", "Sent", "Stopped"):
 		campaign(env, custom_campaign_status=status)
 		assert status.lower() in env.api.load("Newsletter", "Spring 2027")["locked"]
-	# Approved again after a pause, waiting for Resume sending: some people already have it (v1.928.0).
+	# Approved again after a pause, waiting for Resume sending: some people already have it (v1.932.0).
 	campaign(env, custom_campaign_status="Approved", email_sent=1)
 	out = env.api.load("Newsletter", "Spring 2027")
 	assert "started sending" in out["locked"] and out["notes"] == []

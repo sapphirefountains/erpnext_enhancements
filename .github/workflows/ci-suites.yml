@@ -2856,7 +2856,7 @@ jobs:
       # its state bucket, a reconciler role that cannot hand a VM an identity, no ingress, no secret value.
       - name: CI runners (reconciler, startup script, Terraform)
         run: python -m unittest erpnext_enhancements.tests.test_ci_runners -v
-      # The email editor (v1.929.0, api/email_editor.py, email_markup.py and the email-editor Desk page):
+      # The email editor (v1.933.0, api/email_editor.py, email_markup.py and the email-editor Desk page):
       # every starter and personal template survives the editor byte for byte (through a recorded run of
       # a real browser and a stand-in for one); a placeholder the browser would move opens read-only; a
       # chip that lost its code, words typed with {{ and a placeholder the editor did not offer are never

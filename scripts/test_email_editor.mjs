@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The email editor's page (v1.929.0) under node: the pure helpers in
+ * The email editor's page (v1.933.0) under node: the pure helpers in
  * marketing/page/email_editor/email_editor.js (frappe.pages["email-editor"].logic) and the form buttons
  * in public/js/email_editor_link.js.
  *

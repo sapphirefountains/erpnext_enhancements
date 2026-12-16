@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The email editor (v1.929.0): the Desk page ``email-editor`` edits a template in place.
+"""The email editor (v1.933.0): the Desk page ``email-editor`` edits a template in place.
 
 The person who maintains the email templates is not expected to read HTML. The page shows an Email
 Template (a personal 1-on-1 or library template) or a campaign (a Newsletter) as the email it is, and
@@ -132,7 +132,7 @@ def _locked(doc):
 	if not doc.has_permission("write"):
 		return _("You can read this template but not change it. Ask the operations manager for access.")
 	# A campaign that has started sending has fixed content (``rules.edit_problem``): Sending, Sent and
-	# Stopped, and from v1.928.0 also Paused for a new approval, or approved again to resume.
+	# Stopped, and from v1.932.0 also Paused for a new approval, or approved again to resume.
 	if doc.doctype == "Newsletter" and rules.started(doc):
 		status = rules.status_of(doc)
 		if status == rules.APPROVED:

@@ -1,6 +1,6 @@
 # The email editor
 
-Since v1.929.0. A Desk page, **`/desk/email-editor`**, where the person who maintains the email
+Since v1.933.0. A Desk page, **`/desk/email-editor`**, where the person who maintains the email
 templates changes their words and pictures without touching HTML. The operations manager asked for it
 so that a non-technical staff member could look after the templates and swap their pictures. It edits
 both kinds this app has:

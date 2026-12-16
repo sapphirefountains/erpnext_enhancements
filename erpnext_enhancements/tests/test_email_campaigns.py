@@ -2220,7 +2220,7 @@ def test_the_hooks_wire_every_piece():
 		assert f"{PKG}.consent.on_validate" in hooks["doc_events"][doctype]["validate"]
 	assert hooks["doc_events"]["Email Group Member"]["validate"] == f"{PKG}.audiences.keep_member_owner"
 	assert hooks["doc_events"]["Email Group"]["before_rename"] == f"{PKG}.audiences.keep_campaign_groups"
-	# The campaign form's own script, and (v1.929.0) the email editor's "Edit in the email editor" button.
+	# The campaign form's own script, and (v1.933.0) the email editor's "Edit in the email editor" button.
 	scripts = hooks["doctype_js"]["Newsletter"]
 	assert scripts == ["public/js/email_campaigns/newsletter_campaign.js", "public/js/email_editor_link.js"]
 	for script in scripts:

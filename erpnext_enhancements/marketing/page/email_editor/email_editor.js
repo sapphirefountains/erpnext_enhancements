@@ -1,4 +1,4 @@
-// Email editor (v1.929.0): change an email template's words and pictures without touching HTML.
+// Email editor (v1.933.0): change an email template's words and pictures without touching HTML.
 //
 //   /desk/email-editor                        every Email Template and campaign the person can open
 //   /desk/email-editor/template/<name>        an Email Template (a personal 1-on-1 or library template)

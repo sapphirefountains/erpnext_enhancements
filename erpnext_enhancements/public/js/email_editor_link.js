@@ -1,10 +1,10 @@
-// Email editor (v1.929.0): "Edit in the email editor" on the Email Template and Newsletter forms, which
+// Email editor (v1.933.0): "Edit in the email editor" on the Email Template and Newsletter forms, which
 // opens the template in the email-editor Desk page (marketing/page/email_editor). Loaded as doctype_js for
 // both DocTypes; the guard registers the two handlers once, whichever form loads it first.
 //
 // frappe joins every app's doctype_js for a DocType into one script, so nothing here is top level.
 //
-// Shown only to someone who can change this record (v1.929.0 review). The page itself is open to every
+// Shown only to someone who can change this record (v1.933.0 review). The page itself is open to every
 // Desk user and opens a record they cannot change read-only, saying why, so for a reader the button only
 // led to a page they could not use. Saving there is checked against the same permission
 // (api/email_editor.py), so this is about the toolbar, not about access.
