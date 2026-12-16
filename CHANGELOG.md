@@ -143,6 +143,16 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
   through profiles, a From address and Reply-To mailbox, the footer address, Postmaster Tools, a small
   first Email Group, the on switch, and each approval. Audience recipes, a list check, the Campaigns
   panel on the Contact, Lead and Account, opens and per-campaign clicks are part 2.
+## [1.930.3] - 2026-12-16
+
+### Documentation
+
+- **Cutover runbook records decision 5, clock-in** (`docs/migration/wi051-cutover-runbook.md`).
+  Settled at the Dec 16 hold-or-move check: crews try clocking in on ERPNext from Mon 2026-12-21,
+  one person per day. QuickBooks Time stops on Feb 1 as a target, not a fixed date (§6.2). The
+  labor-costing rates are entered in a working session (§6.8). The guest webhook still dies at the
+  cutover release either way. Docs only; no behaviour change.
+
 ## [1.930.2] - 2026-12-16
 
 ### Security
