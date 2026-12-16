@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Marketing-email consent on Contacts and Leads (v1.927.0).
+"""Marketing-email consent on Contacts and Leads (v1.931.0).
 
 Each Contact and Lead has a "Marketing emails" field (Not asked, Subscribed, Unsubscribed) with
 the date, the source and, for the person's own unsubscribe, the IP address beside it. It is kept

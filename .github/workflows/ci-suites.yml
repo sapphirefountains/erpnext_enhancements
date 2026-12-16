@@ -40,6 +40,29 @@ permissions:
 
 jobs:
   # ---------------------------------------------------------------------------
+  # On a push to main, the same question ci.yml's `merge-tested` asks (v1.927.1): did this file's
+  # own PR run already pass on this exact tree? `unit-tests-2` runs unless the answer is "true",
+  # which includes any error. scripts/ci_merge_tested.py; tests/test_ci_merge_tested.py holds the
+  # wiring of both files.
+  # ---------------------------------------------------------------------------
+  merge-tested:
+    name: Merge already tested on its PR? (part 2)
+    if: github.event_name == 'push'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions: { contents: read, actions: read, checks: read, pull-requests: read }
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { sparse-checkout: scripts/ci_merge_tested.py, sparse-checkout-cone-mode: false }
+      - id: check
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: >-
+          python3 scripts/ci_merge_tested.py --repo "${{ github.repository }}" --sha "${{ github.sha }}"
+          --workflow ci-suites.yml --job "Standalone unit tests (part 2)"
+
+  # ---------------------------------------------------------------------------
   # Standalone unit tests, part 2. The same machine as ci.yml's `unit-tests`: ubuntu-latest, whose
   # own node runs the node harnesses (no step runs npm), Python 3.12, and the same first installs.
   # Then the packages that ci.yml's earlier steps install for their own suites. The moved steps
@@ -54,11 +77,18 @@ jobs:
   # ---------------------------------------------------------------------------
   unit-tests-2:
     name: Standalone unit tests (part 2)
-    runs-on: ubuntu-latest
+    needs: merge-tested
+    if: ${{ !cancelled() && needs.merge-tested.outputs.tested != 'true' }}
+    # ubuntu-latest until the repository is private and CI_RUNNER_LABEL names a label; ci.yml's
+    # `unit-tests` says why the `private` test is the guard. tests/test_ci_runner_switch.py.
+    runs-on: ${{ (github.event.repository.private && vars.CI_RUNNER_LABEL) || 'ubuntu-latest' }}
     # 20, for the reason ci.yml's job gives: GitHub's lag in closing a job counts against it.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+      # The record a merge to main reads back (merge-tested above, scripts/ci_merge_tested.py).
+      - if: github.event_name == 'pull_request'
+        run: echo "::notice title=Tested tree::$(git rev-parse 'HEAD^{tree}')"
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -2776,7 +2806,7 @@ jobs:
       # Suppliers have no address, so anything broader is wallpaper.
       - name: Customer/Supplier quick entry (dialog fields, industry rule, routing, banner)
         run: node scripts/test_party_quick_entry.js
-      # v1.927.0 -- email campaigns on the Newsletter: consent read from every address field and
+      # v1.931.0 -- email campaigns on the Newsletter: consent read from every address field and
       # never written to frappe's global Email Unsubscribe; the signed unsubscribe links and the two
       # guest endpoints refusing an altered one before any write; List-Unsubscribe written unfolded on
       # the flagged one-recipient email only; the paced job re-checking consent and approval, holding to
@@ -2785,3 +2815,44 @@ jobs:
       # own frappe stub, so a pytest step of its own.
       - name: Email campaigns (bench-free pytest suite)
         run: python -m pytest erpnext_enhancements/tests/test_email_campaigns.py -q
+      # The add-on's record picker (v1.927.0), executed rather than grepped: the real Code.gs in a
+      # node VM against a recording CardService and a fake ERPNext. A closed proposal is still listed
+      # and picked; Find sends the type, search and closed tick and keeps the earlier pick when it is
+      # still listed; no Account matched or several did: the card offers the Account search.
+      - name: Gmail add-on record picker (executed, not grepped)
+        run: node scripts/test_gmail_addon_record_picker.mjs
+      # Keep logging (v1.928.0): runs the real Code.gs through scripts/gmail_addon_harness.mjs. The tick
+      # by Log asks ERPNext to watch after the log; opening a kept-logged thread or Refresh logs its new
+      # emails before the card draws, sending headers first and bodies only for what ERPNext marks new
+      # and not withdrawn, and no Account or record; a skip unwatches and sends nothing; Stop is on the
+      # thread card and the home card; a destination out of reach, or a thread in Spam, sends nothing.
+      - name: Gmail add-on keep logging (executed, not grepped)
+        run: node scripts/test_gmail_addon_keep_logging.mjs
+      # v1.929.0: the hourly check of kept-logged threads, against fake Gmail, trigger, UserProperties
+      # and ERPNext services. Pins that it makes no trigger while ERPNext's switch is off; reads only
+      # threads on the person's own list that match the Gmail thread-ID pattern, through
+      # Gmail.Users.Threads.get; logs only the new emails, with no Account or record; deletes its own
+      # trigger when refused, unverified, switched off, left with an empty list, or after 3 failed runs
+      # (a run in which every thread failed is one); Spam is never read; Stop, Undo and opt-out take a
+      # thread off the list whatever ERPNext answers; a thread failing 3 runs in a row leaves the list;
+      # a closed record gets nothing hourly and keeps its watch; in a run where every thread failed,
+      # only ERPNext's refusal of a thread strikes it; only Gmail's own "not found" or code 404 ends a
+      # watch; an out-of-reach thread leaves the list; the home card never makes the trigger.
+      - name: Gmail add-on hourly check (executed, not grepped)
+        run: node scripts/test_gmail_addon_hourly.mjs
+      # Our own runners (v1.929.1): the unit tests and the secret scan move to the organization's own
+      # runners only when the repository is private AND the CI_RUNNER_LABEL variable names a label.
+      # Evaluates the three jobs' runs-on with GitHub's &&/|| rules (public, unset, no repository in
+      # the event: GitHub-hosted), keeps every other job on a GitHub-hosted runner, and keeps the
+      # variable out of any workflow that can write or runs on pull_request_target or workflow_run.
+      - name: CI runner switch (private-only guard)
+        run: python -m unittest erpnext_enhancements.tests.test_ci_runner_switch -v
+      # CI runners (v1.930.0), infra/ci-runners/: the reconciler's arithmetic (how many one-job VMs a
+      # queue needs, which VMs and registrations are finished or stuck) and whole passes against fake
+      # GitHub and Google APIs: a VM gets no service account and Compute deletes it on a timer, each
+      # credential goes only where it belongs, and no key, token or JIT config reaches anything printed,
+      # a failing pass included. Also the startup script (checksum before run, never prints the JIT
+      # config, job not as root, `bash -n`) and the Terraform: refuses the ERPNext project, never shares
+      # its state bucket, a reconciler role that cannot hand a VM an identity, no ingress, no secret value.
+      - name: CI runners (reconciler, startup script, Terraform)
+        run: python -m unittest erpnext_enhancements.tests.test_ci_runners -v

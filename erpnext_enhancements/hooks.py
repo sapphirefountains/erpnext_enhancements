@@ -639,13 +639,13 @@ extend_doctype_class = {
 	# contacts_ux.AddressLinkGuard. (Since v1.869.0 a portal user cannot create an Address at all:
 	# portals.parties.has_permission.)
 	"Address": ["erpnext_enhancements.contacts_ux.AddressLinkGuard"],
-	# Email campaigns (v1.927.0): the newsletter app's Newsletter sends paced, per person, with
+	# Email campaigns (v1.931.0): the newsletter app's Newsletter sends paced, per person, with
 	# one-click unsubscribe, and only after a Marketing Manager approves it. An extension, not an
 	# override, so this app never imports the newsletter app; a site without it never loads this.
 	"Newsletter": ["erpnext_enhancements.marketing.email_campaigns.newsletter.CampaignNewsletter"],
 }
 
-# Email campaigns (v1.927.0): adds List-Unsubscribe and List-Unsubscribe-Post (RFC 8058) to a campaign
+# Email campaigns (v1.931.0): adds List-Unsubscribe and List-Unsubscribe-Post (RFC 8058) to a campaign
 # email. frappe's email_headers cannot: it puts "X-" in front of every name. Acts only on an email
 # the campaign sender flagged for exactly one recipient, with no Cc or Bcc; every other email passes
 # untouched. frappe runs this for every email the site sends, so it lives in a module that imports
@@ -1690,7 +1690,7 @@ doc_events = {
 			# Form kit P2-A: rental end before rental start warns once, never blocks.
 			# See utils/date_pairs.py.
 			"erpnext_enhancements.utils.date_pairs.warn_out_of_order",
-			# Email campaigns (v1.927.0): keep "Marketing emails" and the stock Unsubscribed box in
+			# Email campaigns (v1.931.0): keep "Marketing emails" and the stock Unsubscribed box in
 			# step, and stamp a change with its date and source. No-op before the field exists.
 			"erpnext_enhancements.marketing.email_campaigns.consent.on_validate",
 		],
@@ -1960,7 +1960,7 @@ doc_events = {
 			# party, so a new customer link on a Contact with a portal account gives that account nothing;
 			# staff are told so on the save that adds it.
 			"erpnext_enhancements.portals.parties.warn_granted_link_change",
-			# Email campaigns (v1.927.0): keep "Marketing emails" and the stock Unsubscribed box in
+			# Email campaigns (v1.931.0): keep "Marketing emails" and the stock Unsubscribed box in
 			# step, and stamp a change with its date and source. No-op before the field exists.
 			"erpnext_enhancements.marketing.email_campaigns.consent.on_validate",
 		],
@@ -2059,6 +2059,10 @@ doc_events = {
 			# moved; a chosen profile is applied even over a layer the person arranged, a Role
 			# Profile change is not. Never raises (setup/dock_profiles.py).
 			"erpnext_enhancements.setup.dock_profiles.on_user_update",
+			# Email capture (v1.928.0): disabling a User ends their kept-logged Gmail threads, as
+			# turning capture off does, so re-enabling the account does not quietly resume them.
+			# Never raises (crm_enhancements/email_capture.py on_user_update).
+			"erpnext_enhancements.crm_enhancements.email_capture.on_user_update",
 		],
 		# Flow guard (v1.836.0): a Flow User or Studio User role this save adds is taken off while
 		# ERPNext Enhancements Settings > Allow Frappe Flow and Studio User is off (the default).
@@ -2402,7 +2406,7 @@ scheduler_events = {
 			# File rows are the work list, so a deploy's FLUSHDB loses nothing. With nothing held (the
 			# usual state) it is one query and no job. See google_drive/project_files.py.
 			"erpnext_enhancements.google_drive.project_files.move_pending_project_files",
-			# v1.927.0 -- email campaigns: queue the next share of every Sending campaign (a sixth of
+			# v1.931.0 -- email campaigns: queue the next share of every Sending campaign (a sixth of
 			# Marketing Email Settings' hourly rate, inside its sending window), stop one the mail
 			# server refuses too much of, close one that has finished. Who is still to get it is
 			# worked out from the database each run, consent checked again, so a deploy's FLUSHDB loses
@@ -4144,7 +4148,11 @@ before_request = [
 	# `oauth_registration_redirect_allowlist`), with hourly limits per client address (10 refused requests, 60 accepted registrations). A refusal
 	# ends the request with a 400/429 JSON body in RFC 7591's error shape; site config
 	# `oauth_registration_guard: 0` turns it off. Every other request returns after a method check
-	# and a string test and never raises. See oauth_registration.py.
+	# and a string test and never raises. It also refuses a registration whose software_id
+	# contains `kremio` (v1.930.2), in any spelling the column's collation equates (case, accents,
+	# width; checked in Python and again in MariaDB): Kremio Connect finds the app's own OAuth
+	# client by that id, newest first, so a self-registered client under it would take its place.
+	# See oauth_registration.py.
 	"erpnext_enhancements.oauth_registration.guard_registration",
 	# Kremio's MCP stays off (v1.914.0): a 404 for any request that would run a whitelisted
 	# function under kremio_connect.mcp (the MCP endpoint kremio_connect.mcp.handle, and

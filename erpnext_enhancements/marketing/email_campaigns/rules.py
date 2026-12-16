@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Email campaigns: every rule that needs no database (v1.927.0).
+"""Email campaigns: every rule that needs no database (v1.931.0).
 
 Pure: no frappe import, so the bench-free suite (``tests/test_email_campaigns.py``) reaches every
 rule here. ``consent.py``, ``sending.py`` and ``newsletter.py`` hold the parts that read and write.

@@ -2021,7 +2021,19 @@ class WiringTests(unittest.TestCase):
 	def test_the_build_file_runs_the_script_with_settings_from_substitutions(self):
 		text = AUTO_YAML.read_text(encoding="utf-8")
 		block = backup_tests._script_block(AUTO_YAML)
-		self.assertIn("exec python3 infra/upstream_auto.py run", block)
+		# google/cloud-sdk:latest has no python3 on PATH (v1.927.2): the step falls back to the Python
+		# gcloud runs on, and never names a bare python3 it may not have.
+		self.assertIn(
+			"PY=$(command -v python3 || gcloud info --format='value(basic.python_location)') || PY=\"\"\n"
+			'[ -x "$$PY" ] || { echo "❌  no Python 3 in this build image, so the update cannot run. Nothing was '
+			'changed."; exit 1; }\n'
+			'if [ -z "$${SSL_CERT_FILE:-}" ] && [ -r /etc/ssl/certs/ca-certificates.crt ]; then\n'
+			"  export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt\n"
+			"fi\n"
+			'exec "$$PY" infra/upstream_auto.py run\n',
+			block,
+		)
+		self.assertNotIn("exec python3", block)
 		self.assertNotIn("$_", block, "a substitution must reach the script as an environment variable")
 		for env in (
 			"PROJECT_ID=$PROJECT_ID",
@@ -2048,6 +2060,49 @@ class WiringTests(unittest.TestCase):
 			return
 		parsed = yaml.safe_load(text)
 		self.assertEqual(parsed["steps"][0]["secretEnv"], ["DEPLOY_SSH_KEY"])
+
+	def test_the_step_finds_a_python_in_an_image_with_no_python3(self):
+		"""The step's last lines, run under bash with a PATH that holds only a stand-in gcloud (so no
+		python3, as in google/cloud-sdk:latest), reach the Python gcloud names, with SSL_CERT_FILE
+		set to the image's bundle when it has one and nothing set it (v1.927.2)."""
+		bash = shutil.which("bash")
+		if sys.platform == "win32" or not bash:
+			self.skipTest("needs bash")
+		block = backup_tests._script_block(AUTO_YAML)
+		tail = block[block.index("PY=$(") :].replace("$$", "$")
+		probe = 'import os, sys; print("ran", sys.argv[1:], os.environ.get("SSL_CERT_FILE"))'
+		tail = tail.replace("infra/upstream_auto.py run", f"-c '{probe}' run")
+		bundle = "/etc/ssl/certs/ca-certificates.crt"
+		expected_cert = bundle if os.access(bundle, os.R_OK) else None
+
+		def run(gcloud_script, **env):
+			with tempfile.TemporaryDirectory() as tmp:
+				gcloud = Path(tmp) / "gcloud"
+				gcloud.write_text(gcloud_script)
+				gcloud.chmod(0o755)
+				return subprocess.run(
+					[bash, "-c", "set -e\n" + tail],
+					env={"PATH": tmp, **env},
+					capture_output=True,
+					text=True,
+				)
+
+		names_python = (
+			'#!/bin/sh\n[ "$*" = "info --format=value(basic.python_location)" ] || exit 1\n'
+			f"echo '{sys.executable}'\n"
+		)
+		result = run(names_python)
+		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertEqual(result.stdout, f"ran ['run'] {expected_cert}\n")
+		# A certificate file someone already set is left alone.
+		result = run(names_python, SSL_CERT_FILE="/somewhere/else.pem")
+		self.assertEqual(result.stdout, "ran ['run'] /somewhere/else.pem\n", result.stderr)
+		# With no python3 and gcloud answering nothing, or failing, it refuses in words.
+		blank, failing = "#!/bin/sh\nexit 0\n", "#!/bin/sh\necho boom >&2\nexit 2\n"
+		for why, script in (("blank", blank), ("failing", failing)):
+			result = run(script)
+			self.assertEqual(result.returncode, 1, why + result.stdout + result.stderr)
+			self.assertIn("no Python 3 in this build image", result.stdout, why)
 
 	def test_the_update_budget_is_the_manual_triggers(self):
 		self.assertEqual(backup_tests._timeout_s(UPSTREAM_YAML), u.UPDATE_TIMEOUT_S)

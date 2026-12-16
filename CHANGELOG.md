@@ -246,7 +246,7 @@ package. Not run on a bench, and no email of any kind was sent while building it
     one-click, which staff cannot undo. The hook now adds the headers only to an email with no Cc and
     no Bcc. Campaign sends are unchanged, because a campaign never sends through such an account.
 
-## [1.927.0] - 2026-12-15
+## [1.931.0] - 2026-12-16
 
 Marketing email campaigns from ERPNext, part 1 of the operations manager's picks in
 `docs/email-templates-plan.md` (option M1, audience (a): people the company already does business with,
@@ -382,6 +382,728 @@ migrate. Not run on a bench, and no email of any kind was sent while building it
   through profiles, a From address and Reply-To mailbox, the footer address, Postmaster Tools, a small
   first Email Group, the on switch, and each approval. Audience recipes, a list check, the Campaigns
   panel on the Contact, Lead and Account, opens and per-campaign clicks are part 2.
+
+## [1.930.3] - 2026-12-16
+
+### Documentation
+
+- **Cutover runbook records decision 5, clock-in** (`docs/migration/wi051-cutover-runbook.md`).
+  Settled at the Dec 16 hold-or-move check: crews try clocking in on ERPNext from Mon 2026-12-21,
+  one person per day. QuickBooks Time stops on Feb 1 as a target, not a fixed date (§6.2). The
+  labor-costing rates are entered in a working session (§6.8). The guest webhook still dies at the
+  cutover release either way. Docs only; no behaviour change.
+
+## [1.930.2] - 2026-12-16
+
+### Security
+
+- **OAuth client registration refuses Kremio's `software_id`** (`oauth_registration.py`). Found by
+  the Kremio on Sapphire security review (W11, 2026-12-15). Kremio Connect was installed on
+  production on 2026-12-15, so this applies there now.
+  - Both self-registration endpoints (frappe's and Frappe Assistant Core's) copy the caller's
+    `software_id` onto the new OAuth Client unchecked (frappe `integrations/utils.py`
+    `create_new_oauth_client`).
+  - Kremio Connect finds the mobile app's own client with `get_value("OAuth Client",
+    {"software_id": "io.infinary.kremio"})`, and frappe v16's `get_value` returns the newest match.
+  - Dynamic registration is on in production, and Kremio Connect is installed there, so a guest could
+    register an allow-listed client (Claude's callback, say) under that id. Kremio would then treat
+    the guest's client as the app's:
+    - The handshake hands every phone a client with no `kremio://` redirect, so app sign-in fails
+      for everyone.
+    - Signing out of the app stops ending the rest of that sign-in, and the time clock is no longer
+      told about the sign-out.
+    - Running `kremio seed oauth-client` to repair it would give the guest's client the app's
+      redirect.
+  - This gives no access to data. The app's real client is created by `kremio seed`, never by
+    registration, and no client this site lets register itself sends such an id.
+  - The guard now also refuses a registration whose `software_id` contains `kremio`
+    (400 `invalid_client_metadata`, counted toward the address's refused limit), and one whose
+    `software_id` is not a string.
+  - The site's lookup compares under the column's collation, `utf8mb4_unicode_ci`, which ignores
+    case, accents, width and trailing spaces: `kremío`, `krëmio` and `KREMİO` all equal `kremio`
+    there. So the id is tested twice:
+    - **In Python:** case folding and NFKD, with the combining marks dropped, then ASCII letters
+      and digits only. An accented letter becomes its base letter instead of vanishing, so
+      `kremío` folds to `kremio`, not `kremo`. `IO.INFINARY.KREMIO `, a zero-width space and
+      fullwidth letters fold the same way.
+    - **Then in MariaDB,** under that collation (`SELECT %s COLLATE utf8mb4_unicode_ci LIKE %s`,
+      with bound values). This catches any equivalence the Python fold doesn't know. A database
+      error refuses.
+    - Letters the collation keeps apart from `i`, `o` and `k` (dotless `ı`, `ø`, `ĸ`) pass both,
+      as they should.
+  - Kremio Connect also gets its own fix: look the client up by the name it stored, not by
+    `software_id`.
+
+## [1.930.1] - 2026-12-16
+
+### Fixed
+
+- **A break no longer counts as a tracking gap** (`workforce/tracking_health.py`,
+  `api/time_kiosk.py`). Tracking health measured a Job Interval's whole span from clock-in to
+  clock-out, breaks included. Nothing records a fix on a break: the kiosk doesn't, and the
+  Kremio app keeps none. So every shift with a break longer than `tracking_gap_minutes` read
+  `Gaps`, however well it was tracked.
+  - Found on the first Kremio shift on production (2026-12-15). Two hours tracked every four
+    minutes, then a 100-minute break, then clock-out, read `Gaps` at 55 % coverage.
+    Supervisors would have seen the same on any shift with a lunch.
+  - `active_spans(start, end, pauses)` is the span minus its pauses. `gaps` and
+    `compute_health` take `pauses`: each working stretch is searched for gaps on its own, its ends
+    as boundaries, and coverage is the working time minus its gaps. Still-paused time runs to the
+    end. Without pauses, the result is exactly what it was.
+  - The pauses come from `Job Interval.pause_log` (v1.912.0), written for the kiosk's pauses and
+    the app's alike. It is read in three places:
+    - the score stored at close (`_stamp_tracking_health`: Stop, Switch, auto-close, corrections,
+      time edits);
+    - the live coverage on the clock-out sheet (`get_shift_summary`), which the Kremio app shows
+      too;
+    - the location history's recomputed health and gap list, so the timeline draws no dashed gap
+      across a break.
+  - An interval paused before `pause_log` existed has no record of when. It is scored from start
+    to end, as before. Intervals already closed keep their stored score until something
+    re-scores them, such as an approved correction or a time edit.
+
+## [1.930.0] - 2026-12-15
+
+The CI runners themselves: one-job Spot VMs in a Google Cloud project of their own, started by a small
+reconciler for each queued job. This is the owner's pick of 2026-12-15 ("our own GCP runners").
+Nothing runs yet: a new Terraform root, `infra/ci-runners/`, that the owner applies by hand in a new
+project. No Cloud Build applies it, and nothing here touches the ERPNext project. The switch that sends
+jobs to the runners is the `CI_RUNNER_LABEL` variable (v1.929.1), set only after the repository is
+private and the runners are proven. MINOR: new infrastructure and a service.
+
+### Added
+
+- **`infra/ci-runners/`**, a Terraform root with its own state in the runners' project.
+  - **Network:** a VPC of its own, with no ingress allowed.
+  - **Two service accounts.** The reconciler's custom role can create, list and delete VMs and use the
+    subnet, and nothing more. The scheduler's identity can only invoke the reconciler.
+  - **The GitHub App key's secret,** created empty; the owner adds the key by hand.
+  - **An Artifact Registry repository** for the reconciler's image.
+  - **The reconciler** on Cloud Run: internal ingress, one instance, one request at a time.
+  - **A Cloud Scheduler job** calling it every minute with OIDC.
+  - **A bucket for the circuit breaker's state,** which the reconciler alone can write, on that
+    bucket alone.
+  - **An alert policy**, "CI runners need attention": one email an hour at most, to an address set in
+    the git-ignored tfvars, when the breaker opens or a watched repository is not private.
+  - `variables.tf` refuses the ERPNext project by ID and by number. `terraform validate` passes; it
+    has never been applied.
+- **The reconciler** (`reconciler/reconciler.py`, standard library plus `cryptography` for the App's
+  JWT). Each pass:
+  - asks GitHub whether each watched repository is private **now**, from the repository and never from
+    a run's payload (a re-run carries the payload of the day it first ran). One that is not is
+    skipped, and the skip is logged as an ERROR, which the alert matches;
+  - counts the jobs queued for **exactly** the label, not the label among others;
+  - lists its runners and VMs;
+  - deletes the stopped, the stuck, the idle (with nothing queued) and the registrations left without
+    a VM;
+  - creates one VM per job nobody is booting for, up to `max_runners`, unless the circuit breaker
+    says not to;
+  - never deletes the VM of a runner GitHub reports as busy, short of its maximum run time, even
+    while GitHub shows it offline for a moment.
+  - Each VM gets a JIT config minted for its name alone. Its registration is deleted if Compute
+    refuses the VM. It scales to zero.
+- **The circuit breaker.** A bad image, a bad runner pin or a mirror outage would otherwise remake up
+  to six VMs every ten minutes for each queued job's 24 hours. After three VMs in a row whose runner
+  never took a job, it makes none for an hour and logs "circuit breaker opened" at ERROR; then one VM
+  at a time until a runner comes online. Its count lives in the bucket, so it survives the Cloud Run
+  instance; a VM is counted once even when Compute still lists it on the next pass, and a VM whose
+  registration is gone never counts as working, since that is also what one just deleted looks like.
+  If the state cannot be read or written, the pass makes no VM.
+- **The runner VMs.**
+  - Spot `e2-standard-2` (2 vCPUs, 8 GB, as GitHub's private-repository runner) on
+    `ubuntu-2604-lts-amd64`.
+  - **No service account.** No SSH, Shielded VM.
+  - `maxRunDuration` with a delete action, so Compute removes any VM after 75 minutes regardless.
+  - `startup.sh` installs docker, git and the runner. It checks the runner's pinned SHA-256 before
+    running anything from it, runs one job as its own user, which has sudo and the docker group as on
+    GitHub's runners, and powers off.
+  - The runner's `--disableupdate` is not used because it cannot be: it is a `config.sh` flag, a JIT
+    runner never runs `config.sh`, and `run.sh` refuses unknown flags. If GitHub forces an update,
+    the runner fetches GitHub's release without our checksum, so the README says to keep the pin
+    current.
+- **The reconciler's image** is pinned: `python:3.12-slim` by its index digest, and cryptography,
+  cffi and pycparser by hash, installed with `pip --require-hashes`.
+- **`infra/ci-runners/README.md`.** It covers:
+  - why Spot VMs and not Google's Cloud Run worker pools (the unit tests need Docker and root);
+  - the security model, and what actually keeps other people's code off the VMs: GitHub's settings
+    (the runner group's *Allow public repositories* off, fork pull request workflows off), which the
+    owner checks as a step. The workflow guard and its test stop an accident on `main`, not a pull
+    request, which runs its own copy of both;
+  - how the registration secret is handled and rotated;
+  - patching and runner-version bumps;
+  - cost, about $8 to $11 a month at these paces against about $50 on GitHub's runners;
+  - the owner's twelve steps. Before the flip only the scratch private repository is watched and the
+    App is installed on it alone; this repository joins both only after the flip, with the variable;
+  - what the alert means and what to do;
+  - how to turn it off, and what to undo first if this repository is ever made public again;
+  - what is not verified yet.
+- **`.gitignore`** covers the filled-in copies of the two templates and `*.private-key.pem`.
+
+### Tests
+
+- **`tests/test_ci_runners.py`**, a new bench-free suite, 70 tests (a step at the end of
+  `ci-suites.yml` part 2).
+  - **`plan()`:** queue arithmetic, the `max_runners` cap, stopped, overdue, never-online and idle VMs,
+    stale registrations, that a busy registration is never deleted, that a busy runner shown offline
+    keeps its VM, and what the breaker counts as failed and as working.
+  - **`breaker()`:** opens on the third failure in a row and not before, makes nothing while open,
+    probes one at a time after the cool-off, reopens on a failed probe, closes on a working runner,
+    and never counts one VM twice.
+  - **Whole passes against fake GitHub, Compute, Secret Manager and metadata APIs:**
+    - the VM body (no service account, Spot, delete on a timer, the minted JIT config);
+    - each credential sent only to its own API;
+    - the installation token narrowed to three permissions;
+    - a repository that is not private gets no VM, its queue is not even read, and an ERROR names it;
+      visibility is read again on every pass;
+    - only a job for exactly the label counts;
+    - an open breaker makes no VM but still cleans up; the third failing VM opens it, logs it at ERROR
+      and saves the state, which the next pass reads back; an unreadable state makes no VM;
+    - tokens reused across passes;
+    - a refused VM taking its registration with it.
+    - **No key, token or JIT config in anything printed,** including when Compute echoes the JIT
+      config back in an error.
+  - **The JWT's claims,** and a real RS256 signature that verifies where `cryptography` is installed
+    (skipped in CI, which does not install it).
+  - **The startup script:** the checksum before the runner runs, the JIT config never printed, the
+    runner started as its own user, and `bash -n`.
+  - **The image:** the base pinned by digest, and every requirement pinned with its hashes.
+  - **The Terraform:**
+    - it refuses every project ID in `infra/*.tfvars`, and a project number;
+    - it never names another project or shares the ERPNext state bucket;
+    - the role's exact permission list, with no way to hand a VM an identity;
+    - no broad roles, no public members, no secret value and no ingress;
+    - the reconciler is internal-only, single-instance and called with OIDC;
+    - every setting the reconciler reads is passed;
+    - each grant is on one thing, the bucket grant on the state bucket only;
+    - the alert matches the reconciler's own two messages, and no address is committed;
+    - no build or root module applies this directory.
+  - **The README:** GitHub's settings named as the controls, this repository watched only after the
+    flip, and the undo steps for going public again.
+
+## [1.929.1] - 2026-12-15
+
+The switch that moves CI's heavy jobs to the organization's own runners once the repository is
+private. The owner picked those runners on 2026-12-15: ephemeral runners in a separate Google Cloud
+project. Deploys stay on Cloud Build with the approval gate. Nothing changes today: with the
+repository public, or the new variable unset, every job runs where it runs now. PATCH: CI wiring,
+a runbook section and a test. The runners themselves come in their own release.
+
+### Changed
+
+- **Three jobs read their runner from the `CI_RUNNER_LABEL` repository variable, and only on a
+  private repository.** They are `ci.yml`'s "Standalone unit tests", `ci-suites.yml`'s "part 2"
+  and the secret scan. Each says
+  `runs-on: ${{ (github.event.repository.private && vars.CI_RUNNER_LABEL) || ... }}`.
+  - The `private` test is the guard. GitHub's hardening guide says self-hosted runners "should
+    almost never be used for public repositories", where anyone can open a pull request and run
+    code on the machine. So a variable set before the flip changes nothing on `main`.
+  - **That guard holds `main` against an accident, not a pull request.** A `pull_request` run uses
+    the pull request's own copy of the workflow and of the test, so it can name the runners' label
+    outright. The workflow comment, the runbook and the test's docstring say so, and name what
+    holds then: the runner group's *Allow public repositories* off, fork pull request workflows
+    off, and the runners' reconciler, which serves only private repositories it watches.
+  - An unset variable reads as `''`. An event with no repository in its payload reads `private` as
+    null. Both fall back to the runner each job used before: `ubuntu-latest`, or `ubuntu-slim` for
+    the secret scan's PR range.
+  - **Why the secret scan moves too.** Its PR range is the biggest of the small jobs: about $3.50 of
+    the roughly $11.40 they cost in a busy month. That is close to Free's $12, and every private
+    repository in the organization shares the $12. The nightly full walk probably stays on GitHub's
+    runners, since a scheduled run's payload may carry no repository; it costs under $0.20 a month,
+    and the runbook's figure for what stays includes it.
+- **`infra/docs/private-repo.md`.** It has a new "Our own runners" section: how the switch works,
+  when to set the variable (after the flip, once the runners are proven), and how to turn it off.
+  - A new "If the runners are not ready at the flip" section covers the gap. From a flip on
+    December 17, the $12 lasts about 6 days at December 8-14's pace (about $1.90 a day) and about
+    8½ at the weeks 47-50 average. Then every check stops until the billing cycle turns.
+  - It gives the three ways through that gap, in order: switch the runners on; add a card with a
+    budget for the gap; or merge only what was tested locally.
+  - **The rollback (owner step 10) turns the runners off first** when they are on: delete the
+    variable, pause the runners' schedule, and take this repository out of their `github_repos`
+    and their App's installation. A run re-run after the flip back carries its old payload, which
+    still says private.
+  - Owner step 8 adds this repository to the runners' `github_repos` and App installation only
+    after the flip, with the variable.
+
+### Fixed
+
+- **The runbook said draft pull requests need Team on a private repository.** They have worked in
+  every repository, Free included, since 2025-05-01. So `gh pr create --draft` keeps working after
+  the flip, and the `[DRAFT] ` title prefix the page asked for is not needed. A title that still
+  starts with `[DRAFT]` is still never merged.
+
+### Tests
+
+- **`tests/test_ci_runner_switch.py`**, a new bench-free suite (a step at the end of
+  `ci-suites.yml`'s part 2).
+  - It holds the three jobs to the guarded expression.
+  - It **evaluates** that expression with a small evaluator for GitHub's `&&`/`||` rules. The
+    evaluator raises on anything outside the subset.
+  - It proves the expression gives a GitHub-hosted runner for a public repository, an unset or
+    empty variable, or an event with no repository, and the label only for a private repository
+    with the variable set.
+  - It keeps every other job in every workflow on a GitHub-hosted label.
+  - It keeps the variable out of any workflow that can write (Release), and out of any workflow
+    that runs on `pull_request_target` or `workflow_run`.
+  - It checks that the runbook names the same variable and has the section the workflow comment
+    points to, that it does not sell the guard as a control against a pull request and names the
+    settings that are, and that its rollback turns the runners off before going public.
+
+## [1.929.0] - 2026-12-15
+
+The hourly check of kept-logged threads in the Gmail add-on: a thread kept logged (v1.928.0) is also
+checked about once an hour while Gmail is closed. This is W2 of the watcher options in
+`docs/customer-email-capture.md` section 11, picked by the operations manager on 2026-12-15 ("Both,
+hourly after TEST"). **It is switched off, and merging it changes nothing**: Email Capture Settings'
+new box is unticked on every site, and staff keep the deployed add-on version until the operations
+manager deploys a new one after the TEST check. MINOR: a settings field, a DocType field, one add-on
+action, an add-on trigger and two Google scopes. Stacked on #1635 (v1.928.0); the number is a
+placeholder until merge.
+
+### Added
+
+- **Check Kept-Logged Threads Every Hour** (Email Capture Settings, a Check, off). While it is off,
+  ERPNext hands the add-on no threads to check (`watched`) and refuses a log marked `hourly` with
+  `hourly_off`, leaving the watch in place: the switch decides, not the refusal. Catch up on open is
+  not affected.
+- **The person's own list of threads the hourly check may read**, kept by the add-on in their Apps
+  Script user properties. Only the person's own click puts a thread on it, always the thread open in
+  Gmail: **Keep logging** (the tick by **Log**, or the button), or **Check it every hour too**, a new
+  button on a thread kept logged before this version. **Stop**, **Undo** and turning capture off for
+  yourself take threads off it before ERPNext is even asked, whatever it answers, so an ERPNext that
+  refuses or fails cannot keep a thread on the list; a watch that ends at log time does too. Review
+  of #1636 asked for it:
+  in the first version the trigger read whatever thread IDs ERPNext returned, and the block list was
+  enforced only on the server, so a compromised prod (August 2026) could have directed every watcher's
+  trigger to read any thread of their mailbox, hourly.
+- **`watched`**, an action of `api/email_capture.addon` (`email_capture.watched_threads`): the add-on
+  sends its list (`thread_ids`) and ERPNext can only narrow it. It answers with at most
+  `WATCH_RUN_CAP` (20) of the person's own kept-logged threads among those IDs, the least recently
+  checked first, and names the IDs it no longer watches (`unknown`), which the add-on drops. Only
+  Gmail thread IDs (sixteen hex digits, the whole string: `fullmatch`, since a regex `$` also
+  matches before a final newline) are read from the list (`rules.hourly_thread_ids`). A person
+  with capture off gets none.
+- **Last Hourly Check**, a read-only field of Watched Email Thread, stamped when the trigger looks a
+  thread up (`lookup` with `hourly`, `email_capture.mark_hourly_check`), not when it is handed out:
+  threads a run never reached for lack of time keep their turn. It is stamped whatever the lookup
+  answers, by `api/email_capture.addon` after its rollback, so a thread ERPNext refuses every hour
+  (more than 100 emails, say) gives up its turn instead of holding the first place of every run. Only a request whose ID token ERPNext
+  verified gets this far, so the stamp is also the TEST check's proof that
+  `ScriptApp.getIdentityToken()` works inside a time-driven trigger, which Google does not document.
+- **The add-on's hourly trigger**, `onWatchTick`: one per person, `everyHours(1)`, made when the box is
+  on and the person opens a kept-logged thread on their list. The home card never makes it: it says
+  only whether it runs (third review of #1636: the home card re-armed a trigger that had just deleted
+  itself after three failed runs, so a lookup ERPNext failed every hour restarted on every look at the
+  sidebar). Each run sends `watched` its list, reads only IDs that are on it and look like Gmail's,
+  whatever ERPNext answers, through the Gmail API advanced service (`Users.Threads.get`; files and
+  large bodies through `Users.Messages.Attachments.get`), asks `lookup` which emails are new, and goes
+  through the same catch-up as opening the thread (`catchUp_`): bodies only for emails marked new and
+  not withdrawn, nothing at all for a thread now skipped, whose watch ends. ERPNext logs them exactly
+  as a catch-up on open. Drafts, trashed messages, Spam and inline images are left out: a spoofed
+  "reply" that Gmail put in Spam is never read into a log. A run stops after
+  about four minutes. Gmail API messages are wrapped to read like `GmailApp`'s (headers, date, HTML or
+  plain text in its charset, attachments), and their bodies are decoded only when read, so only new
+  emails' bodies are fetched.
+- **The trigger deletes itself** when ERPNext says there is nothing it may do (the box is off, capture
+  is off for everyone or the person, the person keeps no listed thread, or the sign-in is refused,
+  `unverified` included), when the list is empty, and after **three failed runs in a row**. The whole
+  run is inside one `try`: a throw from the ID token, the fetch or Gmail, an answer that is not
+  ERPNext's (a rate limit, 403, 404, 502), or `invalid_token`, which can pass (Google's certificates,
+  a deploy's cache flush), counts as a failure, in the person's user properties, and a run that works
+  resets the count. **So does a run in which every thread it tried failed**: with the Gmail API off in
+  the Cloud project every read throws, and the second review of #1636 found each such run counted as
+  working, firing the trigger every hour forever. Review found the first version deleted it only on a few ERPNext
+  refusals, so a lasting 403 or a throwing `getIdentityToken()` would have fired it every hour forever,
+  out of reach of the box. Opening a kept-logged thread on the list makes it again, with a fresh
+  count. `unwatch`
+  and `undo` report `remaining_watches`, and the add-on deletes the trigger and empties the list at 0,
+  as it does when the person turns capture off.
+- **A thread deleted from Gmail, or with every email in the Trash or Spam, ends its watch**
+  (`unwatch`) and leaves the list, so it no longer holds one of the run's twenty turns forever.
+  Deleted means Gmail's own "Requested entity was not found." or an error whose code is 404
+  (`threadGone_`). The third review of #1636 found the second version matched `/not found|404/i`
+  anywhere in the error, so a 403 naming a Cloud project number such as 840404123456 (or a 429 with a
+  timestamp holding those digits) would have unwatched every thread in one run. A thread Gmail cannot
+  read just then, or whose lookup or log ERPNext refuses or fails, waits for the next run; **one that
+  fails three runs in a row leaves the list** (count in `hourly_thread_failures`), so it does not
+  write an Error Log every hour. It stays kept logged, and opening it still catches up. While other
+  threads work, every failure counts against the thread. In a run where every thread failed, only
+  ERPNext's refusal or failure of that thread itself counts (`ownError_`: `failed`, `too_many` and
+  the like), so a list ERPNext refuses thread by thread empties in three runs; an answer that is not
+  ERPNext's (`http_*`), `rate_limited`, `invalid_token` and a Gmail error count only against the run.
+  The third review found that in the second version such a run counted against no thread, so the
+  list never shrank.
+- **A thread whose destination is out of reach leaves the list** (third review of #1636): when the
+  person can no longer open the record, or it now belongs to another Account, the lookup says so
+  (`reachable: false`), nothing could be logged there, and reading the thread every hour would be for
+  nothing. The watch stays and it is no failure; opening the thread shows why, and its card does not
+  offer **Check it every hour too** while it is out of reach.
+- **A closed record is skipped by the hourly check** (the operations manager's pick, 2026-12-15): an
+  Opportunity that is Lost or Closed Won, or a Project that is Completed or Cancelled, by the test the
+  card's "closed" uses (`rules.is_open`). With nobody looking, the run decodes and sends no body for
+  it, logs nothing, and marks nothing logged; the watch and the list stay, and it is no failure (no
+  strike, no Error Log). Its lookup still stamps **Last Hourly Check**, so it gives up its turn.
+  Opening the thread still catches up, as in v1.928.0, with the card saying the record is closed; a
+  record that reopens is checked hourly again. ERPNext holds the line too: `log_watched(...,
+  hourly=True)` to a closed record the person can read lands nothing and answers `ok` with `skipped:
+  "closed"`. It asks whether the record is closed only after `can_read` and `target_belongs` pass
+  (third review of #1636), so one they can no longer read, or one now another Account's, is refused
+  and ends the watch, as on open, rather than skipped quietly for ever.
+- **`TEST_SITE_USERS`**, a script property: the Google addresses it lists use TEST, everyone else
+  stays on `ERP_URL` or prod. Script properties are shared by every deployment, so `ERP_URL` cannot
+  point one tester at TEST. **Every card of an add-on pointed anywhere but prod names the site in
+  its header** ("TEST site: beta.erp.sapphirefountains.com"), so a tester left in the property, or
+  `ERP_URL` left on TEST, sees it instead of silently logging real mail to TEST.
+- **`gmail_addon/appsscript.before-hourly.json`**: the manifest without the two new scopes and the
+  Gmail service, otherwise identical (a pytest keeps it so). It is what every deploy uses until the
+  domain has accepted the scopes; once all three releases merge, `main` would otherwise hold no
+  seven-scope manifest to paste.
+- `scripts/test_gmail_addon_hourly.mjs` runs the real `Code.gs` against a fake Gmail API, trigger
+  service, user properties and ERPNext, in its own CI step; the shared harness gained a thread ID and
+  a real user-properties store. The pytest suite gains 20 tests, including ones that fail the build
+  if `Code.gs` makes any Gmail API call other than the two above, or writes the list from anywhere but
+  the three clicks.
+
+### Changed
+
+- **Two new OAuth scopes in `appsscript.json`**: `gmail.readonly` and `script.scriptapp`, plus the
+  Gmail v1 advanced service. **Google-side, `gmail.readonly` lets the add-on read the person's whole
+  mailbox**, and an administrator's acceptance grants it for everyone the add-on is installed for.
+  The code reads only threads on the person's own list; the ERPNext server still holds no mailbox
+  token. `docs/customer-email-capture.md` section 6 says so in full, including what a compromised
+  ERPNext could still get: the full text of the threads the person chose to keep logged hourly, and
+  no other thread. The first version's "cannot read a mailbox" was corrected.
+- The card says "…and about once an hour while Gmail is closed, unless the record is closed" only
+  when the thread is on the list and the person's trigger exists, so someone who has not granted the
+  new scopes is not told it runs. On a closed record it says "…but not hourly while the record is
+  closed", and the home card says "while their record is open", only while the trigger exists.
+- `mine` returns each watch's `thread_id`, so the home card's **Stop** takes the thread off the list
+  too.
+- The manifest test's word check for `headers` now looks for a `headers:` request option, because the
+  hourly check reads a Gmail message's own `payload.headers`.
+
+### Why no backfill
+
+The new box is a Check on a Single. On a site where Email Capture Settings was never saved since,
+`tabSingles` has no row for it and it reads 0, which is the wanted default. The new Watched Email
+Thread column is empty on existing rows, which sorts first: a thread never checked is checked first.
+
+### For the operations manager
+
+- **Merging changes nothing.** The box is off on prod and TEST, and the deployed add-on version
+  is unchanged until you deploy a new one.
+- **Never deploy `gmail_addon/appsscript.json` (nine scopes) before the admin re-accept** (step 40).
+  Until then every New version, for whatever reason, uses `gmail_addon/appsscript.before-hourly.json`
+  with `gmail_addon/Code.gs`, which runs fine without the two scopes. Section 7 of
+  `docs/customer-email-capture.md` now names the exact file for each paste and each deploy.
+- **The TEST check comes first**, as numbered steps in the same section, "Trying the hourly check on
+  TEST" (steps 27–38): the two scopes on the consent screen, the Gmail API, the paste (your test
+  deployment only), `TEST_SITE_USERS`, the box on TEST, then a reply with Gmail closed and a look at
+  **Last Hourly Check** an hour or two later. The same section says what failure looks like and how
+  to remove the trigger.
+- **Then, only if it passed** (steps 39–42): the Marketplace SDK scopes, the admin re-accept, the
+  nine-scope paste and Deploy → New version, and ticking the box on prod. A thread kept logged
+  before then is checked hourly only once its person presses **Check it every hour too**.
+- **Not run anywhere yet.** Bench-free tests and an executed add-on test only.
+
+## [1.928.0] - 2026-12-15
+
+"Keep logging" in the Gmail add-on: new emails on a thread already logged follow it into ERPNext
+each time the person opens the thread. This is W1 of the watcher options in
+`docs/customer-email-capture.md` section 11, picked by the operations manager on 2026-12-15 ("Both,
+hourly after TEST"); W2, the hourly check, is a separate release that stays switched off until
+TEST proves it. MINOR: two new DocTypes, two add-on actions and a mode of `log`. Stacked on #1633
+(v1.927.0); the number is a placeholder until merge.
+
+### Added
+
+- **Keep logging new emails on this thread**, a tick by **Log**, and a **Keep logging new emails**
+  button on a thread the person already logged with nothing new on it. Each time they open a
+  kept-logged thread with the panel open, or press **Refresh**, the add-on logs its new emails before
+  it draws the card and says so ("Kept logged: 1 new email to PRJ-00580."). The card then says
+  where new emails go, with **Stop keeping it logged**; the home card lists **Threads you keep
+  logged**, each with **Stop**. Only opening the thread and Refresh catch up: Find, an Account pick
+  and every other redraw do not.
+- **Watched Email Thread** (CRM Enhancements): one row per person and Gmail thread, named
+  `WET-` and a hash of the two, made by code only, read and deleted by its owner (Desk User,
+  if owner) and by a System Manager. At most 50 per person. It stores no Account or record.
+- **Withdrawn Email** (CRM Enhancements): the Message-ID of each email taken out of ERPNext, with
+  who took it out and when, and nothing else: no subject, address or text. Made by code only, read
+  and deleted by a System Manager. Undo, a Desk delete of the Captured Email row and a delete of the
+  Communication all write one (`email_capture.withdraw`). A watch never logs a withdrawn email again
+  (`log_thread` with `watched` skips it with reason `withdrawn`), and only a Log that is not a
+  watch's brings it back, clearing the row. Review of #1635 found why it is needed: Gmail thread IDs
+  are per mailbox, so ending the watches of the person who undid an email cannot reach a colleague
+  who keeps the same conversation logged from their own mailbox. To that colleague's watch the undone
+  email is simply new, and it came back under the colleague's name, where the person who undid it
+  could no longer reach it. `describe` reports `withdrawn_count`, and the card says "1 of them was
+  taken out of ERPNext earlier. Log adds it back; keeping the thread logged never does."
+- **`watch`, `unwatch`, and `log` with `watched`**, actions of `api/email_capture.addon`
+  (`email_capture.watch`, `unwatch`, `log_watched`). `watch` needs capture on and one email of the
+  thread logged by the person. `unwatch` finds only the person's own rows. `log_watched` ignores
+  whatever Account or record the add-on sends (the endpoint does not even pass them on). It logs
+  through `log_thread`, with the same guards and read checks, to where the person's **newest
+  Captured Email on the thread** went, so a Move moves where new emails go as well. `lookup` returns
+  the watch and where it goes, and draws a kept-logged thread for the watch's Account when its
+  addresses match none today.
+- `scripts/gmail_addon_harness.mjs` holds the node VM loader both add-on tests now share;
+  `scripts/test_gmail_addon_keep_logging.mjs` runs the real `Code.gs` through it, in its own CI step.
+  The pytest suite gains 36 tests.
+
+### Changed
+
+- **Undo ends keep logging on the thread**, and so does deleting a captured email any other way: its
+  Captured Email row (`after_delete`) or its Communication (`on_communication_trash`). An undone email
+  is new again to the thread, so a watch would otherwise log it straight back on the next open. `undo`
+  reports `stopped_watching`, and the panel says so.
+- **Turning capture off ends every watch of the person**, whoever turns it off and whether the
+  Email Capture User row is unticked or deleted (`on_update`, `on_trash`). Turning it back on does not
+  restart them. The **Turn On Email Capture** switch refuses every add-on call, catch-up included;
+  the rows wait.
+- **A refusal at log time ends the watch**: the thread is now skipped (a blocked address joined it),
+  the person can no longer open the Account or the record, the record now belongs to another
+  Account, or nothing the person logged from the thread is left. The answer is an `ok` with the reason
+  rather than a refusal, because the endpoint rolls a refused request back, and the delete with it.
+  A malformed request or capture switched off for the person leaves the watch alone.
+- **The catch-up sends bodies only for what ERPNext marks new.** Opening a kept-logged thread sends
+  its headers, as any open does; the add-on then reads bodies only for the emails the lookup marks new
+  and not withdrawn. When the lookup says the thread is now skipped (a payroll or 401(k) address
+  joined it later, say), the add-on calls `unwatch` and sends nothing more. Review found the first
+  version read every body of the thread before ERPNext could refuse it, which section 6 of the
+  document says opening never does.
+- **An email that fails to land ends the watch** (`stopped: "failed"`). The thread's other new emails
+  are still logged, and the card says to press **Log** to try the stuck one by hand. Without this, one
+  email whose landing raises would write an Error Log on every open of the thread.
+- **Nothing is sent to a destination the person can no longer use.** `lookup`'s watch carries
+  `reachable`: the person can open the Account and the record, and the record is still the
+  Account's, the same checks `log_thread` makes. While it is false, the catch-up sends no log and no
+  body, and the card says new emails can no longer be logged where the thread was logged, with
+  **Stop**. The first version checked only the Account, so a record the person lost access to, or
+  one moved to another Account, still had the new emails' bodies sent before ERPNext refused them.
+- **The Error Log gets no email text from email capture.** Every Error Log it writes goes through
+  the new `email_capture.log_failure`, which logs the traceback without its frames' variables
+  (`get_traceback(with_context=False)`): a failed add-on request (`_refused`), an email that fails to
+  land (`log_thread`, the likelier path, and unattended in the hourly check), and the disabled-user
+  hook. With no message, frappe's `log_error` logs `get_traceback(with_context=True)`, which in
+  developer mode (frappe 16.63.2) includes every frame's variables, and here those are the emails:
+  `payload`, `messages`, `m`, each with its subject, addresses and body. True since v1.911.0; found
+  in review of #1635. A test fails the build on any other `log_error` call in the capture files.
+- **A kept-logged thread in Spam is never logged on open.** The catch-up logs without a click, so a
+  spoofed reply Gmail flagged would otherwise land on a customer's record because the thread was
+  opened. The add-on reads the thread's own Spam state (`GmailThread.isInSpam()`; a `GmailMessage`
+  has none), sends nothing but the usual headers-only lookup, and the card says "This thread is in
+  Spam, so its new emails are not kept logged. Press Log if they are real." Log stays the person's
+  click. Found in review of #1635.
+- **Disabling a User ends their watches** (a User `on_update` hook, `email_capture.on_user_update`,
+  which never raises). Enabling the User again does not restart them, the same as turning capture
+  back on.
+- **A watch on a closed record says so.** The card names the record's status ("PRJ-00580
+  (Completed)") and adds that the record is closed, so the person can stop keeping the thread logged
+  if it should not follow it there. The watch keeps logging there: a closed Project still gets its
+  warranty email, and that is the person's call, not the add-on's.
+
+### Why it logs on open and not by itself
+
+A Workspace add-on has no trigger for new mail, and its contextual trigger runs only while its panel
+is open on a message (Google's documentation, read 2026-12-15). So this needs no new Google scope and
+no server access to anyone's mailbox; the cost is that a thread nobody opens is not caught up. W2
+adds an hourly check for that, behind its own switch.
+
+### For the operations manager
+
+- **After the deploy, two clicks on the Google side:** paste the new `Code.gs` and deploy a new
+  version (`docs/customer-email-capture.md`, "Updating the add-on for keep logging"). No new scope,
+  so no consent-screen, Marketplace or Admin console step. `bench migrate` creates the two DocTypes
+  (Watched Email Thread, Withdrawn Email) on the deploy. Until the new version, everyone's add-on works as before.
+- **Not yet clicked through in Gmail.** Section 8 of the same document lists the check.
+
+## [1.927.2] - 2026-12-15
+
+A prod deploy that reads its token without python3. The first approved prod build under the approval
+gate (46fca47, v1.927.0) stopped about a minute in, before it touched the VM:
+`cloudbuild_deploy.sh: 58: python3: not found`, then "could not get a read token for this trigger's
+repository … reading the read token out of the connection's answer failed". Nothing on prod changed.
+It was the first build with the pin switched on (`_TARGET=prod`, v1.877.0, reading main with the
+read token since v1.880.0), and every pinned build stops the same way, so retrying it or approving
+another waiting build could not help.
+
+The cause: the build step runs in `google/cloud-sdk:latest`, and that image has no `python3` on its
+PATH. gcloud runs on a Python of its own, which is why every `gcloud` call before line 58 worked. The
+tests never saw it because they run the script on a CI runner, where `python3` is always there.
+
+### Fixed
+
+- **`infra/deploy/cloudbuild_deploy.sh` reads the read token with `sed`** from the connection's JSON
+  answer (one line or several), so the build container runs no Python at all. The shape check that
+  follows is unchanged: an answer `sed` cannot read is still a refusal with nothing changed, now
+  worded "held no token of the expected shape". The token still travels on standard input only.
+- **`infra/cloudbuild-upstream-auto.yaml` runs `upstream_auto.py` on the Python gcloud names**
+  (`gcloud info --format='value(basic.python_location)'`) when the image has no `python3`. The
+  scheduled Frappe/ERPNext update runs in the same image and would have stopped on its first run
+  with "python3: command not found". With neither, or with gcloud failing, it refuses in words
+  before it starts. It also sets `SSL_CERT_FILE` to the image's certificate bundle (the one curl uses)
+  unless something set it already, because gcloud's Python carries its own OpenSSL, which may not look
+  in Debian's store, and `upstream_auto.py` makes its HTTPS calls with urllib. A read-only
+  probe build in the same image found gcloud's Python at
+  `/usr/lib/google-cloud-sdk/platform/bundledpythonunix/bin/python3` (3.14.11), and every module
+  `upstream_auto.py` imports loads with it; it uses the standard library only.
+
+### Tests
+
+- `ProdPinTests` runs the pin with `python3` and `python` that fail as they do in the image, and
+  with an answer over several lines; a new check fails the build if the deploy script runs Python
+  in the build container again. The "answer is not JSON" case now expects the shape refusal.
+- `test_upstream_auto` runs the step's last lines under bash with a PATH holding only a stand-in
+  gcloud, and they reach the Python gcloud names.
+
+## [1.927.1] - 2026-12-15
+
+CI on GitHub Free: cut what costs and protects nothing, and measure what is left. The repository goes
+private on or after December 22 (TASK-2026-03480), and the owner decided on 2026-12-15 that the
+organization stays on GitHub Free. Its $12 of compute a month is a dollar amount: `ubuntu-latest`
+costs $0.006 a minute and `ubuntu-slim` $0.002, each job is rounded up to a whole minute, and with
+no payment method the runs are blocked when the $12 is used. Measured from every run since
+November 15 and the billing API: this repository's CI ran at $64 a month at December 8-14's pace
+and $45 at the four-week average, before v1.926.1 split the unit tests into two jobs. PATCH:
+workflows, one script, one test suite, docs.
+
+### Changed
+
+- **A merge to main no longer re-runs the unit tests, F821 and eslint on a tree its PR already
+  tested.**
+  - A PR's run tests the PR merged into main as main stood then. When main has not moved since,
+    the merge is the same tree, file for file. That was true of 88 of 91 merges from December 1
+    to 14, and each re-run cost about $0.07 to $0.08: unit tests 10 to 12 billed minutes plus
+    three slim jobs.
+  - Each PR unit-test job (`ci.yml`'s and `ci-suites.yml`'s part 2) now prints the tree it
+    checked out as a "Tested tree" notice.
+  - A new `merge-tested` job in each file (slim, about 20 seconds, read-only scopes) runs
+    `scripts/ci_merge_tested.py` on each push to main. The script finds the merged PR and that
+    workflow's completed `pull_request` runs, and answers `tested=true` only when the newest run
+    that recorded exactly the pushed tree passed, with every named job. A later run of the same
+    tree that failed outranks an earlier pass.
+  - The jobs run unless the answer is `true`. So a different tree, a failed or skipped job, a
+    direct push, a run from before this change or any API error runs them, and the script exits 0
+    either way.
+  - Version-sync (which compares against the commit the push replaced) and the full-history secret
+    scan still run on every push to main.
+  - The concurrency rules are unchanged: superseded PR runs are canceled, a run on main never is.
+  - Every error answers `false`: the script catches any exception, not a list of them. An error
+    object where a list belongs raises `AttributeError`, and a dropped connection raises
+    `http.client.IncompleteRead`, which is no `OSError`; either would have turned the job red.
+  - `tests/test_ci_merge_tested.py` covers the script's refusals and holds each workflow's
+    `--job` list to the jobs that read the answer. It also holds every reader's `if` to
+    `!cancelled()` and `!= 'true'`, because the answer is skipped on every PR and branch protection
+    counts a skipped check as passing. It keeps version-sync and the full scan from needing a
+    reader, and it captures the script's output, so its `::notice` lines never reach a PR's checks.
+- **The advisory `ruff check` is a step of the F821 job, no longer its own job.**
+  - It saves one billed minute a run. The step runs with `--exit-zero`, so it can never fail the
+    job or leave an "exit code 1" annotation on it, and a red X there still means F821.
+  - Its findings go to the log (`--output-format=concise`), not the check's annotations. GitHub
+    showed only the first 10 of the 148 anyway, and showed them as errors.
+- **Release runs on `ubuntu-slim`.** It checks out shallow and finds an existing tag with
+  `git ls-remote`, where it used to fetch the whole history and every tag. A failed read fails the
+  step, so it cannot publish a duplicate release.
+- **Small jobs have a `timeout-minutes`.**
+
+### Documentation
+
+- `infra/docs/private-repo.md`, "Actions minutes and billing", is rewritten:
+  - Free's terms, with their sources.
+  - The measurements: per job, per run, per week; the billing API's November and December totals;
+    slim running 3 to 4 times slower than `ubuntu-latest`; where the unit-test job's 9.5 minutes
+    go; and what the v1.926.1 split adds.
+  - What this release changes, and what it does not, with reasons.
+- The same page's pre-flip checklist and the owner's step 1 now point there instead of to the
+  Team plan.
+- The same page records the draft convention after the flip. Free has no draft pull requests on a
+  private repository, so a draft's title starts with `[DRAFT] `. The merger removes the prefix
+  with `gh pr edit` before merging, and a `[DRAFT]` pull request is never merged. Until the flip,
+  real drafts stay.
+
+### Still over the allowance: a decision for the owner
+
+- **This cuts the bill by about a quarter.** At December's pace, $75 a month on today's main (with
+  the split) becomes about $57; at the average pace, $52 becomes about $41. The $12 still runs out
+  around day 6 to 9.
+- **The rest is the unit suites on every PR push**: about $0.065 of the $0.077 a PR push now costs.
+  Even one unit-test run per merged PR would cost about $14 a month at December's pace.
+- **The runbook lays out four ways forward**, with figures:
+  1. Keep the suites on every PR push and let CI stop mid-month.
+  2. Move the suites off the per-push PR path to nightly runs on main, about $10 to $14 a month.
+  3. Add a payment method and a budget on Free, about $29 to $45 a month, which is cheaper than
+     Team.
+  4. Make the suites cheaper.
+
+
+"Log to ERPNext" in Gmail can log a thread to any Opportunity, Project, Service job or Event of the
+Account, closed ones included, also when no Account matched and the person found it by name. Asked
+for by the operations manager on 2026-12-15. MINOR: one new add-on action and a new part of the
+thread card. Built on the personal templates (#1631).
+
+### Added
+
+- **A record picker on the thread card**, under the **Record** dropdown: **Find another record of
+  this Account**, with a **Type of record** (Any type, Opportunity, Project, Service job, Event), a
+  **Name or number** search and an **Include closed and finished ones** tick. Changing the type or
+  the tick, or pressing **Find**, redraws the card with what ERPNext found, open records first and
+  newest first, at most 25 at a time. A search that leaves one record picks it; the record picked
+  before stays picked when it is still listed; otherwise **The Account only** stays picked until
+  the person picks. Gmail cards cannot search as you type, so a search is a button.
+- **The way in when nothing matched** is the same as before (**Search Accounts by name** → **Use**),
+  and now leads straight to the picker. The several-Accounts card offers the search too, and a
+  matched Account can be swapped from a folded **Not this Account?** section.
+- **`records`**, a new action of `api/email_capture.addon` (`email_capture.list_records`).
+  Read-only, like `lookup`, and only for a person who turned capture on. It refuses an Account the
+  person cannot open before it reads anything, reads the records with `frappe.get_list` as the
+  person, so a record they cannot read is never listed or counted, and checks each listed one again
+  with `can_read`. A DocType the person cannot read at all is left out of **Any type**. It reads at
+  most 500 records of the Account per DocType and answers 25. The search runs in Python over the
+  number, the title, a Project's former number (so **PRJ-00566** still finds **SRV-00566**) and the
+  Opportunity a Project came through.
+- `scripts/test_gmail_addon_record_picker.mjs` runs the real `Code.gs` in a node VM against a
+  recording CardService and a fake ERPNext, in its own CI step. The pytest suite gains 29 tests.
+
+### Changed
+
+- **A Project made from one of the Account's Opportunities is the Account's** (`account_projects`),
+  even when the Project names another customer. On 2026-12-15 that was 22 Projects on prod: 21
+  billed to a different Account (2 of them Active) and one with no customer. They are listed with
+  "via CRM-OPP-…", proposed when open like any other, and accepted by Log, Move and a subject tag.
+  Log still refuses any other Account's record (`wrong_account`). **For a Project with a customer of
+  its own, both links must agree**: the Opportunity's `custom_created_project` names the Project and
+  the Project's `custom_opportunity` names the Opportunity. Both are plain editable Links, so one
+  alone would let anyone who can edit one of an Account's Opportunities make another Account's
+  Project a candidate, a proposal, a subject-tag target and a pass on `wrong_account`. A Project with
+  no customer counts through either link. On 2026-12-15, 20 of the 21 agreed on both sides; the one
+  dropped, an Active Service job (SRV-00773), is named only by its own `custom_opportunity` and is
+  still offered under its own customer's Account.
+  The "via" Opportunity is named only to someone who may open it (`_readable_via`).
+- **Service jobs and Events are told apart by Project Type**, never by the SRV-/EVT- prefix, as the
+  naming rules are (`job_prefixes.py`).
+- **A proposal that is not open is no longer dropped.** A subject tag or an earlier capture can name
+  a Completed Project or a Closed Won Opportunity. Log has always accepted it, but the dropdown listed
+  only open records, so the card picked **The Account only** without a word and a press of Log sent
+  the email there instead. `lookup` now returns the proposal's title and status, and the card lists
+  and picks it.
+
+### What `targets` held before this change (checked on prod, 2026-12-15)
+
+`lookup`'s `targets` were the Account's **open** records only: Opportunities other than Lost or
+Closed Won, and Projects that are Active, Client Hold or Parked, by `customer`. They were filled the
+same way for an Account picked by hand. Left out: 796 of 857 Customer Opportunities (Lost or Closed
+Won), every Completed, Canceled or Paid Project (most Service jobs and Events), and the 22 Projects
+reached only through an Opportunity. 227 Projects have no customer and no Opportunity (86 of them
+closed Service jobs and Events); they belong to no Account and still cannot be offered.
+
+### For the operations manager
+
+- **After the deploy, two clicks on the Google side:** paste the new `Code.gs` into the Apps Script
+  project and deploy a new version (`docs/customer-email-capture.md`, "Updating the add-on for the
+  record picker"). No new scope, so no consent-screen, Marketplace or Admin console step. Until then
+  everyone's add-on works as before; the new `records` action simply goes unused.
+- **Not yet clicked through in Gmail.** Section 8 of the same document lists the check.
+- Quotations are not a record type: capture has never logged to one. Adding them is a separate change.
+
 ## [1.926.2] - 2026-12-15
 
 The automatic Frappe/ERPNext update's scheduler job no longer shows up as changed in every shared

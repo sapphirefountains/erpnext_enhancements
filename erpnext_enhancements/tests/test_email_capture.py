@@ -237,6 +237,7 @@ def install_frappe_stub():
 	frappe.get_roles = lambda user=None: ["Desk User"]
 	frappe.has_permission = lambda *a, **k: True
 	frappe.log_error = lambda *a, **k: None
+	frappe.get_traceback = lambda with_context=False: ""
 	frappe.clear_messages = lambda: None
 	frappe.parse_json = lambda value: json.loads(value) if isinstance(value, str) else value
 	frappe.enqueue = lambda *a, **k: None
@@ -775,7 +776,13 @@ def test_lookup_proposes_the_only_open_record(env, world):
 	out = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())
 	assert out["status"] == "ready"
 	assert out["account"]["name"] == "ACME"
-	assert out["proposed"] == {"doctype": "Project", "name": "PRJ-00001", "how": "only_open"}
+	assert out["proposed"] == {
+		"doctype": "Project",
+		"name": "PRJ-00001",
+		"how": "only_open",
+		"title": "Fountain",
+		"status": "Active",
+	}
 	assert out["new_count"] == 2
 	assert _inserts(world) == []
 
@@ -1193,7 +1200,7 @@ def test_undo_finds_only_the_persons_own_rows_and_deletes_for_good(env):
 	env.frappe.get_all = get_all
 	env.frappe.delete_doc = lambda *a, **k: deleted.append((a, k))
 	out = env.capture.undo(STAFF, ["<m2@acme.example>"])
-	assert out == {"ok": True, "removed": 1}
+	assert out == {"ok": True, "removed": 1, "stopped_watching": 0, "remaining_watches": None}
 	assert seen["captured_by"] == STAFF
 	assert seen["message_id"] == ["in", ["m2@acme.example"]]
 	(args, kwargs) = deleted[0]
@@ -1463,6 +1470,92 @@ def test_the_endpoint_never_shows_a_validation_message_or_a_traceback(env, monke
 	assert order == ["rollback", "Email capture: the add-on's request failed"]
 
 
+def test_the_error_log_never_gets_the_requests_email_text(env, monkeypatch):
+	"""frappe's log_error, given no message, logs get_traceback(with_context=True): every frame's
+	variables in developer mode (16.63.2), and this request's are the emails themselves."""
+	monkeypatch.setattr(env.capture, "load_config", lambda: _settings_cfg(env))
+	monkeypatch.setattr(env.capture, "identify", lambda token, cfg: STAFF)
+	asked, logged = [], []
+	env.frappe.get_traceback = lambda with_context=False: (
+		asked.append(with_context) or "Traceback: AttributeError"
+	)
+	env.frappe.log_error = lambda *a, **k: logged.append(k)
+
+	def crash(*a, **k):
+		raise AttributeError("'list' object has no attribute 'get'")
+
+	monkeypatch.setattr(env.capture, "log_thread", crash)
+	env.api.addon("log", "tok", {"messages": [{"subject": "Payroll", "body_text": "salary details"}]})
+	assert asked == [False], "the traceback is asked for without its frames' variables"
+	assert logged == [
+		{"title": "Email capture: the add-on's request failed", "message": "Traceback: AttributeError"}
+	]
+	# A message, given, is what log_error stores; without one it would fetch the traceback itself.
+	env.frappe.get_traceback = lambda with_context=False: ""
+	logged.clear()
+	env.api.addon("log", "tok", {})
+	assert logged[0]["message"] == "Email capture: the add-on's request failed"
+
+
+def test_a_message_that_fails_to_land_logs_no_email_text(env, world, monkeypatch):
+	"""The likelier failure than a refused request, and in the hourly check it runs unattended: an
+	email that raises while landing. Its frames hold ``m`` and ``messages``, the emails themselves."""
+	asked, logged = [], []
+	env.frappe.get_traceback = lambda with_context=False: asked.append(with_context) or "Traceback: KeyError"
+	env.frappe.log_error = lambda *a, **k: logged.append(k)
+
+	def crash(*a, **k):
+		raise KeyError("subject")
+
+	monkeypatch.setattr(env.capture, "_land_message", crash)
+	out = env.capture.log_thread(STAFF, _settings_cfg(env), "t1", _thread()[1:], "ACME")
+	assert out["results"][0]["state"] == "error"
+	assert asked == [False], "the traceback is asked for without its frames' variables"
+	assert logged == [
+		{"title": "Email capture: a message could not be logged", "message": "Traceback: KeyError"}
+	]
+	# And the disabled-user hook, which holds the User.
+	asked.clear()
+	logged.clear()
+	monkeypatch.setattr(env.capture, "stop_watching", lambda filters: crash())
+	env.capture.on_user_update(_Dict(name=STAFF, enabled=0))
+	assert asked == [False] and logged[0]["message"] == "Traceback: KeyError"
+
+
+def test_every_error_log_of_email_capture_goes_through_log_failure():
+	"""A ``log_error`` with no message logs every frame's variables in developer mode, and on the
+	capture path they are emails. So no capture file calls it but ``log_failure``."""
+	files = [
+		API_PY,
+		APP / "crm_enhancements" / "email_capture.py",
+		APP / "crm_enhancements" / "email_capture_rules.py",
+	]
+	files += sorted(
+		path
+		for name in (
+			"captured_email",
+			"email_capture_settings",
+			"email_capture_user",
+			"watched_email_thread",
+			"withdrawn_email",
+		)
+		for path in (APP / "crm_enhancements" / "doctype" / name).glob("*.py")
+	)
+	assert len(files) > 5
+	callers = []
+	for path in files:
+		tree = ast.parse(path.read_text(encoding="utf-8"))
+		for fn in ast.walk(tree):
+			if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+				continue
+			for node in ast.walk(fn):
+				if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "log_error":
+					callers.append((path.name, fn.name))
+	assert callers == [("email_capture.py", "log_failure")]
+	body = (APP / "crm_enhancements" / "email_capture.py").read_text(encoding="utf-8")
+	assert "frappe.log_error(title=title, message=frappe.get_traceback(with_context=False) or title)" in body
+
+
 # ------------------------------------------------------------------------------------- shape
 
 
@@ -1510,8 +1603,16 @@ def test_the_add_on_asks_only_for_the_open_thread():
 			"https://www.googleapis.com/auth/script.external_request",
 			"https://www.googleapis.com/auth/userinfo.email",
 			"openid",
+			# v1.929.0, the hourly check of kept-logged threads: read a thread with Gmail closed, and
+			# keep the one trigger that does it. Google-side gmail.readonly reads the whole mailbox;
+			# the code reads only threads on the person's own list (pinned below).
+			"https://www.googleapis.com/auth/gmail.readonly",
+			"https://www.googleapis.com/auth/script.scriptapp",
 		]
 	)
+	assert manifest["dependencies"] == {
+		"enabledAdvancedServices": [{"userSymbol": "Gmail", "serviceId": "gmail", "version": "v1"}]
+	}
 	assert manifest["urlFetchWhitelist"] == [
 		"https://erp.sapphirefountains.com/",
 		"https://beta.erp.sapphirefountains.com/",
@@ -1523,9 +1624,10 @@ def test_the_add_on_asks_only_for_the_open_thread():
 	assert gmail["composeTrigger"]["selectActions"] == [
 		{"text": "Insert a template", "runFunction": "onComposeTemplates"}
 	]
-	# No scope that could send mail or read the mailbox beyond the open message.
+	# No scope that could send, change or delete mail.
 	for scope in manifest["oauthScopes"]:
 		assert "gmail.send" not in scope and "gmail.modify" not in scope and "mail.google.com" not in scope
+		assert "gmail.compose" not in scope and "gmail.insert" not in scope and "gmail.labels" not in scope
 
 
 def test_the_add_on_holds_no_secret_and_sends_the_token_in_the_body():
@@ -1535,7 +1637,9 @@ def test_the_add_on_holds_no_secret_and_sends_the_token_in_the_body():
 	bare = re.sub(r"^\s*//.*$", "", bare, flags=re.MULTILINE)
 	assert "ScriptApp.getIdentityToken()" in bare
 	assert "id_token: token" in bare
-	assert "Authorization" not in bare and "headers" not in bare
+	# No request carries a header. (The hourly check reads a Gmail message's own ``payload.headers``,
+	# v1.929.0, so the word alone is no longer the test: a ``headers:`` option on a fetch would be.)
+	assert "Authorization" not in bare and not re.search(r"\bheaders\s*:", bare)
 	assert not re.search(r"api[_-]?(key|secret)|password|client_secret|\bsid\b", bare, re.IGNORECASE)
 	assert "erpnext_enhancements.api.email_capture.addon" in code
 	# ERPNext answers with Message-IDs as it stores them; the add-on must key its messages the same way.
@@ -1557,6 +1661,7 @@ def test_the_add_on_holds_no_secret_and_sends_the_token_in_the_body():
 		"onDraftReply",
 		"onDraftReplyAll",
 		"onInsertTemplate",
+		"onFindRecords",
 	]:
 		assert f"function {name}(" in code
 
@@ -1591,6 +1696,8 @@ def test_settings_defaults_are_the_picks():
 	assert fields["internal_domains"]["default"] == "sapphirefountains.com"
 	assert fields["max_file_mb"]["default"] == "10"
 	assert fields["max_message_mb"]["default"] == "25"
+	# v1.929.0: off until the hourly check is proven on TEST. A site with no row for it reads 0 too.
+	assert fields["watch_hourly"]["fieldtype"] == "Check" and fields["watch_hourly"]["default"] == "0"
 
 
 def test_captured_email_is_made_by_code_and_read_by_its_owner():
@@ -2052,3 +2159,1475 @@ def test_the_endpoint_routes_templates_without_asking_about_opt_in(env, template
 	out = env.api.addon("render_template", "tok", {"choice": "Sales - Your quote::Quotation::SAL-QTN-0001"})
 	assert out["ok"] is False and out["error"] == "permission"
 	assert env.api.addon("templates", "tok", {})["error"] == "bad_request"
+
+
+# ------------------------------------------------------------------- the record picker (v1.927.0)
+#
+# Once an Account is set, the add-on lists that Account's Opportunities, Projects, Service jobs or
+# Events, open first, closed on request, with a search. Pinned: the kinds follow the Project Type,
+# not the number's prefix; a Project made from one of the Account's Opportunities is the Account's;
+# the list is read with get_list as the person and each listed record checked again; nothing is
+# read for an Account the person cannot open; the size is capped; Log still refuses a record of
+# another Account; a closed proposal comes back with its title.
+
+
+@pytest.mark.parametrize(
+	"doctype, project_type, kind",
+	[
+		("Opportunity", None, "opportunity"),
+		("Project", "Service", "service"),
+		("Project", " Events ", "event"),
+		("Project", "Build", "project"),
+		("Project", None, "project"),
+		("Customer", None, None),
+	],
+)
+def test_record_kinds_follow_the_project_type(rules, doctype, project_type, kind):
+	assert rules.record_kind(doctype, project_type) == kind
+
+
+def test_the_search_is_tidied_and_capped(rules):
+	assert rules.clean_search("  Lobby   FOUNTAIN ") == "lobby fountain"
+	assert rules.clean_search(None) == ""
+	assert len(rules.clean_search("x" * 500)) == rules.SEARCH_LIMIT
+
+
+def _rec(doctype, name, status, title="", modified="2026-01-01", **extra):
+	return dict(doctype=doctype, name=name, status=status, title=title or name, modified=modified, **extra)
+
+
+def test_picker_lists_open_first_and_closed_only_when_asked(rules):
+	records = [
+		_rec("Opportunity", "CRM-OPP-2026-00001", "Lost", "Old lobby", "2026-12-01"),
+		_rec("Opportunity", "CRM-OPP-2026-00002", "On Hold", "Lobby fountain", "2026-06-01"),
+		_rec("Project", "SRV-00101", "Active", "Spring start-up", "2026-11-01", project_type="Service"),
+		_rec("Project", "PRJ-00020", "Completed", "Plaza", "2026-12-10", project_type="Build"),
+		_rec("Project", "PRJ-00030", "Active", "Wall", "2026-02-01", project_type=None),
+		_rec("Project", "EVT-00001", "Completed", "Gala", "2026-03-01", project_type="Events"),
+	]
+	out = rules.picker_listing(records, "all")
+	assert [r["name"] for r in out["items"]] == ["SRV-00101", "CRM-OPP-2026-00002", "PRJ-00030"]
+	assert (out["open_count"], out["closed_count"], out["more"]) == (3, 3, False)
+	out = rules.picker_listing(records, "all", include_closed=True)
+	# Open ones first (newest first), then closed ones (newest first).
+	assert [r["name"] for r in out["items"]][3:] == ["PRJ-00020", "CRM-OPP-2026-00001", "EVT-00001"]
+	assert [r["name"] for r in rules.picker_listing(records, "project", include_closed=True)["items"]] == [
+		"PRJ-00030",
+		"PRJ-00020",
+	]
+	assert [r["name"] for r in rules.picker_listing(records, "service")["items"]] == ["SRV-00101"]
+	assert rules.picker_listing(records, "event")["items"] == []
+	assert rules.picker_listing(records, "event")["closed_count"] == 1
+	out = rules.picker_listing(records, "opportunity", "lobby", include_closed=True)
+	assert [r["name"] for r in out["items"]] == ["CRM-OPP-2026-00002", "CRM-OPP-2026-00001"]
+
+
+def test_picker_search_reads_number_title_former_number_and_opportunity(rules):
+	records = [
+		_rec("Project", "SRV-00566", "Active", "Courtyard", project_type="Service", former_name="PRJ-00566"),
+		_rec("Project", "PRJ-00030", "Active", "Wall", via="CRM-OPP-2026-00007"),
+	]
+	find = lambda q: [r["name"] for r in rules.picker_listing(records, "all", rules.clean_search(q))["items"]]  # noqa: E731
+	assert find("prj-00566") == ["SRV-00566"]
+	assert find("courtyard") == ["SRV-00566"]
+	assert find("opp-2026-00007") == ["PRJ-00030"]
+	# Every word must be there, in any order; a LIKE wildcard is just a character.
+	assert find("wall prj") == ["PRJ-00030"]
+	assert find("wall courtyard") == []
+	assert find("%") == []
+
+
+def test_picker_caps_a_page_and_says_there_are_more(rules):
+	records = [
+		_rec("Opportunity", f"CRM-OPP-2026-{i:05d}", "Qualification", modified=f"2026-01-{i:02d}")
+		for i in range(1, 31)
+	]
+	out = rules.picker_listing(records, "opportunity", limit=25)
+	assert len(out["items"]) == 25 and out["more"] is True and out["open_count"] == 30
+	assert out["items"][0]["name"] == "CRM-OPP-2026-00030"
+
+
+class _Rows:
+	"""``frappe.get_all`` / ``get_list`` over a little table of rows, recording each call."""
+
+	def __init__(self, tables):
+		self.tables = tables
+		self.calls = []
+
+	@staticmethod
+	def _match(row, filters):
+		for key, want in (filters or {}).items():
+			have = row.get(key)
+			if isinstance(want, list):
+				op, value = want
+				if op == "in" and have not in value:
+					return False
+				if op == "not in" and have in value:
+					return False
+			elif have != want:
+				return False
+		return True
+
+	def query(self, kind):
+		def run(
+			doctype, filters=None, fields=None, pluck=None, limit=None, limit_page_length=None, order_by=None
+		):
+			self.calls.append((kind, doctype, filters, limit or limit_page_length))
+			rows = [_Dict(r) for r in self.tables.get(doctype, []) if self._match(r, filters)]
+			if pluck:
+				return [r.get(pluck) for r in rows]
+			return rows
+
+		return run
+
+
+@pytest.fixture()
+def picker(env, monkeypatch):
+	"""ACME has an open and a closed Opportunity, a Project of its own, a Service job, and a Project
+	billed to a contractor (GLOBEX) that was made from one of ACME's Opportunities."""
+	tables = {
+		"Opportunity": [
+			{
+				"name": "CRM-OPP-2026-00001",
+				"opportunity_from": "Customer",
+				"party_name": "ACME",
+				"status": "Qualification",
+				"title": "Lobby",
+				"modified": "2026-12-01",
+				"custom_created_project": None,
+			},
+			{
+				"name": "CRM-OPP-2026-00002",
+				"opportunity_from": "Customer",
+				"party_name": "ACME",
+				"status": "Closed Won",
+				"title": "Plaza",
+				"modified": "2026-05-01",
+				"custom_created_project": "PRJ-00040",
+			},
+			{
+				"name": "CRM-OPP-2026-00009",
+				"opportunity_from": "Customer",
+				"party_name": "GLOBEX",
+				"status": "Qualification",
+				"title": "Other",
+				"modified": "2026-12-02",
+				"custom_created_project": None,
+			},
+		],
+		"Project": [
+			{
+				"name": "PRJ-00010",
+				"customer": "ACME",
+				"status": "Active",
+				"project_name": "Wall",
+				"project_type": "Build",
+				"modified": "2026-11-01",
+				"custom_opportunity": None,
+				"custom_former_name": None,
+			},
+			{
+				"name": "SRV-00101",
+				"customer": "ACME",
+				"status": "Completed",
+				"project_name": "Start-up",
+				"project_type": "Service",
+				"modified": "2026-10-01",
+				"custom_opportunity": None,
+				"custom_former_name": "PRJ-00101",
+			},
+			{
+				"name": "PRJ-00040",
+				"customer": "GLOBEX",
+				"status": "Active",
+				"project_name": "Plaza",
+				"project_type": "Build",
+				"modified": "2026-09-01",
+				"custom_opportunity": "CRM-OPP-2026-00002",
+				"custom_former_name": None,
+			},
+			{
+				"name": "PRJ-00050",
+				"customer": "GLOBEX",
+				"status": "Active",
+				"project_name": "Theirs",
+				"project_type": "Build",
+				"modified": "2026-12-05",
+				"custom_opportunity": None,
+				"custom_former_name": None,
+			},
+		],
+	}
+	rows = _Rows(tables)
+	env.frappe.get_all = rows.query("get_all")
+	env.frappe.get_list = rows.query("get_list")
+
+	def get_value(doctype, name, fields=None, as_dict=False):
+		row = next((r for r in tables.get(doctype, []) if r["name"] == name), None)
+		if row is None:
+			return None
+		if isinstance(fields, str):
+			return row.get(fields)
+		return _Dict({f: row.get(f) for f in fields})
+
+	env.frappe.db.get_value = get_value
+	state = types.SimpleNamespace(rows=rows, tables=tables, denied=set(), opted_in=True, no_doctype=set())
+	monkeypatch.setattr(env.capture, "is_opted_in", lambda user: state.opted_in)
+	monkeypatch.setattr(
+		env.capture, "can_read", lambda doctype, name, user: (doctype, name) not in state.denied
+	)
+	env.frappe.has_permission = lambda doctype, ptype="read", doc=None, user=None: (
+		doctype not in state.no_doctype
+	)
+	return state
+
+
+def test_a_project_made_from_the_accounts_opportunity_is_the_accounts(env, picker):
+	c = env.capture
+	assert c.account_projects("ACME") == {
+		"PRJ-00010": None,
+		"SRV-00101": None,
+		"PRJ-00040": "CRM-OPP-2026-00002",
+	}
+	assert c.target_belongs("Project", "PRJ-00040", "ACME") is True
+	assert c.target_belongs("Project", "PRJ-00040", "GLOBEX") is True, "its own customer still owns it"
+	assert c.target_belongs("Project", "PRJ-00050", "ACME") is False
+	assert c.target_belongs("Opportunity", "CRM-OPP-2026-00009", "ACME") is False
+	assert c.target_belongs("Opportunity", "CRM-OPP-2026-00002", "ACME") is True, (
+		"closed is still the Account's"
+	)
+	assert c.target_belongs("Project", "", "ACME") is False
+	# The ownership read is capped.
+	assert all(call[3] == c.ACCOUNT_RECORD_CAP for call in picker.rows.calls)
+
+
+def _project(name, customer, opportunity=None):
+	return {
+		"name": name,
+		"customer": customer,
+		"status": "Active",
+		"project_name": name,
+		"project_type": "Build",
+		"modified": "2026-08-01",
+		"custom_opportunity": opportunity,
+		"custom_former_name": None,
+	}
+
+
+def _acme_opportunity(name, project=None):
+	return {
+		"name": name,
+		"opportunity_from": "Customer",
+		"party_name": "ACME",
+		"status": "Qualification",
+		"title": name,
+		"modified": "2026-08-01",
+		"custom_created_project": project,
+	}
+
+
+def test_a_project_with_its_own_customer_counts_through_an_opportunity_only_when_both_links_agree(
+	env, picker
+):
+	"""Both links are plain editable Link fields. Whoever can write one of ACME's Opportunities must
+	not be able to make another Account's Project count as ACME's by pointing a link at it."""
+	t = picker.tables
+	# ACME's Opportunity names GLOBEX's PRJ-00050, which names no Opportunity back: one side only.
+	t["Opportunity"].append(_acme_opportunity("CRM-OPP-2026-00003", "PRJ-00050"))
+	# GLOBEX's PRJ-00060 names ACME's Opportunity, which does not name it: one side only.
+	t["Project"].append(_project("PRJ-00060", "GLOBEX", "CRM-OPP-2026-00001"))
+	# Projects with no customer count through either link.
+	t["Project"].append(_project("PRJ-00070", None, "CRM-OPP-2026-00001"))
+	t["Opportunity"].append(_acme_opportunity("CRM-OPP-2026-00004", "PRJ-00080"))
+	t["Project"].append(_project("PRJ-00080", ""))
+	c = env.capture
+	assert c.account_projects("ACME") == {
+		"PRJ-00010": None,
+		"SRV-00101": None,
+		"PRJ-00040": "CRM-OPP-2026-00002",
+		"PRJ-00070": "CRM-OPP-2026-00001",
+		"PRJ-00080": "CRM-OPP-2026-00004",
+	}
+	for name in ("PRJ-00050", "PRJ-00060"):
+		assert c.target_belongs("Project", name, "ACME") is False, name
+		assert c.target_belongs("Project", name, "GLOBEX") is True, name
+	assert c.target_belongs("Project", "PRJ-00070", "ACME") is True
+	# A Project whose customer is the Account counts however its links point.
+	t["Project"].append(_project("PRJ-00090", "ACME", "CRM-OPP-2026-00009"))
+	assert c.account_projects("ACME")["PRJ-00090"] is None
+
+
+def test_the_opportunity_a_project_was_reached_through_is_named_only_to_who_may_read_it(env, picker):
+	out = env.capture.list_records(STAFF, "ACME", "project", None, False)
+	assert {r["name"]: r["via"] for r in out["items"]}["PRJ-00040"] == "CRM-OPP-2026-00002"
+	picker.denied.add(("Opportunity", "CRM-OPP-2026-00002"))
+	out = env.capture.list_records(STAFF, "ACME", "project", None, False)
+	assert {r["name"]: r["via"] for r in out["items"]} == {"PRJ-00010": None, "PRJ-00040": None}
+	records = [{"via": "A"}, {"via": "A"}, {"via": None}, {"via": "B"}]
+	asked = []
+	env.capture.can_read = lambda doctype, name, user: asked.append((doctype, name)) or name == "B"
+	assert env.capture._readable_via(records, STAFF) == [
+		{"via": None},
+		{"via": None},
+		{"via": None},
+		{"via": "B"},
+	]
+	assert asked == [("Opportunity", "A"), ("Opportunity", "B")], "each Opportunity checked once"
+
+
+def test_without_the_opportunity_link_fields_only_the_accounts_own_projects_count(env, picker):
+	env.frappe.db.has_column = lambda doctype, column: False
+	assert env.capture.account_projects("ACME") == {"PRJ-00010": None, "SRV-00101": None}
+
+
+def test_the_open_records_include_a_project_reached_through_an_opportunity(env, picker):
+	names = {(r["doctype"], r["name"]): r.get("via") for r in env.capture.account_records("ACME")}
+	assert names == {
+		("Opportunity", "CRM-OPP-2026-00001"): None,
+		("Project", "PRJ-00010"): None,
+		("Project", "PRJ-00040"): "CRM-OPP-2026-00002",
+	}
+
+
+def test_list_records_reads_as_the_person_and_lists_open_ones_first(env, picker):
+	out = env.capture.list_records(STAFF, "ACME", "all", None, False)
+	assert out["ok"] is True
+	assert [(r["name"], r["open"]) for r in out["items"]] == [
+		("CRM-OPP-2026-00001", True),
+		("PRJ-00010", True),
+		("PRJ-00040", True),
+	]
+	assert out["items"][2]["via"] == "CRM-OPP-2026-00002"
+	assert (out["open_count"], out["closed_count"]) == (3, 2)
+	# The records are read through get_list, which applies the person's permissions; get_all is
+	# only the ownership question.
+	listed = [call[1] for call in picker.rows.calls if call[0] == "get_list"]
+	assert listed == ["Opportunity", "Project"]
+	assert all(call[3] == env.capture.ACCOUNT_RECORD_CAP for call in picker.rows.calls)
+	out = env.capture.list_records(STAFF, "ACME", "all", None, 1)
+	assert [r["name"] for r in out["items"]][3:] == ["SRV-00101", "CRM-OPP-2026-00002"]
+	out = env.capture.list_records(STAFF, "ACME", "service", "prj-00101", True)
+	assert [r["name"] for r in out["items"]] == ["SRV-00101"]
+
+
+def test_list_records_checks_each_listed_record_again(env, picker):
+	picker.denied.add(("Project", "PRJ-00040"))
+	out = env.capture.list_records(STAFF, "ACME", "project", None, False)
+	assert [r["name"] for r in out["items"]] == ["PRJ-00010"]
+
+
+def test_list_records_skips_a_doctype_the_person_cannot_read(env, picker):
+	picker.no_doctype.add("Opportunity")
+	out = env.capture.list_records(STAFF, "ACME", "all", None, True)
+	assert {r["doctype"] for r in out["items"]} == {"Project"}
+	assert not any(call[0] == "get_list" and call[1] == "Opportunity" for call in picker.rows.calls)
+	assert env.capture.list_records(STAFF, "ACME", "opportunity", None, True)["items"] == []
+
+
+def test_list_records_reads_nothing_for_an_account_the_person_cannot_open(env, picker):
+	picker.denied.add(("Customer", "ACME"))
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.list_records(STAFF, "ACME", "all", None, True)
+	assert caught.value.reason == "permission"
+	assert picker.rows.calls == []
+
+
+@pytest.mark.parametrize(
+	"account, kind, reason",
+	[
+		("", "all", "bad_request"),
+		(["ACME"], "all", "bad_request"),
+		("ACME", "Quotation", "bad_request"),
+		("ACME", None, "bad_request"),
+		("ACME", ["project"], "bad_request"),
+	],
+)
+def test_list_records_refuses_a_malformed_request(env, picker, account, kind, reason):
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.list_records(STAFF, account, kind, None, False)
+	assert caught.value.reason == reason
+	assert picker.rows.calls == []
+
+
+def test_list_records_needs_capture_turned_on(env, picker):
+	picker.opted_in = False
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.list_records(STAFF, "ACME", "all", None, False)
+	assert caught.value.reason == "opt_in"
+	assert picker.rows.calls == []
+
+
+def test_list_records_caps_one_page(env, picker):
+	picker.tables["Opportunity"] = [
+		{
+			"name": f"CRM-OPP-2026-{i:05d}",
+			"opportunity_from": "Customer",
+			"party_name": "ACME",
+			"status": "Qualification",
+			"title": "x",
+			"modified": f"2026-01-{i:02d}",
+		}
+		for i in range(1, 31)
+	]
+	out = env.capture.list_records(STAFF, "ACME", "opportunity", None, False)
+	assert len(out["items"]) == env.capture.PICKER_LIMIT and out["more"] is True
+
+
+def test_list_records_writes_nothing(env, picker):
+	env.frappe.get_doc = lambda *a, **k: pytest.fail("the record picker loaded or made a document")
+	env.frappe.db.set_value = lambda *a, **k: pytest.fail("the record picker wrote")
+	env.capture.list_records(STAFF, "ACME", "all", "plaza", True)
+
+
+def test_log_lands_on_a_closed_record_or_one_reached_through_an_opportunity_and_refuses_another(
+	env, request, monkeypatch
+):
+	"""Log runs the real ownership check: the picker may offer a closed record and a Project made from
+	the Account's Opportunity, and nothing else of another Account."""
+	real_belongs = env.capture.target_belongs
+	state = request.getfixturevalue("world")
+	monkeypatch.setattr(env.capture, "target_belongs", real_belongs)
+	monkeypatch.setattr(
+		env.capture,
+		"account_projects",
+		lambda account: {"PRJ-00040": "CRM-OPP-2026-00002"} if account == "ACME" else {},
+	)
+	customers = {"PRJ-00040": "GLOBEX", "PRJ-00050": "GLOBEX", "PRJ-00009": "ACME"}
+	env.frappe.db.get_value = lambda doctype, name, fields=None, as_dict=False: (
+		customers.get(name) if doctype == "Project" and fields == "customer" else None
+	)
+	for name in ("PRJ-00040", "PRJ-00009"):
+		state.log.clear()
+		out = env.capture.log_thread(
+			STAFF, _settings_cfg(env), "t1", _thread(), "ACME", {"doctype": "Project", "name": name}
+		)
+		assert out["landed_on"] == {"doctype": "Project", "name": name}
+	state.log.clear()
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.log_thread(
+			STAFF, _settings_cfg(env), "t1", _thread(), "ACME", {"doctype": "Project", "name": "PRJ-00050"}
+		)
+	assert caught.value.reason == "wrong_account"
+	assert state.log == []
+
+
+def test_a_closed_record_named_in_the_subject_is_proposed_with_its_title(env, world):
+	world.belongs["PRJ-00009"] = "ACME"
+	env.frappe.db.get_value = lambda doctype, name, fields=None, as_dict=False: (
+		_Dict(status="Completed", project_name="Old plaza")
+		if (doctype, name) == ("Project", "PRJ-00009")
+		else None
+	)
+	thread = _thread()
+	thread[1]["subject"] = "Re: Pump quote [PRJ-00009]"
+	out = env.capture.describe(STAFF, _settings_cfg(env), "t1", thread)
+	assert out["proposed"] == {
+		"doctype": "Project",
+		"name": "PRJ-00009",
+		"how": "explicit",
+		"title": "Old plaza",
+		"status": "Completed",
+	}
+	# It is not an open record, so it is not among the targets; the add-on lists it anyway.
+	assert [t["name"] for t in out["targets"]] == ["PRJ-00001"]
+
+
+def test_the_endpoint_routes_the_record_picker(env, monkeypatch):
+	asked = []
+	monkeypatch.setattr(env.capture, "load_config", lambda: _settings_cfg(env))
+	monkeypatch.setattr(env.capture, "identify", lambda token, cfg: STAFF)
+	monkeypatch.setattr(
+		env.capture,
+		"list_records",
+		lambda user, account, kind, query, include_closed: (
+			asked.append((user, account, kind, query, include_closed)) or {"ok": True}
+		),
+	)
+	assert "records" in env.api.ACTIONS
+	env.api.addon(
+		"records", "tok", {"account": "ACME", "kind": "project", "query": "plaza", "include_closed": True}
+	)
+	assert asked == [(STAFF, "ACME", "project", "plaza", True)]
+	# A refusal comes back in the add-on's one shape.
+	monkeypatch.setattr(
+		env.capture,
+		"list_records",
+		lambda *a: (_ for _ in ()).throw(
+			env.capture.CaptureRefused("permission", "You cannot open that Account.")
+		),
+	)
+	assert env.api.addon("records", "tok", {"account": "ACME", "kind": "all"}) == {
+		"ok": False,
+		"error": "permission",
+		"message": "You cannot open that Account.",
+	}
+
+
+def test_the_add_on_offers_exactly_the_kinds_erpnext_lists(rules):
+	code = (ADDON / "Code.gs").read_text(encoding="utf-8")
+	block = code.split("var KINDS = [", 1)[1].split("];", 1)[0]
+	assert tuple(re.findall(r'\[\s*"([a-z]+)"\s*,', block)) == rules.RECORD_KINDS
+	# The finder redraws through one handler, and the Account rides along on it.
+	assert 'action_("onFindRecords", { account: account })' in code
+	assert code.count("setOnChangeAction(find)") == 2
+
+
+# ------------------------------------------------------------- keeping a thread logged (v1.928.0)
+
+COLLEAGUE = "test-service@sapphirefountains.com"
+
+
+def _matches(row, filters):
+	for field, wanted in (filters or {}).items():
+		if isinstance(wanted, list) and wanted and wanted[0] == "in":
+			if row.get(field) not in wanted[1]:
+				return False
+		elif row.get(field) != wanted:
+			return False
+	return True
+
+
+@pytest.fixture()
+def kept(env, world, monkeypatch):
+	"""The world, plus this person's capture on Gmail thread t1 and an in-memory Watched Email Thread
+	table. Captures are listed newest first, as ``order_by="creation desc"`` reads them."""
+	rules = env.rules
+	state = world
+	state.watches = {}
+	state.captures = [
+		_Dict(
+			name="CE-1",
+			message_id="m1@sapphirefountains.com",
+			communication="COMM-1",
+			captured_by=STAFF,
+			gmail_thread_id="t1",
+			account="ACME",
+			target_doctype="Project",
+			target_name="PRJ-00001",
+		)
+	]
+	state.deleted = []
+	state.withdrawn = {}  # Withdrawn Email rows, by Message-ID
+	state.statuses = {}  # a destination record's status, Active unless named here
+	frappe = env.frappe
+
+	def add_watch(user, thread_id, **over):
+		row = _Dict(
+			name=rules.watch_name(user, thread_id),
+			user=user,
+			gmail_thread_id=thread_id,
+			subject="Pump quote",
+			logged_count=0,
+			last_logged=None,
+			last_checked=None,
+			last_hourly_check=None,
+		)
+		row.update(over)
+		state.watches[row.name] = row
+		return row
+
+	state.add_watch = add_watch
+
+	def get_all(doctype, filters=None, fields=None, pluck=None, limit=None, order_by=None, **k):
+		if doctype == "Captured Email":
+			rows = [r for r in state.captures if _matches(r, filters)]
+		elif doctype == "Watched Email Thread":
+			rows = [r for r in state.watches.values() if _matches(r, filters)]
+		elif doctype == "Withdrawn Email":
+			rows = [r for r in state.withdrawn.values() if _matches(r, filters)]
+		else:
+			return []
+		if order_by:
+			# As MariaDB sorts: a NULL comes first ascending. Rows without the field keep their order.
+			field, _, direction = order_by.partition(" ")
+			rows = sorted(
+				rows,
+				key=lambda r: (r.get(field) is not None, r.get(field) or 0),
+				reverse=direction.strip().lower() == "desc",
+			)
+		rows = rows[:limit] if limit else rows
+		return [r[pluck] for r in rows] if pluck else rows
+
+	def get_value(doctype, filters=None, fields=None, as_dict=False, **k):
+		if doctype in ("Project", "Opportunity") and isinstance(filters, str):
+			return _Dict(status=state.statuses.get(filters, "Active"), project_name=filters, title=filters)
+		if doctype != "Watched Email Thread":
+			return None
+		found = [r for r in state.watches.values() if _matches(r, filters)]
+		return _Dict(found[0]) if found else None
+
+	def delete(doctype, filters):
+		if doctype == "Withdrawn Email":
+			for row in [r for r in state.withdrawn.values() if _matches(r, filters)]:
+				del state.withdrawn[row.message_id]
+			return
+		assert doctype == "Watched Email Thread"
+		for row in [r for r in state.watches.values() if _matches(r, filters)]:
+			del state.watches[row.name]
+
+	def set_value(doctype, name, field, value=None, update_modified=True):
+		assert doctype == "Watched Email Thread" and update_modified is False
+		state.watches[name].update(field if isinstance(field, dict) else {field: value})
+
+	frappe.get_all = get_all
+	frappe.db.get_value = get_value
+	frappe.db.delete = delete
+	frappe.db.set_value = set_value
+	frappe.db.count = lambda doctype, filters: len(get_all(doctype, filters))
+	frappe.delete_doc = lambda *a, **k: state.deleted.append((a, k))
+
+	class WatchDoc(FakeDoc):
+		def insert(self, ignore_permissions=False):
+			name = rules.watch_name(self.data["user"], self.data["gmail_thread_id"])
+			if name in state.watches:
+				raise DuplicateEntryError(name)
+			state.log.append(("insert", "Watched Email Thread", dict(self.data), None, ignore_permissions))
+			add_watch(self.data["user"], self.data["gmail_thread_id"], subject=self.data.get("subject"))
+			return self
+
+	class WithdrawnDoc(FakeDoc):
+		def insert(self, ignore_permissions=False):
+			if self.data["message_id"] in state.withdrawn:
+				raise DuplicateEntryError(self.data["message_id"])
+			state.log.append(("insert", "Withdrawn Email", dict(self.data), None, ignore_permissions))
+			state.withdrawn[self.data["message_id"]] = _Dict(self.data)
+			return self
+
+	docs = {"Watched Email Thread": WatchDoc, "Withdrawn Email": WithdrawnDoc}
+	frappe.get_doc = lambda data, *a, **k: docs.get(data.get("doctype"), FakeDoc)(data, state.log)
+	return state
+
+
+def test_a_watch_is_one_row_per_person_and_thread(rules):
+	name = rules.watch_name(STAFF, "18c2f0a1b2")
+	assert name.startswith("WET-") and len(name) == 24
+	assert name == rules.watch_name(STAFF.upper(), " 18c2f0a1b2 ")
+	assert name != rules.watch_name(COLLEAGUE, "18c2f0a1b2")
+	assert name != rules.watch_name(STAFF, "18c2f0a1b3")
+	assert rules.MAX_WATCHES == 50
+
+
+def test_the_controller_names_a_watch_by_person_and_thread(env):
+	module = importlib.import_module(
+		"erpnext_enhancements.crm_enhancements.doctype.watched_email_thread.watched_email_thread"
+	)
+	doc = module.WatchedEmailThread(user=STAFF, gmail_thread_id="t1")
+	doc.autoname()
+	assert doc.name == env.rules.watch_name(STAFF, "t1")
+
+
+def test_watched_email_thread_is_made_by_code_and_read_by_its_owner():
+	meta = _doctype("watched_email_thread")
+	assert meta["module"] == "CRM Enhancements"
+	assert meta["in_create"] == 1 and meta["naming_rule"] == "By script"
+	fields = {f["fieldname"]: f for f in meta["fields"]}
+	assert fields["user"]["fieldtype"] == "Link" and fields["user"]["options"] == "User"
+	assert fields["user"]["reqd"] == 1 and fields["gmail_thread_id"]["reqd"] == 1
+	# It names no Account or record: where new emails go is read from the person's captures.
+	assert not {"account", "target_doctype", "target_name"} & set(fields)
+	perms = {p["role"]: p for p in meta["permissions"]}
+	assert set(perms) == {"System Manager", "Desk User"}
+	assert perms["Desk User"]["if_owner"] == 1 and perms["Desk User"]["delete"] == 1
+	for p in perms.values():
+		assert not p.get("create") and not p.get("write")
+
+
+def test_watch_needs_capture_on_a_thread_and_one_of_its_emails_logged_by_the_person(env, kept):
+	kept.opted_in = False
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.watch(STAFF, "t1")
+	assert caught.value.reason == "opt_in"
+	kept.opted_in = True
+	for thread_id in ("", None, 42):
+		with pytest.raises(env.capture.CaptureRefused) as caught:
+			env.capture.watch(STAFF, thread_id)
+		assert caught.value.reason == "bad_request"
+	# A colleague's capture on "the same" thread is in another mailbox: it says nothing about this one.
+	kept.captures[0].captured_by = COLLEAGUE
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.watch(STAFF, "t1")
+	assert caught.value.reason == "not_logged"
+	assert kept.watches == {} and _inserts(kept) == []
+
+
+def test_watch_makes_one_row_per_thread_and_asking_again_changes_nothing(env, kept):
+	assert env.capture.watch(STAFF, "t1", "<b>Pump</b> quote<script>x()</script>") == {
+		"ok": True,
+		"watching": True,
+	}
+	(entry,) = _inserts(kept, "Watched Email Thread")
+	assert entry[2]["user"] == STAFF and entry[2]["gmail_thread_id"] == "t1"
+	assert entry[2]["subject"] == "Pump quote", "a sender wrote the subject: it is stored as plain text"
+	assert entry[4] is True, "inserted past permissions, after the checks above"
+	assert list(kept.watches) == [env.rules.watch_name(STAFF, "t1")]
+	assert env.capture.watch(STAFF, "t1", "Pump quote") == {"ok": True, "watching": True}
+	assert len(_inserts(kept, "Watched Email Thread")) == 1
+
+
+def test_watch_caps_the_threads_one_person_keeps_logged(env, kept):
+	for i in range(env.rules.MAX_WATCHES - 2):
+		kept.add_watch(STAFF, f"other-{i}")
+	for i in range(5):
+		kept.add_watch(COLLEAGUE, f"theirs-{i}")  # a colleague's count is not this person's
+	for thread_id in ("t2", "t3"):
+		kept.captures.append(_Dict(kept.captures[0], gmail_thread_id=thread_id))
+	env.capture.watch(STAFF, "t1")
+	env.capture.watch(STAFF, "t2")  # the fiftieth
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.watch(STAFF, "t3")
+	assert caught.value.reason == "too_many"
+
+
+def test_unwatch_finds_only_the_persons_own_rows(env, kept):
+	mine = kept.add_watch(STAFF, "t1")
+	theirs = kept.add_watch(COLLEAGUE, "t1")
+	# The add-on deletes its hourly trigger when the person has none left (v1.929.0).
+	assert env.capture.unwatch(STAFF, name=theirs.name) == {"ok": True, "stopped": 0, "remaining_watches": 1}
+	assert env.capture.unwatch(STAFF, thread_id="t1") == {"ok": True, "stopped": 1, "remaining_watches": 0}
+	assert list(kept.watches) == [theirs.name]
+	kept.add_watch(STAFF, "t1")
+	kept.add_watch(STAFF, "t2")
+	assert env.capture.unwatch(STAFF, name=mine.name) == {"ok": True, "stopped": 1, "remaining_watches": 1}
+	for bad in ({}, {"thread_id": ""}, {"name": ["x"]}):
+		with pytest.raises(env.capture.CaptureRefused) as caught:
+			env.capture.unwatch(STAFF, **bad)
+		assert caught.value.reason == "bad_request"
+
+
+def test_a_watched_log_goes_where_the_persons_newest_capture_went(env, kept):
+	kept.add_watch(STAFF, "t1", logged_count=3)
+	# An older capture went elsewhere; the newest one, first in the list, decides.
+	kept.captures.append(_Dict(kept.captures[0], target_doctype=None, target_name=None))
+	out = env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["landed_on"] == {"doctype": "Project", "name": "PRJ-00001"}
+	comms = [e[2] for e in _inserts(kept, "Communication")]
+	assert len(comms) == 2
+	assert {(c["reference_doctype"], c["reference_name"]) for c in comms} == {("Project", "PRJ-00001")}
+	row = kept.watches[env.rules.watch_name(STAFF, "t1")]
+	assert row.logged_count == 5
+	assert row.last_logged == row.last_checked == datetime.datetime(2026, 12, 14, 12, 0)
+	# Nothing new: checked, nothing counted.
+	kept.existing = {m: {"captured_by": STAFF} for m in ("m1@sapphirefountains.com", "m2@acme.example")}
+	row.last_checked = None
+	out = env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["logged"] == 0 and row.logged_count == 5 and row.last_checked is not None
+
+
+def test_a_watched_log_follows_a_move_to_the_account_alone(env, kept):
+	kept.add_watch(STAFF, "t1")
+	kept.captures[0].update(target_doctype=None, target_name=None)
+	out = env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["landed_on"] == {"doctype": "Customer", "name": "ACME"}
+
+
+def test_a_watched_log_without_a_watch_is_refused(env, kept):
+	kept.add_watch(COLLEAGUE, "t1")
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread())
+	assert caught.value.reason == "not_watching"
+	assert _inserts(kept) == []
+
+
+def _refuse_blocked(env, kept, thread):
+	thread[1]["cc"] = "payroll@notification.intuit.com"
+
+
+def _refuse_record(env, kept, thread):
+	kept.denied.add(("Project", "PRJ-00001"))
+
+
+def _refuse_account(env, kept, thread):
+	kept.denied.add(("Customer", "ACME"))
+
+
+def _record_moved(env, kept, thread):
+	kept.belongs["PRJ-00001"] = "GLOBEX"
+
+
+def _nothing_left(env, kept, thread):
+	kept.captures.clear()
+
+
+@pytest.mark.parametrize(
+	"change, reason",
+	[
+		(_refuse_blocked, "blocked"),
+		(_refuse_record, "permission"),
+		(_refuse_account, "permission"),
+		(_record_moved, "wrong_account"),
+		(_nothing_left, "not_logged"),
+	],
+)
+def test_a_watched_log_ends_the_watch_when_the_thread_or_its_record_refuses(env, kept, change, reason):
+	kept.add_watch(STAFF, "t1")
+	kept.add_watch(STAFF, "t9")
+	thread = _thread()
+	change(env, kept, thread)
+	out = env.capture.log_watched(STAFF, _settings_cfg(env), "t1", thread)
+	# An ok, so the request is not rolled back, and the watch's delete with it.
+	assert out["ok"] is True and out["stopped"] == reason and out["logged"] == 0
+	assert out["message"].startswith("Stopped keeping this thread logged. ")
+	assert list(kept.watches) == [env.rules.watch_name(STAFF, "t9")], "only that thread's watch ends"
+	assert _inserts(kept) == []
+
+
+def test_a_malformed_request_or_capture_off_leaves_the_watch_alone(env, kept):
+	kept.add_watch(STAFF, "t1")
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.log_watched(STAFF, _settings_cfg(env), "t1", "not a list")
+	assert caught.value.reason == "bad_request"
+	kept.opted_in = False  # the off switch ends watches itself (Email Capture User.on_update)
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread())
+	assert caught.value.reason == "opt_in"
+	assert len(kept.watches) == 1
+
+
+def test_lookup_shows_the_watch_and_where_its_new_emails_go(env, kept, monkeypatch):
+	assert env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())["watch"] is None
+	row = kept.add_watch(STAFF, "t1", logged_count=2, last_logged=datetime.datetime(2026, 12, 15, 9, 0))
+	out = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["watch"] == {
+		"name": row.name,
+		"logged_count": 2,
+		"last_logged": "2026-12-15 09:00:00",
+		"account": {"name": "ACME", "title": "ACME"},
+		"target": {"doctype": "Project", "name": "PRJ-00001", "status": "Active", "open": True},
+		"reachable": True,
+	}
+	# A closed destination still takes new emails; the card is told it is closed.
+	kept.statuses["PRJ-00001"] = "Completed"
+	target = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())["watch"]["target"]
+	assert target == {"doctype": "Project", "name": "PRJ-00001", "status": "Completed", "open": False}
+	del kept.statuses["PRJ-00001"]
+	# The addresses match nothing today: the card is drawn for where the thread is kept logged.
+	monkeypatch.setattr(env.capture, "find_contacts", lambda addresses: {})
+	monkeypatch.setattr(env.capture, "accounts_of_contacts", lambda contacts: {})
+	out = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["status"] == "ready" and out["account"]["name"] == "ACME"
+	assert env.capture.describe(STAFF, _settings_cfg(env), "t2", _thread())["status"] == "unknown"
+	# A record now another Account's is not where a new email can go: log_thread would refuse it.
+	kept.belongs["PRJ-00001"] = "GLOBEX"
+	watch = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())["watch"]
+	assert watch["target"] is None and watch["reachable"] is False
+	assert watch["account"]["name"] == "ACME", "the Account is still shown"
+	kept.belongs["PRJ-00001"] = "ACME"
+	# What the person can no longer open is not shown, and the watch can still be stopped.
+	kept.denied.add(("Project", "PRJ-00001"))
+	watch = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())["watch"]
+	assert watch["target"] is None and watch["reachable"] is False
+	kept.denied.add(("Customer", "ACME"))
+	out = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["watch"]["account"] is None and out["watch"]["name"] == row.name
+	assert out["watch"]["reachable"] is False
+	assert out["status"] == "unknown"
+	# Kept logged to the Account alone: reachable while the Account can be opened.
+	kept.denied.clear()
+	kept.captures[0].update(target_doctype=None, target_name=None)
+	watch = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())["watch"]
+	assert watch["target"] is None and watch["reachable"] is True
+
+
+def test_undo_ends_the_watch_on_each_thread_it_undoes(env, kept):
+	kept.captures[0].message_id = "m2@acme.example"
+	kept.add_watch(STAFF, "t1")
+	kept.add_watch(COLLEAGUE, "t1")
+	kept.add_watch(STAFF, "t9")
+	out = env.capture.undo(STAFF, ["<m2@acme.example>"])
+	assert out == {"ok": True, "removed": 1, "stopped_watching": 1, "remaining_watches": 1}
+	assert sorted(r.gmail_thread_id + r.user for r in kept.watches.values()) == sorted(
+		["t1" + COLLEAGUE, "t9" + STAFF]
+	)
+	out = env.capture.undo(STAFF, ["nothing@acme.example"])
+	assert out == {"ok": True, "removed": 0, "stopped_watching": 0, "remaining_watches": None}
+
+
+def test_deleting_a_captured_email_ends_its_loggers_watch(env, monkeypatch):
+	module = importlib.import_module(
+		"erpnext_enhancements.crm_enhancements.doctype.captured_email.captured_email"
+	)
+	stopped = []
+	monkeypatch.setattr(env.capture, "stop_watching", lambda filters: stopped.append(filters) or 1)
+	env.frappe.db.exists = lambda doctype, name: False
+	module.CapturedEmail(communication="COMM-1", captured_by=STAFF, gmail_thread_id="t1").after_delete()
+	assert stopped == [{"user": STAFF, "gmail_thread_id": "t1"}]
+	module.CapturedEmail(communication="COMM-1").after_delete()
+	assert len(stopped) == 1
+
+
+def test_deleting_a_captured_communication_ends_the_watch_on_its_thread(env, monkeypatch):
+	stopped = []
+	monkeypatch.setattr(env.capture, "stop_watching", lambda filters: stopped.append(filters) or 1)
+	env.frappe.get_all = lambda doctype, filters=None, fields=None, **k: (
+		[_Dict(captured_by=STAFF, gmail_thread_id="t1"), _Dict(captured_by=STAFF, gmail_thread_id="")]
+		if doctype == "Captured Email" and filters == {"communication": "COMM-1"}
+		else []
+	)
+	env.capture.on_communication_trash(_comm([]))
+	assert stopped == [{"user": STAFF, "gmail_thread_id": "t1"}]
+
+
+def test_turning_capture_off_ends_every_watch_of_the_person(env, monkeypatch):
+	module = importlib.import_module(
+		"erpnext_enhancements.crm_enhancements.doctype.email_capture_user.email_capture_user"
+	)
+	stopped = []
+	monkeypatch.setattr(env.capture, "stop_watching", lambda filters: stopped.append(filters) or 1)
+	module.EmailCaptureUser(user=STAFF, name=STAFF, enabled=1).on_update()
+	assert stopped == []
+	module.EmailCaptureUser(user=STAFF, name=STAFF, enabled=0).on_update()
+	module.EmailCaptureUser(user=STAFF, name=STAFF, enabled=1).on_trash()
+	assert stopped == [{"user": STAFF}, {"user": STAFF}]
+
+
+def test_stop_watching_is_safe_before_the_table_exists(env):
+	env.frappe.get_all = lambda *a, **k: pytest.fail("read a table that is not there")
+	env.frappe.db.table_exists = lambda doctype: False
+	assert env.capture.stop_watching({"user": STAFF}) == 0
+
+	def boom(doctype):
+		raise RuntimeError("no database yet")
+
+	env.frappe.db.table_exists = boom
+	assert env.capture.stop_watching({"user": STAFF}) == 0
+
+
+def test_the_home_card_lists_the_threads_kept_logged(env, kept):
+	kept.add_watch(STAFF, "t1", logged_count="3", last_logged=datetime.datetime(2026, 12, 15, 9, 0))
+	kept.add_watch(COLLEAGUE, "t2")
+	assert env.capture.mine(STAFF)["watching"] == [
+		{
+			"name": env.rules.watch_name(STAFF, "t1"),
+			"thread_id": "t1",
+			"subject": "Pump quote",
+			"last_logged": "2026-12-15 09:00:00",
+			"logged_count": 3,
+		}
+	]
+
+
+def test_the_endpoint_routes_keep_logging(env, monkeypatch):
+	asked = []
+	monkeypatch.setattr(env.capture, "load_config", lambda: _settings_cfg(env))
+	monkeypatch.setattr(env.capture, "identify", lambda token, cfg: STAFF)
+	monkeypatch.setattr(env.capture, "watch", lambda *a: asked.append(("watch", *a)) or {"ok": True})
+	monkeypatch.setattr(env.capture, "unwatch", lambda *a: asked.append(("unwatch", *a)) or {"ok": True})
+	monkeypatch.setattr(
+		env.capture,
+		"log_watched",
+		lambda user, cfg, t, m, hourly: asked.append(("log_watched", user, t, m, hourly)) or {},
+	)
+	monkeypatch.setattr(env.capture, "log_thread", lambda *a: asked.append(("log_thread", *a[2:])) or {})
+	assert {"watch", "unwatch"} <= set(env.api.ACTIONS)
+	env.api.addon("watch", "tok", {"thread_id": "t1", "subject": "Pump quote"})
+	env.api.addon("unwatch", "tok", {"name": "WET-1"})
+	# A watched log never reads the Account or the record the add-on sent.
+	env.api.addon(
+		"log",
+		"tok",
+		{"watched": 1, "thread_id": "t1", "messages": ["m"], "account": "GLOBEX", "target": {"name": "X"}},
+	)
+	env.api.addon("log", "tok", {"watched": 0, "thread_id": "t1", "messages": ["m"], "account": "ACME"})
+	assert asked == [
+		("watch", STAFF, "t1", "Pump quote"),
+		("unwatch", STAFF, None, "WET-1"),
+		("log_watched", STAFF, "t1", ["m"], False),
+		("log_thread", "t1", ["m"], "ACME", None),
+	]
+
+
+def test_the_add_on_catches_up_only_where_it_should():
+	code = (ADDON / "Code.gs").read_text(encoding="utf-8")
+	for name in ("onWatch", "onUnwatch"):
+		assert f"function {name}(" in code
+	# The open trigger and Refresh catch up; nothing else passes the flag.
+	assert code.count(", null, true)") == 2
+	assert "var payload = { thread_id: thread.id, messages: thread.messages, watched: 1 };" in code
+	assert "if (opts.hourly) payload.hourly = 1;" in code
+
+
+# ------------------------------------------- what review asked of keep logging (v1.928.0, review)
+
+
+def test_withdrawn_email_keeps_only_the_message_id_and_is_made_by_code():
+	meta = _doctype("withdrawn_email")
+	assert meta["module"] == "CRM Enhancements" and meta["in_create"] == 1
+	fields = {f["fieldname"]: f for f in meta["fields"]}
+	assert fields["message_id"]["unique"] == 1 and fields["message_id"]["length"] == 255
+	assert {"message_id", "withdrawn_by", "withdrawn_on"} <= set(fields)
+	assert not {"subject", "sender", "content", "account"} & set(fields), "the Message-ID, nothing more"
+	(perm,) = meta["permissions"]
+	assert perm["role"] == "System Manager" and perm["delete"] == 1
+	assert not perm.get("create") and not perm.get("write")
+
+
+def test_an_email_taken_out_of_erpnext_is_recorded_once_by_message_id(env, kept):
+	env.frappe.session.user = STAFF
+	assert env.capture.withdraw(["m2@acme.example", "m2@acme.example", "", None]) == 1
+	assert env.capture.withdraw(["m2@acme.example"]) == 0, "a second removal adds nothing"
+	(entry,) = _inserts(kept, "Withdrawn Email")
+	assert entry[2]["message_id"] == "m2@acme.example" and entry[2]["withdrawn_by"] == STAFF
+	assert entry[4] is True
+	assert env.capture.withdrawn_ids(["m2@acme.example", "m1@sapphirefountains.com", ""]) == {
+		"m2@acme.example"
+	}
+
+
+def test_withdrawn_emails_are_safe_before_the_table_exists(env):
+	env.frappe.db.table_exists = lambda doctype: False
+	env.frappe.get_all = lambda *a, **k: pytest.fail("read a table that is not there")
+	env.frappe.db.delete = lambda *a, **k: pytest.fail("wrote a table that is not there")
+	assert env.capture.withdraw(["m2@acme.example"]) == 0
+	assert env.capture.withdrawn_ids(["m2@acme.example"]) == set()
+	env.capture._unwithdraw(["m2@acme.example"])
+
+
+def test_a_colleagues_watch_never_brings_back_an_email_someone_took_out(env, kept):
+	"""One person logged m2 and undid it. Another keeps the same conversation logged from their own
+	mailbox, so their Gmail thread ID differs and their undo-time watch check never saw them. To
+	their watch m2 is simply new; the Withdrawn Email keeps it out. Only a person's Log brings it
+	back, and that clears the record."""
+	kept.add_watch(STAFF, "t1")
+	kept.withdrawn["m2@acme.example"] = _Dict(message_id="m2@acme.example")
+	kept.existing = {"m1@sapphirefountains.com": {"captured_by": STAFF}}
+	out = env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())
+	assert (out["new_count"], out["withdrawn_count"]) == (1, 1)
+	assert [s.get("withdrawn") for s in out["messages"]] == [None, True]
+	out = env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["logged"] == 0
+	assert out["results"][1] == {
+		"message_id": "m2@acme.example",
+		"state": "skip",
+		"reason": "withdrawn",
+		"withdrawn": True,
+	}
+	assert _inserts(kept, "Communication") == [] and "m2@acme.example" in kept.withdrawn
+	assert len(kept.watches) == 1, "the watch carries on for the emails after it"
+	target = {"doctype": "Project", "name": "PRJ-00001"}
+	out = env.capture.log_thread(STAFF, _settings_cfg(env), "t1", _thread(), "ACME", target)
+	assert out["logged"] == 1 and kept.withdrawn == {}
+
+
+def test_every_way_a_captured_email_leaves_erpnext_records_it_withdrawn(env, monkeypatch):
+	module = importlib.import_module(
+		"erpnext_enhancements.crm_enhancements.doctype.captured_email.captured_email"
+	)
+	withdrawn = []
+	monkeypatch.setattr(env.capture, "stop_watching", lambda filters: 1)
+	monkeypatch.setattr(env.capture, "withdraw", lambda ids: withdrawn.append(list(ids)) or 1)
+	env.frappe.db.exists = lambda doctype, name: False
+	# Undo and a Desk delete both delete the Captured Email row.
+	module.CapturedEmail(
+		communication="COMM-1", message_id="m2@acme.example", captured_by=STAFF
+	).after_delete()
+	# Deleting the Communication deletes its rows directly, without their hooks.
+	env.frappe.get_all = lambda doctype, filters=None, fields=None, **k: (
+		[_Dict(captured_by=STAFF, gmail_thread_id="t1", message_id="m3@acme.example")]
+		if doctype == "Captured Email" and filters == {"communication": "COMM-2"}
+		else []
+	)
+	env.capture.on_communication_trash(_comm([], name="COMM-2"))
+	assert withdrawn == [["m2@acme.example"], ["m3@acme.example"]]
+
+
+def test_an_email_that_fails_to_land_ends_the_watch_and_keeps_what_landed(env, kept, monkeypatch):
+	kept.add_watch(STAFF, "t1")
+	kept.add_watch(STAFF, "t9")
+	real = env.capture._land_message
+
+	def land(user, cfg, thread_id, m, *rest):
+		if m["message_id"] == "m2@acme.example":
+			raise RuntimeError("the database said no")
+		return real(user, cfg, thread_id, m, *rest)
+
+	monkeypatch.setattr(env.capture, "_land_message", land)
+	out = env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["ok"] is True and out["stopped"] == "failed" and out["logged"] == 1
+	assert out["message"].startswith("Stopped keeping this thread logged. An email of it could not")
+	assert [r["state"] for r in out["results"]] == ["landed", "error"]
+	assert list(kept.watches) == [env.rules.watch_name(STAFF, "t9")], "only that thread's watch ends"
+
+
+def test_disabling_a_user_ends_their_kept_logged_threads(env, monkeypatch):
+	stopped = []
+	monkeypatch.setattr(env.capture, "stop_watching", lambda filters: stopped.append(filters) or 1)
+	env.capture.on_user_update(_Dict(name=STAFF, enabled=1))
+	assert stopped == []
+	env.capture.on_user_update(_Dict(name=STAFF, enabled=0))
+	assert stopped == [{"user": STAFF}]
+
+	def boom(filters):
+		raise RuntimeError("no database")
+
+	monkeypatch.setattr(env.capture, "stop_watching", boom)
+	logged = []
+	env.frappe.log_error = lambda *a, **k: logged.append(k.get("title"))
+	env.capture.on_user_update(_Dict(name=STAFF, enabled=0))  # never raises: it runs on every User save
+	assert logged == ["Email capture: ending a disabled user's watches failed"]
+	assert '"erpnext_enhancements.crm_enhancements.email_capture.on_user_update"' in HOOKS.read_text(
+		encoding="utf-8"
+	)
+
+
+def test_the_catch_up_sends_bodies_only_for_what_erpnext_marks_new():
+	code = (ADDON / "Code.gs").read_text(encoding="utf-8")
+	body = code.split("function catchUp_(", 1)[1].split("\nfunction ", 1)[0]
+	assert "readThread_(e, true)" not in body, "never every body of the thread"
+	assert "addBodies_(thread.messages, thread.gmail, fresh)" in body
+	assert 'r.status === "skip"' in body and 'call_("unwatch"' in body
+	assert 's.state === "new" && !s.withdrawn' in code
+
+
+# ---------------------------------------------- the hourly check of kept-logged threads (v1.929.0)
+
+
+def test_load_config_reads_the_hourly_switch_off_unless_ticked(env):
+	for stored, expected in ((None, False), (0, False), ("0", False), ("", False), (1, True), ("1", True)):
+		env.frappe.get_cached_doc = lambda doctype, stored=stored: _Dict(watch_hourly=stored)
+		assert env.capture.load_config().watch_hourly is expected, stored
+
+
+def test_watched_email_thread_records_when_the_hourly_check_last_asked():
+	fields = {f["fieldname"]: f for f in _doctype("watched_email_thread")["fields"]}
+	assert fields["last_hourly_check"]["fieldtype"] == "Datetime"
+	assert fields["last_hourly_check"]["read_only"] == 1
+
+
+def _hex(i):
+	"""A Gmail thread ID: sixteen hex digits."""
+	return f"18c2f0a1b2c3{i:04x}"
+
+
+def test_the_hourly_list_keeps_only_gmail_thread_ids(rules):
+	a, b = _hex(1), _hex(2)
+	assert rules.hourly_thread_ids([a, b, a, "t1", "../me", a.upper(), 7, None, a + "0"]) == [a, b]
+	# The whole string, not a prefix: a regex "$" also matches before a final newline.
+	assert rules.hourly_thread_ids([a + "\n", "\n" + a, a + " "]) == []
+	assert rules.hourly_thread_ids(None) == [] and rules.hourly_thread_ids(a) == [], "a list or nothing"
+	assert len(rules.hourly_thread_ids([_hex(i) for i in range(80)])) == rules.MAX_WATCHES
+
+
+def test_watched_threads_hands_out_nothing_while_the_hourly_check_is_off(env, kept):
+	kept.add_watch(STAFF, _hex(1))
+	for cfg in (_settings_cfg(env), _settings_cfg(env, watch_hourly=False)):
+		assert env.capture.watched_threads(STAFF, cfg, [_hex(1)]) == {
+			"ok": True,
+			"hourly": False,
+			"opted_in": None,
+			"threads": [],
+			"total": 0,
+			"unknown": [],
+		}
+
+
+def test_watched_threads_hands_out_nothing_to_a_person_with_capture_off(env, kept):
+	kept.add_watch(STAFF, _hex(1))
+	kept.opted_in = False
+	out = env.capture.watched_threads(STAFF, _settings_cfg(env, watch_hourly=True), [_hex(1)])
+	assert out == {"ok": True, "hourly": True, "opted_in": False, "threads": [], "total": 0, "unknown": []}
+
+
+def test_watched_threads_hands_out_only_threads_on_the_persons_own_list(env, kept):
+	"""ERPNext can only narrow the add-on's list: a watch the person never allowed hourly, a
+	colleague's thread, or anything that is not a Gmail thread ID is never handed out."""
+	on = _settings_cfg(env, watch_hourly=True)
+	for i in range(1, 5):
+		kept.add_watch(STAFF, _hex(i))
+	kept.add_watch(COLLEAGUE, _hex(9))
+	out = env.capture.watched_threads(STAFF, on, [_hex(1), _hex(3), _hex(9), _hex(7), "t1"])
+	assert sorted(t["thread_id"] for t in out["threads"]) == [_hex(1), _hex(3)]
+	assert out["total"] == 2
+	assert out["unknown"] == [_hex(9), _hex(7)], "a colleague's thread is not this person's watch"
+	for t in out["threads"]:
+		assert t["name"] == env.rules.watch_name(STAFF, t["thread_id"])
+	empty = {"ok": True, "hourly": True, "opted_in": True, "threads": [], "total": 0, "unknown": []}
+	assert env.capture.watched_threads(STAFF, on, []) == empty
+	assert env.capture.watched_threads(STAFF, on, None) == empty, "no list, nothing to read"
+	assert env.capture.watched_threads(STAFF, on, ["t1", "../me"]) == empty
+
+
+def test_watched_threads_hands_out_the_least_recently_checked_and_stamps_nothing(env, kept):
+	"""The hand-out stamps nothing: the trigger's lookup of each thread does, so a run cut short by
+	its time budget does not cost the threads it never reached their turn."""
+	cap = env.rules.WATCH_RUN_CAP
+	assert cap == 20
+	day = datetime.datetime(2026, 12, 14, 8, 0)
+	ids = []
+	for i in range(cap + 5):
+		# Five never checked, then the rest checked from oldest to newest, entered newest first.
+		checked = None if i < 5 else day - datetime.timedelta(minutes=i)
+		kept.add_watch(STAFF, _hex(i), last_hourly_check=checked)
+		ids.append(_hex(i))
+	env.frappe.db.set_value = lambda *a, **k: pytest.fail("stamped a thread at hand-out")
+	out = env.capture.watched_threads(STAFF, _settings_cfg(env, watch_hourly=True), ids)
+	assert out["ok"] is True and out["hourly"] is True and out["opted_in"] is True
+	assert out["total"] == cap + 5, "the run cap limits the hand-out, not the count"
+	handed = [t["thread_id"] for t in out["threads"]]
+	assert len(handed) == cap
+	assert handed[:5] == ids[:5], "never checked comes first"
+	assert handed[5:] == [_hex(i) for i in range(cap + 4, 9, -1)], "then the oldest check"
+
+
+def test_the_hourly_lookup_stamps_the_thread_it_checks(env, kept):
+	kept.add_watch(STAFF, _hex(1))
+	kept.add_watch(COLLEAGUE, _hex(1))
+	env.capture.mark_hourly_check(STAFF, _settings_cfg(env), _hex(1))
+	assert all(r.last_hourly_check is None for r in kept.watches.values()), "the switch is off"
+	env.capture.mark_hourly_check(STAFF, _settings_cfg(env, watch_hourly=True), _hex(1))
+	now = datetime.datetime(2026, 12, 14, 12, 0)
+	stamped = {(r.user, r.gmail_thread_id) for r in kept.watches.values() if r.last_hourly_check == now}
+	assert stamped == {(STAFF, _hex(1))}, "the person's own watch, and only that"
+	env.capture.mark_hourly_check(STAFF, _settings_cfg(env, watch_hourly=True), _hex(2))  # none: no error
+
+
+def test_an_hourly_log_is_refused_while_the_switch_is_off_and_the_watch_stays(env, kept):
+	kept.add_watch(STAFF, "t1")
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread(), hourly=True)
+	assert caught.value.reason == "hourly_off"
+	assert len(kept.watches) == 1 and _inserts(kept) == []
+	# A catch-up on open is not the hourly check: the switch does not touch it.
+	out = env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["landed_on"] == {"doctype": "Project", "name": "PRJ-00001"}
+
+
+def test_an_hourly_log_with_the_switch_on_is_a_watched_log_like_any_other(env, kept):
+	kept.add_watch(STAFF, "t1")
+	cfg = _settings_cfg(env, watch_hourly=True)
+	out = env.capture.log_watched(STAFF, cfg, "t1", _thread(), hourly=True)
+	assert out["landed_on"] == {"doctype": "Project", "name": "PRJ-00001"}
+	assert len(_inserts(kept, "Communication")) == 2
+	# The same skip rules: a thread that now touches a blocked domain ends the watch.
+	thread = _thread()
+	thread[1]["cc"] = "payroll@notification.intuit.com"
+	out = env.capture.log_watched(STAFF, cfg, "t1", thread, hourly=True)
+	assert out["stopped"] == "blocked" and kept.watches == {}
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.log_watched(STAFF, cfg, "t1", _thread(), hourly=True)
+	assert caught.value.reason == "not_watching"
+
+
+def test_an_hourly_log_skips_a_closed_record_and_the_watch_stays(env, kept):
+	"""The hourly run never logs to a closed record (the operations manager, 2026-12-15): nobody is
+	looking. Nothing lands and nothing is marked logged; the watch stays, in an ``ok`` answer, because
+	the add-on counts a refusal as a failed thread. A record that reopens is logged hourly again."""
+	row = kept.add_watch(STAFF, "t1")
+	cfg = _settings_cfg(env, watch_hourly=True)
+	for status in ("Completed", "Cancelled"):
+		kept.statuses["PRJ-00001"] = status
+		out = env.capture.log_watched(STAFF, cfg, "t1", _thread(), hourly=True)
+		assert out == {"ok": True, "skipped": "closed", "results": [], "logged": 0, "landed_on": None}, status
+	assert _inserts(kept, "Communication") == []
+	assert list(kept.watches) == [row.name]
+	assert kept.watches[row.name].logged_count == 0 and kept.watches[row.name].last_logged is None
+	# Reopened: the next hourly log lands there.
+	kept.statuses["PRJ-00001"] = "Active"
+	out = env.capture.log_watched(STAFF, cfg, "t1", _thread(), hourly=True)
+	assert out["landed_on"] == {"doctype": "Project", "name": "PRJ-00001"}
+	assert len(_inserts(kept, "Communication")) == 2
+
+
+def test_opening_a_thread_still_logs_to_a_closed_record(env, kept):
+	"""Only the unattended hourly run skips a closed record. On open the card says it is closed and
+	the person decides (W1, unchanged)."""
+	kept.add_watch(STAFF, "t1")
+	kept.statuses["PRJ-00001"] = "Completed"
+	out = env.capture.log_watched(STAFF, _settings_cfg(env, watch_hourly=True), "t1", _thread())
+	assert out["landed_on"] == {"doctype": "Project", "name": "PRJ-00001"}
+	assert len(_inserts(kept, "Communication")) == 2
+
+
+def test_a_closed_record_the_person_cannot_open_is_refused_hourly_as_on_open(env, kept):
+	"""The closed test runs only on a record the person may read, so the answer says nothing about one
+	they cannot: log_thread refuses it and the watch ends, as a catch-up on open would."""
+	kept.add_watch(STAFF, "t1")
+	kept.statuses["PRJ-00001"] = "Completed"
+	kept.denied.add(("Project", "PRJ-00001"))
+	out = env.capture.log_watched(STAFF, _settings_cfg(env, watch_hourly=True), "t1", _thread(), hourly=True)
+	assert "skipped" not in out and out["stopped"] and kept.watches == {}
+	assert _inserts(kept, "Communication") == []
+
+
+def test_a_closed_record_now_another_accounts_is_refused_hourly_as_on_open(env, kept):
+	"""Ownership is checked before closed: a closed record that moved to another Account is not a
+	quiet skip that keeps the watch for ever, but the refusal a catch-up on open gives, and the watch
+	ends (third review of #1636)."""
+	kept.add_watch(STAFF, "t1")
+	kept.statuses["PRJ-00001"] = "Completed"
+	kept.belongs["PRJ-00001"] = "GLOBEX"
+	out = env.capture.log_watched(STAFF, _settings_cfg(env, watch_hourly=True), "t1", _thread(), hourly=True)
+	assert "skipped" not in out and out["stopped"] == "wrong_account" and kept.watches == {}
+	assert _inserts(kept, "Communication") == []
+
+
+def test_the_cards_say_whether_the_hourly_check_is_on(env, kept):
+	kept.add_watch(STAFF, "t1")
+	assert env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())["hourly"] is False
+	on = _settings_cfg(env, watch_hourly=True)
+	assert env.capture.describe(STAFF, on, "t1", _thread())["hourly"] is True
+	assert env.capture.mine(STAFF)["hourly"] is False
+	assert env.capture.mine(STAFF, 25, _settings_cfg(env))["hourly"] is False
+	assert env.capture.mine(STAFF, 25, on)["hourly"] is True
+
+
+def test_the_endpoint_routes_the_hourly_check(env, monkeypatch):
+	asked = []
+	cfg = _settings_cfg(env, watch_hourly=True)
+	monkeypatch.setattr(env.capture, "load_config", lambda: cfg)
+	monkeypatch.setattr(env.capture, "identify", lambda token, c: STAFF)
+	monkeypatch.setattr(
+		env.capture,
+		"watched_threads",
+		lambda user, c, ids: asked.append(("watched", user, c is cfg, ids)) or {},
+	)
+	monkeypatch.setattr(env.capture, "describe", lambda user, c, t, m, a: asked.append(("lookup", t)) or {})
+	monkeypatch.setattr(
+		env.capture, "mark_hourly_check", lambda user, c, t: asked.append(("stamp", user, t)) or None
+	)
+	monkeypatch.setattr(
+		env.capture,
+		"log_watched",
+		lambda user, c, t, m, hourly: asked.append(("log_watched", t, hourly)) or {},
+	)
+	monkeypatch.setattr(env.capture, "mine", lambda user, limit, c: asked.append(("mine", c is cfg)) or {})
+	assert "watched" in env.api.ACTIONS
+	env.api.addon("watched", "tok", {"thread_ids": ["18c2f0a1b2c3d4e5"]})
+	env.api.addon("lookup", "tok", {"thread_id": "t1", "messages": [], "hourly": 1})
+	env.api.addon("lookup", "tok", {"thread_id": "t2", "messages": []})
+	env.api.addon("log", "tok", {"watched": 1, "hourly": 1, "thread_id": "t1", "messages": []})
+	env.api.addon("log", "tok", {"watched": "1", "hourly": "0", "thread_id": "t1", "messages": []})
+	env.api.addon("mine", "tok", {})
+	assert asked == [
+		("watched", STAFF, True, ["18c2f0a1b2c3d4e5"]),
+		("lookup", "t1"),
+		("stamp", STAFF, "t1"),
+		("lookup", "t2"),
+		("log_watched", "t1", True),
+		("log_watched", "t1", False),
+		("mine", True),
+	]
+
+
+def test_a_refused_or_failed_hourly_lookup_still_stamps_its_thread(env, monkeypatch):
+	"""A thread ERPNext refuses every hour (more than 100 emails, say) or fails on would keep its old
+	stamp and hold the first place of every run. The stamp is written after the rollback, so it stays;
+	and a stamp that fails changes nothing about the answer."""
+	cfg = _settings_cfg(env, watch_hourly=True)
+	monkeypatch.setattr(env.capture, "load_config", lambda: cfg)
+	monkeypatch.setattr(env.capture, "identify", lambda token, c: STAFF)
+	order = []
+	env.frappe.db.rollback = lambda *a, **k: order.append("rollback")
+	env.frappe.log_error = lambda *a, **k: order.append("log")
+	monkeypatch.setattr(
+		env.capture, "mark_hourly_check", lambda user, c, t: order.append(("stamp", user, c is cfg, t))
+	)
+	hourly = {"thread_id": _hex(1), "messages": [], "hourly": 1}
+	for exc, code, before in [
+		(env.capture.CaptureRefused("too_many", "This thread has more than 100 emails."), "too_many", []),
+		(KeyError("subject"), "failed", ["log"]),
+		(env.frappe.ValidationError("bad"), "invalid", ["log"]),
+	]:
+
+		def boom(*a, _exc=exc, **k):
+			raise _exc
+
+		monkeypatch.setattr(env.capture, "describe", boom)
+		order.clear()
+		assert env.api.addon("lookup", "tok", hourly)["error"] == code
+		assert order == ["rollback", *before, ("stamp", STAFF, True, _hex(1))], code
+	# Not the hourly trigger's lookup: nothing is stamped.
+	order.clear()
+	env.api.addon("lookup", "tok", {"thread_id": _hex(1), "messages": []})
+	assert order == ["rollback", "log"]
+
+	# Nobody signed in, or over the person's rate: nothing is stamped either.
+	def unverified(*a, **k):
+		raise env.rules.IdentityRefused("unverified", "Your Google sign-in could not be checked.")
+
+	def too_fast(*a, **k):
+		raise env.frappe.RateLimitExceededError("slow down")
+
+	for target, name, refuse in [
+		(env.capture, "identify", unverified),
+		(env.api, "enforce_user_rate", too_fast),
+	]:
+		with monkeypatch.context() as m:
+			m.setattr(target, name, refuse)
+			order.clear()
+			assert env.api.addon("lookup", "tok", hourly)["ok"] is False
+			assert order == ["rollback"], name
+	# A stamp that fails is swallowed: the lookup's own answer goes back.
+	monkeypatch.setattr(env.capture, "describe", lambda *a, **k: {"ok": True, "new_count": 0})
+
+	def stamp_fails(*a, **k):
+		raise env.frappe.ValidationError("row gone")
+
+	monkeypatch.setattr(env.capture, "mark_hourly_check", stamp_fails)
+	assert env.api.addon("lookup", "tok", hourly) == {"ok": True, "new_count": 0}
+
+
+def test_the_add_on_without_the_hourly_check_is_the_same_manifest_minus_its_scopes():
+	"""``appsscript.before-hourly.json`` is what the Apps Script project runs until the admin has
+	accepted the two new scopes (docs section 7): deploying the full manifest before that would ask
+	every person for gmail.readonly. It must stay the full manifest minus exactly those."""
+	full = json.loads((ADDON / "appsscript.json").read_text(encoding="utf-8"))
+	before = json.loads((ADDON / "appsscript.before-hourly.json").read_text(encoding="utf-8"))
+	hourly = {
+		"https://www.googleapis.com/auth/gmail.readonly",
+		"https://www.googleapis.com/auth/script.scriptapp",
+	}
+	assert hourly <= set(full["oauthScopes"]) and not hourly & set(before["oauthScopes"])
+	assert "dependencies" not in before
+	expected = dict(full, oauthScopes=[s for s in full["oauthScopes"] if s not in hourly])
+	del expected["dependencies"]
+	assert before == expected
+
+
+def test_the_hourly_list_is_the_persons_own():
+	"""Only the person's own clicks put a thread on the list the hourly check may read: Keep logging
+	(by Log or on its own) and Check it every hour too, each on the thread open in Gmail. A run reads
+	only IDs on that list, whatever ERPNext answers."""
+	code = (ADDON / "Code.gs").read_text(encoding="utf-8")
+	bare = re.sub(r"/\*.*?\*/", "", code, flags=re.DOTALL)
+	bare = re.sub(r"^\s*//.*$", "", bare, flags=re.MULTILINE)
+	callers = set()
+	for fn, body in re.findall(r"\nfunction (\w+)\([^)]*\) \{(.*?)\n\}", bare, flags=re.DOTALL):
+		if "allowHourly_(" in body:
+			callers.add(fn)
+	assert callers == {"onLog", "onWatch", "onHourly"}
+	assert re.findall(r"(?<!function )allowHourly_\(([^)]*)\)", bare) == ["thread.id"] * 3
+	assert bare.count("setHourlyThreads_(") == 3, "the definition, allowHourly_ and forgetHourly_"
+	assert "var HOURLY_THREAD_ID = /^[0-9a-f]{16}$/;" in bare
+	tick = bare.split("function watchTick_(", 1)[1].split("\nfunction ", 1)[0]
+	assert 'call_("watched", { thread_ids: allowed })' in tick
+	assert "allowed.indexOf(x.thread_id) >= 0" in tick and "HOURLY_THREAD_ID.test(" in tick
+	fatal = bare.split("var TICK_FATAL", 1)[1].split("\n", 1)[0]
+	assert '"unverified"' in fatal
+	# A token Google's certificates or a deploy's cache flush refused once is one strike, not the end.
+	assert '"invalid_token"' not in fatal
+	# Spam is never read into a log: a spoofed reply must not land on a record.
+	api_thread = bare.split("function apiThread_(", 1)[1].split("\nfunction ", 1)[0]
+	assert "!m.isDraft() && !m.isInTrash() && !m.isSpam()" in api_thread
+
+
+def test_the_hourly_check_reads_only_threads_on_the_persons_list():
+	"""Google-side, gmail.readonly reads the whole mailbox. The code reads one thread at a time, by
+	an ID on the person's own list, and the attachments of its messages: no list, search or history."""
+	code = (ADDON / "Code.gs").read_text(encoding="utf-8")
+	bare = re.sub(r"/\*.*?\*/", "", code, flags=re.DOTALL)
+	bare = re.sub(r"^\s*//.*$", "", bare, flags=re.MULTILINE)
+	assert set(re.findall(r"\bGmail\.Users\.[A-Za-z.]+\(", bare)) == {
+		"Gmail.Users.Threads.get(",
+		"Gmail.Users.Messages.Attachments.get(",
+	}
+	assert bare.count("Gmail.Users.Threads.get(") == 1
+	assert 'Gmail.Users.Threads.get("me", threadId, { format: "full" })' in bare
+	# GmailApp still reads only the message Gmail opened, through the add-on's own access token.
+	assert re.findall(r"GmailApp\.getMessageById\(([^)]*)\)", bare) == ["e.gmail.messageId"] * 2
+	for reach in ("getThreadById", "GmailApp.search", "getInboxThreads", "getUserLabel", "getDraft"):
+		assert reach not in bare, reach
+	# One trigger, hourly, for one handler; it is removed by the person's own Stop, Undo and opt-out.
+	assert bare.count("ScriptApp.newTrigger(") == 1
+	assert 'ScriptApp.newTrigger("onWatchTick").timeBased().everyHours(1).create()' in bare
+	assert "function onWatchTick(" in code
+	assert bare.count("remaining_watches === 0") == 3

@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The campaign layer on the Newsletter form (v1.927.0).
+"""The campaign layer on the Newsletter form (v1.931.0).
 
 Mixed into the newsletter app's controller through ``hooks.extend_doctype_class``, not
 ``override_doctype_class``: an extension sits in front of the class in its MRO and calls it with

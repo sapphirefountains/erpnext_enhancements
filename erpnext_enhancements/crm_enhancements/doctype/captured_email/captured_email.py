@@ -14,6 +14,11 @@ with Captured Email". Capture only ever points a row at a Communication it creat
 (``email_capture.analyse`` leaves an email that was already in ERPNext alone), so this cannot
 delete anyone else's email. Undo in the add-on deletes permanently, with no copy kept in Deleted
 Document, because the usual reason to undo is that the email should not be here at all.
+
+**Deleting a row also ends its logger's watch on the thread** (v1.928.0). The email is new again to
+the thread, so the add-on would otherwise log it straight back the next time the thread is opened.
+And it records the Message-ID as a **Withdrawn Email**, because a colleague may keep the same
+conversation logged from their own mailbox: no watch logs it again, only a person's Log.
 """
 
 import frappe
@@ -22,6 +27,12 @@ from frappe.model.document import Document
 
 class CapturedEmail(Document):
 	def after_delete(self):
+		from erpnext_enhancements.crm_enhancements import email_capture
+
+		user, thread_id = self.get("captured_by"), self.get("gmail_thread_id")
+		if user and thread_id:
+			email_capture.stop_watching({"user": user, "gmail_thread_id": thread_id})
+		email_capture.withdraw([self.get("message_id")])
 		if self.communication and frappe.db.exists("Communication", self.communication):
 			frappe.delete_doc(
 				"Communication",

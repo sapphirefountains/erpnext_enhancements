@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The campaign's own record of who it has sent to: one Campaign Recipient row per email (v1.927.0).
+"""The campaign's own record of who it has sent to: one Campaign Recipient row per email (v1.931.0).
 
 **The Email Queue cannot be that record.** frappe deletes Email Queue rows after 30 days (its
 ``"Email Queue": 30`` log setting), so a campaign that worked out "who is left" from the queue would

@@ -41,6 +41,7 @@ Things this module is careful about:
 Indentation is tabs, the ``.editorconfig`` default for a new file.
 """
 
+import hashlib
 import html
 import re
 from email.utils import getaddresses
@@ -347,6 +348,106 @@ def pick_target(candidates, matched_contacts=(), thread_target=None, explicit=No
 				"choices": choices,
 			}
 	return {"target": None, "how": "none", "choices": choices}
+
+
+# --- the record picker (v1.927.0) ----------------------------------------------------------------
+
+#: What the add-on's record picker can list. ``all`` is every kind at once.
+RECORD_KINDS = ("all", "opportunity", "project", "service", "event")
+#: Service jobs and Events are Projects told apart by their Project Type, never by the SRV-/EVT-
+#: prefix: the type is what the naming rules key on (``project_enhancements/job_prefixes.py``).
+PROJECT_TYPE_KINDS = {"Service": "service", "Events": "event"}
+#: Longest search text the picker reads.
+SEARCH_LIMIT = 60
+
+
+def record_kind(doctype, project_type=None):
+	"""``opportunity``, ``service``, ``event`` or ``project`` for a record, or None."""
+	if doctype == "Opportunity":
+		return "opportunity"
+	if doctype == "Project":
+		return PROJECT_TYPE_KINDS.get(str(project_type or "").strip(), "project")
+	return None
+
+
+def clean_search(query):
+	"""The picker's search text: lowercased, with its spaces tidied, at most :data:`SEARCH_LIMIT`
+	characters. ``""`` for no search."""
+	return " ".join(str(query or "").split())[:SEARCH_LIMIT].lower()
+
+
+def matches_search(record, query):
+	"""Whether every word of ``query`` (already :func:`clean_search`-ed) is in the record's number,
+	title, former number or the Opportunity it was reached through. Compared in Python, so a
+	trailing space or a LIKE wildcard in either side means nothing special."""
+	if not query:
+		return True
+	text = " ".join(str(record.get(k) or "") for k in ("name", "title", "former_name", "via")).lower()
+	return all(word in text for word in query.split())
+
+
+def picker_listing(records, kind, query="", include_closed=False, limit=25):
+	"""One page of the record picker: the records of ``kind`` matching ``query``, open ones first,
+	each group newest first, closed ones only when ``include_closed``.
+
+	``records`` are dicts with ``doctype``, ``name``, ``status``, ``title``, ``project_type``,
+	``modified`` and optionally ``former_name`` and ``via``. Returns ``items`` (at most ``limit``),
+	``more`` (whether the search should be narrowed) and how many open and closed records match, so
+	the panel can say that closed ones exist without listing them."""
+	wanted = [
+		r
+		for r in records
+		if (kind == "all" or record_kind(r.get("doctype"), r.get("project_type")) == kind)
+		and matches_search(r, query)
+	]
+	wanted.sort(key=lambda r: str(r.get("modified") or ""), reverse=True)
+	open_ones = [r for r in wanted if is_open(r)]
+	closed = [r for r in wanted if not is_open(r)]
+	pool = open_ones + (closed if include_closed else [])
+	return {
+		"items": pool[:limit],
+		"more": len(pool) > limit,
+		"open_count": len(open_ones),
+		"closed_count": len(closed),
+	}
+
+
+# --- keeping a thread logged (v1.928.0) -------------------------------------------------------
+
+#: Threads one person may keep logged at once. The home card lists them all, each with its Stop.
+MAX_WATCHES = 50
+
+#: Kept-logged threads one hourly run checks (v1.929.0): the least recently checked first, so 50
+#: threads take three runs. A run also stops at its time budget in the add-on.
+WATCH_RUN_CAP = 20
+
+#: A Gmail thread ID the hourly check may be asked to read (v1.929.0): sixteen lowercase hex digits,
+#: which every Gmail thread ID since 2004 is. The add-on applies the same pattern. Matched with
+#: ``fullmatch``: ``match`` with ``$`` also accepts a trailing newline.
+HOURLY_THREAD_ID = re.compile(r"[0-9a-f]{16}")
+
+
+def hourly_thread_ids(value):
+	"""The add-on's own list of threads its person allowed the hourly check to read, cleaned: only
+	Gmail thread IDs, each once, at most ``MAX_WATCHES``. Anything else is dropped, not refused: the
+	list is the add-on's, written by the person's own Keep logging clicks, and ERPNext only narrows it."""
+	if not isinstance(value, (list, tuple)):
+		return []
+	out = []
+	for item in value:
+		if isinstance(item, str) and HOURLY_THREAD_ID.fullmatch(item) and item not in out:
+			out.append(item)
+			if len(out) >= MAX_WATCHES:
+				break
+	return out
+
+
+def watch_name(user, thread_id):
+	"""A Watched Email Thread's name: ``WET-`` and 20 hex characters of a SHA-256 of the person and the
+	Gmail thread. So one person holds one row per thread, however often they ask. Gmail thread IDs
+	belong to one mailbox, so two colleagues on the same conversation hold a row each anyway."""
+	key = str(user or "").strip().lower() + "|" + str(thread_id or "").strip()
+	return "WET-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:20]
 
 
 # --- message content ---------------------------------------------------------------------------
