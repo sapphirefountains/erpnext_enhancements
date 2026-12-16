@@ -2,7 +2,7 @@
 
 Marketing email from ERPNext, on the newsletter app's **Newsletter**, with consent, one-click
 unsubscribe, paced sending and a second person's approval. Option M1 of
-[`email-templates-plan.md`](email-templates-plan.md), part 1 (v1.927.0), with audience (a): people
+[`email-templates-plan.md`](email-templates-plan.md), part 1 (v1.931.0), with audience (a): people
 the company already does business with, opt-out. Picked by the operations manager on 2026-12-15.
 
 **Nothing sends until three things are true:** Marketing Email Settings has *Send campaigns* on

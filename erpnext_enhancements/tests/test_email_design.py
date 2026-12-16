@@ -536,7 +536,7 @@ def _render_shell(**context):
 
 
 def test_a_campaign_footer_says_what_it_is_and_how_to_leave():
-	"""A campaign email (v1.927.0, ``wrap(campaign=...)``) carries what CAN-SPAM asks of every
+	"""A campaign email (v1.931.0, ``wrap(campaign=...)``) carries what CAN-SPAM asks of every
 	commercial email: the advertisement notice, the postal address and a working Unsubscribe link,
 	which replaces "Automated notification". The link opts out of frappe's link rule like every
 	other anchor here, and the values are escaped: the URL holds an ``&``."""

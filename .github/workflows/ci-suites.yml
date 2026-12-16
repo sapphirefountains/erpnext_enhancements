@@ -2806,7 +2806,7 @@ jobs:
       # Suppliers have no address, so anything broader is wallpaper.
       - name: Customer/Supplier quick entry (dialog fields, industry rule, routing, banner)
         run: node scripts/test_party_quick_entry.js
-      # v1.927.0 -- email campaigns on the Newsletter: consent read from every address field and
+      # v1.931.0 -- email campaigns on the Newsletter: consent read from every address field and
       # never written to frappe's global Email Unsubscribe; the signed unsubscribe links and the two
       # guest endpoints refusing an altered one before any write; List-Unsubscribe written unfolded on
       # the flagged one-recipient email only; the paced job re-checking consent and approval, holding to

@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.927.0] - 2026-12-15
+## [1.931.0] - 2026-12-15
 
 Marketing email campaigns from ERPNext, part 1 of the operations manager's picks in
 `docs/email-templates-plan.md` (option M1, audience (a): people the company already does business with,

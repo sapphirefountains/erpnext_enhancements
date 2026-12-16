@@ -6,7 +6,7 @@ Several standalone web pages live here, separate from the heavy desk app:
 - the **Wall Display** at **`/wall`** — read-only project/TV dashboard, chrome-free (see below);
 - the **traveler itinerary** at **`/itinerary`** — chrome-free, and since v1.549.0 a home-screen app that still opens offline, with its own service worker scoped to `/itinerary` (see [its section below](#itinerary--traveler-itinerary-page));
 - the **travel guidelines** at **`/travel_guidelines`** — the company travel policy document, login-gated, standard website chrome (`travel_guidelines.py` + `.html`; static content with "In the system" callouts mapping each policy rule to the Travel Management flows). Linked from the Travel workspace shortcut, the `/itinerary` footer, and the trip-booked/traveler-added emails.
-- the **email preferences page** at **`/email-preferences`** (v1.927.0) — public, opened from the
+- the **email preferences page** at **`/email-preferences`** (v1.931.0) — public, opened from the
   Unsubscribe link in a campaign email's footer (`email_preferences.py` + `email-preferences.html`).
   Opening it changes nothing, because mail filters open every link to scan it; its one button
   POSTs to `marketing/email_campaigns/unsubscribe.confirm`. The link's signature is the only
