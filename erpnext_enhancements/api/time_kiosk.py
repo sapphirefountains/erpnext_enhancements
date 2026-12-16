@@ -379,7 +379,7 @@ def _pause_log_closed(raw, resumed_at):
 
 def _pause_windows(raw):
     """``pause_log`` as ``[(paused_at, resumed_at or None), ...]`` datetimes, for tracking health:
-    a break is not a gap in the trail (v1.930.2). An unreadable entry is skipped, and an interval
+    a break is not a gap in the trail (v1.930.1). An unreadable entry is skipped, and an interval
     with no log (paused before v1.912.0) is scored as before, from start to end."""
     windows = []
     for paused_at, resumed_at in _pause_log_entries(raw):
@@ -2633,7 +2633,7 @@ def _describe_group(meta, points, from_dt, to_dt, now, settings_inputs):
     else:
         start, end = from_dt, to_dt
     window_start, window_end = max(start, from_dt), min(end, to_dt)
-    # A break is not a gap (v1.930.2): the timeline draws no dashed segment across it.
+    # A break is not a gap (v1.930.1): the timeline draws no dashed segment across it.
     pauses = _pause_windows(meta.get("pause_log")) if meta else None
 
     stored = bool(meta) and meta.get("end_time") and meta.get("tracking_health") not in (None, "", "Pending")

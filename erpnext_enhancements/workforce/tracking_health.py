@@ -30,7 +30,7 @@ Definitions, stated once
 * **Pause** — a stretch the person paused the interval: a break. Nothing is expected then
   (neither the kiosk nor the Kremio app records a fix on a break), so a pause is never a
   gap and its minutes are not part of the span that coverage is measured on
-  (``active_spans``, v1.930.2). Before that, a one-hour lunch scored a fully tracked
+  (``active_spans``, v1.930.1). Before that, a one-hour lunch scored a fully tracked
   shift as ``Gaps`` at 55 %. Gaps are found within each working stretch, with the
   pause's ends as boundaries, so the minutes after a resume until the first fix still count.
 * **Coverage** — the working time (the span minus its pauses) minus its gaps, as a

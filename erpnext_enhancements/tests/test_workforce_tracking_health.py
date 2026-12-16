@@ -227,7 +227,7 @@ class TestAsDatetime(unittest.TestCase):
 
 
 class TestPauses(unittest.TestCase):
-    """v1.930.2: a break is not a gap. Nothing records a fix on a break, so a shift with a lunch
+    """v1.930.1: a break is not a gap. Nothing records a fix on a break, so a shift with a lunch
     scored "Gaps" whatever the trail did (a fully tracked two-hour morning, a 100-minute break and
     a clock-out read 55 %)."""
 

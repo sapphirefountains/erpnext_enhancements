@@ -231,7 +231,7 @@ phone stopped reporting and the trail for that stretch is unknown, not stationar
 silent stretch counts, including a leading one (phone woke up an hour in) and a trailing
 one. A **pause** (a break) is neither: nothing records a fix on a break, so its minutes are
 left out and each working stretch is searched for gaps on its own (`active_spans`, from the
-interval's `pause_log`, v1.930.2). **Coverage** is the working time minus its gaps; **health** is `Off` (tracking disabled
+interval's `pause_log`, v1.930.1). **Coverage** is the working time minus its gaps; **health** is `Off` (tracking disabled
 site-wide), `None` (no fixes), `Good` (≥ 90 %) or `Gaps`. Also here: `detect_stops` (a run
 of fixes within 40 m of its own centroid for ≥ 5 min — the centroid is re-checked against
 every member so a run cannot creep across a car park), `path_distance_m`, `dwell_minutes`
