@@ -7,6 +7,177 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.933.0] - 2026-12-16
+
+The email editor: a Desk page where the person who maintains the email templates changes a personal
+template's or a campaign's words and pictures without touching HTML, as the operations manager asked.
+`/desk/email-editor`, or **Edit in the email editor** on the Email Template and Newsletter forms. See
+`docs/email-editor.md`.
+
+### Added
+- **The `email-editor` Desk page** (`marketing/page/email_editor/`). A personal or library template is
+  drawn as a letter in Gmail's type; a campaign inside its shell (`email_style.wrap`), exactly as it is
+  sent. The body is edited with the browser's own `contenteditable`, in an iframe sandboxed without
+  scripts. Placeholders are chips that say what they are in words ("Their first name", "If Valid till ▸",
+  "Button: BOOK A VISIT") and cannot be typed into. Insert offers placeholders from a short list, a
+  button (campaigns) or a readable field of the template's record (personal templates). Pictures
+  (campaigns) are uploaded, inserted or replaced in place, with a description. Preview renders the
+  unsaved change for the person (a campaign) or against a record they pick (a personal template).
+  Unsaved changes stay in the page across Desk navigation, and closing the tab asks first.
+- **`api/email_editor.py`**: `catalogue`, `load` (GET) and `check`, `make_chip`, `preview`, `save`,
+  `upload_image` (POST).
+  - The record is checked DocType, then existence, then its own permission.
+  - `save` is the record's own `doc.save()` as the person. It is refused when someone saved after the
+    template was opened, and rolled back when the save changed a placeholder.
+  - `preview` is the real send path: `sending.render_for`, as *Send a test to me* renders, and
+    `addon_templates.render_record`, the Gmail add-on's own render. It saves and sends nothing.
+- **`email_markup.py`** (pure, no frappe): a template's source to the editor's markup and back. Each
+  Jinja construct travels as a chip carrying it in base64, or as a private-use token inside an
+  attribute. Tags are tidied before the constructs go back in, so nothing done to the HTML can reach
+  inside one.
+- **`addon_templates.render_record`**: the add-on's render after its offered check, split out
+  unchanged so the editor's preview of a personal template is that exact render.
+- `tests/test_email_editor.py` (102 tests) and `scripts/test_email_editor.mjs` (47 checks, run from
+  inside that suite). CI runs it in its own pytest step at the end of `unit-tests-2` in
+  `.github/workflows/ci-suites.yml`, not `ci.yml`, which is at GitHub's 500 KB workflow-file limit.
+
+### Why it works the way it does
+- **No editor library.** Quill, ProseMirror and TinyMCE rebuild HTML into a document model of their
+  own, and email HTML (tables, inline styles, MSO conditional comments) does not survive the trip. The
+  page is plain JavaScript (37 KB) with no dependency and no new Python package.
+- **A template is never changed behind the person's back.** Some templates open read-only, saying
+  why: a placeholder between a table's rows, inside a tag, or in a style block, all places a browser
+  moves it. When a template opens, the browser's own version is sent straight back (`check`), and
+  one that would not turn back into the stored template opens read-only too.
+  `tests/data/email_editor_browser_round_trip.json` is what Chromium wrote back for all 20 starter and
+  personal templates, in the page's own sandboxed frame, and each comes back byte for byte. The four
+  personal templates were recorded again (Chromium 156, 2026-12-15) after #1631 moved the sign-off
+  into the closing paragraph after a `<br>`.
+- **frappe 16.63.2 cleans every Text Editor and HTML Editor field on save, inside placeholders too**
+  (`BaseDocument._sanitize_content`): `{% if a > 1 %}` saved into an Email Template's `response`
+  becomes `{% if a &gt; 1 %}`. The editor writes the strings it makes with `\u003c`-style escapes
+  (`jinja_string`), which Jinja reads back as the characters. It refuses a placeholder the cleaner would
+  rewrite, and compares the placeholders after the save.
+- **A browser writes every attribute in double quotes**, so `title='{{ "a" }}'` came back with the
+  placeholder ending the attribute early. Found in the real-browser run; `to_source` now re-quotes the
+  value with the mark the placeholder does not use.
+- **Jinja's own lexer cannot locate the placeholders**: it drops the whitespace around `{{-`, so its
+  tokens do not add back up to the source. `email_markup.constructs` scans the source itself.
+- **What a person types is words.** Text with `{{`, `{%` or `{#` is refused rather than saved as code.
+  Likewise a placeholder the editor did not offer: a chip pasted from another page carries whatever code
+  its `data-ee` holds. The page lets in only this template's own chips, and the server refuses the rest.
+- **Uploaded pictures are public**, because an email client fetches them signed out. Nothing else is
+  made public by the editor, and each picture is re-encoded:
+  - the location, comment and XMP are dropped, since Pillow writes some of what it read back out;
+  - it is turned upright and shrunk to at most 1600 px;
+  - it gets a generated name.
+
+  It does not use frappe's FileUploader, which shrinks files over 200 KB to 1024×768 and keeps their
+  metadata.
+
+### Review fixes before merge
+- **The preview now checks the subject the same way as the body.** A placeholder the posted subject
+  adds must be one the editor offers, and the subject must read as a template, before Preview renders
+  it or Save stores it.
+- **A JPG holding a second picture was refused as "not JPG".** Pillow names such a file MPO (many
+  phone and camera photos are); it is now a JPG, and only its first picture is kept.
+- **A GIF was published as uploaded.** It is now written again from its frames, keeping their timing
+  and looping, so a comment, an XMP block or bytes after its end no longer reach the public file. An
+  animation whose frames together pass 200 million pixels is refused.
+- **A picture past Pillow's safety limit** is refused as too large rather than failing the request.
+- **A chip that cannot be drawn no longer opens an error dialog.** `frappe.render_template` queues
+  its message before it raises; `_draw` takes it back out.
+- **Save with nothing changed writes nothing**, so it cannot take back a campaign's approval.
+
+### Re-review fixes before merge
+- **A subject or body that looks like a file name is refused** on Save and Preview. frappe 16.63.2's
+  `render_template` takes one line ending in `.html`, `.txt` and seven other template endings for the
+  name of a file, whatever `is_path` says, so it would not have been sent as written.
+- **A GIF is counted frame by frame.** A later frame can make a GIF's picture larger than the size it
+  declared when it was opened (Pillow 12.3 and 13.0), and every frame kept is the whole picture. Each
+  frame is now counted at the size it is read, the budget for all frames together is 30 million
+  pixels, and Pillow's own safety limit on a later frame is refused as too large rather than failing
+  the request.
+- **A stored subject with odd spacing inside a placeholder is no longer refused unchanged.** Spaces
+  are tidied between placeholders only.
+- **The server's save writes nothing when nothing changed**, as the page already did: a request from
+  elsewhere made a new version and a new `modified`.
+- **The Newsletter form keeps to two loose buttons.** With Edit in the email editor added beside the
+  campaign's Approve and Stop sending, the toolbar check (`scripts/test_form_toolbar.mjs`) counted
+  three. Approve shows only in Draft and Stop sending only while Sending, so the check now counts that
+  pair as one, as it does for other forms whose buttons belong to different states.
+
+### Second re-review fixes before merge
+- **CI runs this suite.** Its pytest step, with Pillow and nh3 at frappe 16.63.2's pins, is the last in
+  `unit-tests-2` in `.github/workflows/ci-suites.yml`, and `tests/test_suites_are_in_ci.py` no longer
+  lets it be absent. The node harness runs from inside it.
+- **A GIF is measured from its own block headers before Pillow reads a frame.** Pillow sets aside the
+  memory for a frame, including the buffer that clears the frame's area, when it moves to that frame
+  and before the frame's size can be checked: a GIF of under 100 bytes that declared a 13,300 by 13,300
+  frame took hundreds of megabytes on Pillow 13.0 before the old check refused it. `_gif_canvases`
+  walks the blocks as Pillow 13.0's `GifImageFile._seek` does, and a test holds its answer to Pillow's,
+  frame by frame. A GIF is now also refused past 300 frames: a 3 MB GIF of 1 by 1 frames held 125,000,
+  and reading them took seconds.
+- **A GIF that plays too long is shortened, not an error.** Pillow joins unchanged frames that follow
+  each other and adds up their delays into a two-byte field; two identical frames of the longest delay
+  overflowed it, and the save raised past every handler. The total is capped at 655,350 ms, about 11
+  minutes, in proportion, and an overflow is refused in words if one ever gets past the cap.
+- **Preview checks the stored subject** against the file-name rule when the page posts none: a
+  letter's subject is rendered through `get_formatted_email` as it stands.
+
+### Third re-review fixes before merge
+- **The GIF measuring reads the bytes exactly as Pillow does.** It had stopped at a NETSCAPE2.0
+  block's terminator; on the first frame Pillow reads one more sub-block after that block whatever it
+  is, so a block with no loop count makes Pillow read the next bytes as a sub-block. A GIF of under
+  300 bytes built that way showed the measuring no frames and Pillow two, the second 13,300 by 13,300,
+  and took hundreds of megabytes before anything refused it. `_gif_canvases` is now a line-for-line
+  copy of Pillow 13.0's `_open` and `_seek` (12.3 reads frames the same way), and the test that holds
+  the two together covers that shape and an extension whose first sub-block is empty.
+- **Pillow's own count must match.** `_gif_again` refuses a GIF whose `n_frames`, which Pillow counts
+  without decoding, differs from the measured count, before any frame after the first is read.
+- **A GIF whose bytes end inside a frame is refused in words.** Pillow raised `IndexError` reading
+  one, which reached the person as a server error.
+
+### Fourth re-review fixes before merge
+- **GIFs are refused on a Pillow release the measuring was not checked against** (`GIF_PILLOW`: 12.3
+  and 13.0). frappe's updates can move Pillow, and a release that finds frames differently would let a
+  GIF past the measuring that Pillow then reads as larger. The person uploading is told to use a JPG or
+  PNG and to tell whoever looks after ERPNext; adding a release means reading its GIF plugin and running
+  the editor's tests on it. A test holds the Pillow that CI installs to the list.
+
+### Fifth re-review fixes before merge
+- **The test that holds CI's Pillow to `GIF_PILLOW` reads the editor's own step.** It took the first
+  `Pillow~=` in `ci-suites.yml`, which is another suite's 12.3.0 pin, so it passed whatever the editor
+  step installed. It now finds the one step that runs `test_email_editor.py` and reads that step's
+  single pin; with that pin changed to 13.1.0 it fails.
+
+### Re-approval (sixth round, from #1630)
+- **A campaign paused for a new approval, or approved again to resume, opens read-only.** 1.932.0 added
+  the Paused status: a sending campaign whose approval no longer holds stops queueing until it is
+  approved again and resumed, and its content stays fixed because some people already have it. The
+  editor locked by a list of statuses (`FIXED_CAMPAIGN`: Sending, Sent, Stopped), which would have opened
+  both for editing and then failed at the save with the Newsletter's own refusal. It now asks the
+  campaign rule itself (`rules.started`), and says "has started sending" for an approved one waiting to
+  resume. The "saving takes the approval back" note shows only for an approval not yet started.
+- **The Newsletter toolbar pair**: Approve shows in Draft or Paused, and Stop sending is a loose button
+  only while Sending (under *Send* when Paused), so the two still never show loose together.
+
+### Seventh-round review fix
+- **Edit in the email editor shows only to someone who can change the record** (`frm.has_perm("write")`).
+  The page is open to every Desk user, and for anyone who could only read the template or campaign the
+  button led to a read-only page. Saving is checked against the same permission on the server, so
+  this tidies the toolbar and grants or removes no access. Two node checks cover it, and both fail on
+  the previous script.
+
+### Notes
+- **Who can save is the record's permission.** The page is open to every Desk user. On prod, an Email
+  Template is written by System Manager, Agent and Agent Manager, and a Newsletter by Newsletter
+  Manager. Giving the template maintainer one of those is the operations manager's step, not part of
+  this change.
+- Not run on a bench. No email was sent and nothing was written to prod.
+- Built on #1630 (1.932.0) and #1629 (1.931.0), whose campaign layout the editor edits, and on #1631
+  (1.926.0); all three are in main.
+
 ## [1.932.0] - 2026-12-16
 
 Marketing email campaigns, part 2: who a campaign goes to, and what its emails did. A saved

@@ -151,7 +151,10 @@ doctype_js = {
 	# v1.931.0 -- email campaigns: the Newsletter form's campaign headline and its Approve, Stop and
 	# "Send a test to me" buttons (marketing/email_campaigns/newsletter.py has the rules). v1.932.0 adds
 	# Resume sending, for a campaign paused until it is approved again.
-	"Newsletter": ["public/js/email_campaigns/newsletter_campaign.js"],
+	# v1.933.0 -- the email editor: "Edit in the email editor" on the Newsletter and Email Template forms
+	# opens the email-editor Desk page (marketing/page/email_editor; api/email_editor.py has the rules).
+	"Newsletter": ["public/js/email_campaigns/newsletter_campaign.js", "public/js/email_editor_link.js"],
+	"Email Template": ["public/js/email_editor_link.js"],
 	# v1.889.0 -- the Quotes overview: View > Quotations on an Estimate opens the deal's quotations in a
 	# dialog. Its own file beside the form script (the doctype-folder estimate.js, the lines editor's), which
 	# it does not touch. The Opportunity and Project forms get the same panel as a section (below).

@@ -211,7 +211,14 @@ def render_template(user, choice=None, template=None, doctype=None, name=None, s
 	doc.check_permission("read")
 	if not offered({"name": doc.name, "use_html": doc.use_html}):
 		raise capture.CaptureRefused("bad_request", _("That template is not offered in Gmail."))
+	return render_record(doc, user, doctype, name, sign_off)
 
+
+def render_record(doc, user, doctype=None, name=None, sign_off=None):
+	"""``doc``, an Email Template (saved, or changed in memory by the email editor's preview), rendered
+	against one record as ``user``: the second half of ``render_template``, after the template's own
+	checks. The record must fit the template and be readable, and reaches the template only through
+	``merge_fields``."""
 	reference = doc.reference_doctype
 	context = {}
 	if doctype or name:

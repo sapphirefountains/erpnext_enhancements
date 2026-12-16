@@ -1,0 +1,30 @@
+/* Email editor (v1.933.0). Every selector under .eed- : a Desk Page's stylesheet is global once loaded. */
+.eed-app { max-width: 1100px; margin: 0 auto; padding: 8px 0 40px; }
+.eed-loading, .eed-empty { color: var(--text-muted); padding: 24px 4px; }
+.eed-intro { color: var(--text-muted); max-width: 720px; }
+.eed-search { max-width: 420px; margin: 10px 0 18px; }
+.eed-list h4 { margin: 22px 0 8px; }
+.eed-rows { border: 1px solid var(--border-color); border-radius: var(--border-radius-md); overflow: hidden; }
+.eed-row { display: flex; gap: 12px; align-items: baseline; padding: 9px 14px; border-top: 1px solid var(--border-color); color: var(--text-color); text-decoration: none; }
+.eed-row:first-child { border-top: 0; }
+.eed-row:hover { background: var(--fg-hover-color); text-decoration: none; }
+.eed-row-name { font-weight: 600; min-width: 260px; }
+.eed-row-sub { color: var(--text-muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eed-pill { font-size: 11px; padding: 1px 8px; border-radius: 9px; background: var(--bg-light-gray); color: var(--text-muted); white-space: nowrap; }
+.eed-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 10px; }
+.eed-kind { color: var(--text-muted); }
+.eed-modes { display: inline-flex; gap: 4px; margin-left: auto; }
+.eed-notice { padding: 8px 12px; border-radius: var(--border-radius-md); margin: 6px 0; font-size: 13px; }
+.eed-bad { background: var(--bg-red); color: var(--text-on-red); }
+.eed-warn { background: var(--bg-orange); color: var(--text-on-orange); }
+.eed-info { background: var(--bg-blue); color: var(--text-on-blue); }
+.eed-subject-row { display: block; font-weight: 600; margin: 10px 0; }
+.eed-subject-row .eed-subject { font-weight: 400; margin-top: 4px; }
+.eed-tools, .eed-preview-bar { position: sticky; top: var(--navbar-height, 48px); z-index: 3; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px; margin-bottom: 8px; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: var(--border-radius-md); }
+.eed-tools .eed-block, .eed-preview-bar select { width: auto; }
+.eed-preview-bar .eed-rec-link { min-width: 240px; }
+.eed-preview-bar .eed-rec-link .frappe-control { margin-bottom: 0; }
+.eed-preview-as { color: var(--text-muted); }
+.eed-stage { border: 1px solid var(--border-color); border-radius: var(--border-radius-md); background: #ffffff; overflow: hidden; }
+.eed-frame, .eed-preview { display: block; width: 100%; min-height: 240px; border: 0; background: #ffffff; }
+.eed-frame[hidden], .eed-preview[hidden], .eed-tools[hidden], .eed-preview-bar[hidden] { display: none; }
