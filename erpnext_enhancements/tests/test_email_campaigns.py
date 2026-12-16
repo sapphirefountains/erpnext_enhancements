@@ -231,8 +231,10 @@ def test_a_campaign_sends_only_when_approved_unchanged_and_switched_on(rules):
 	assert rules.send_problems(changed, True)
 	assert rules.approval_stale(changed)
 	assert not rules.approval_stale(doc)
-	assert rules.send_problems(dict(doc, email_sent=1), True)
+	assert rules.send_problems(dict(doc, email_sent=1, custom_campaign_status="Draft"), True)
 	assert rules.send_problems(dict(doc, custom_campaign_status="Sending"), True)
+	# Approved once it has started is a paused campaign approved again: Start sending resumes it.
+	assert rules.send_problems(dict(doc, email_sent=1), True) == []
 
 
 def test_ordinary_saves_cannot_touch_the_campaign_fields(rules):
@@ -465,6 +467,7 @@ class FakeDB:
 		self.deleted = []
 		self.commits = 0
 		self.rollbacks = 0
+		self.defaults = {}
 
 	def has_column(self, doctype, column):
 		if doctype not in self.columns:
@@ -708,6 +711,9 @@ class FakeDB:
 	def exists(self, doctype, name):
 		return any(r["name"] == name for r in self.tables.get(doctype, []))
 
+	def get_default(self, key):
+		return self.defaults.get(key)
+
 	def bulk_insert(self, doctype, fields, values, ignore_duplicates=False, **k):
 		self.tables[doctype] += [dict(zip(fields, row, strict=True)) for row in values]
 
@@ -754,7 +760,20 @@ class FakeDoc:
 		self.comments.append(text)
 
 	def get_recipients(self):
-		return list(self.__dict__.get("recipients", []))
+		"""A ``recipients`` list when the test gives one; else, as the newsletter app reads them, the
+		subscribed members of the campaign's Email Groups."""
+		if "recipients" in self.__dict__:
+			return list(self.__dict__["recipients"] or [])
+		import frappe
+
+		groups = {row.get("email_group") for row in self.__dict__.get("email_group") or []}
+		return sorted(
+			{
+				r["email"]
+				for r in frappe.db.tables["Email Group Member"]
+				if r.get("email_group") in groups and not r.get("unsubscribed")
+			}
+		)
 
 	def get_newsletter_attachments(self):
 		return [{"file_url": row["attachment"]} for row in self.__dict__.get("attachments", [])]
@@ -946,6 +965,12 @@ def install_email_style_stub():
 	style = types.ModuleType("erpnext_enhancements.email_style")
 	style.calls = []
 	style.broken = False
+	# The shell's own words, and the deploy token the real logo URL carries (it changes on every deploy).
+	style.shell = "<html>"
+	style.deploy = "deploy-1"
+
+	def logo_url():
+		return f"https://erp.example.com/assets/logo.png?v={style.deploy}"
 
 	def wrap(body_html, **kwargs):
 		style.calls.append(kwargs)
@@ -953,9 +978,10 @@ def install_email_style_stub():
 			return body_html  # what the real wrap returns when rendering fails
 		campaign = kwargs.get("campaign") or {}
 		footer = f'<p>{html.escape(campaign.get("notice") or "")}</p><a href="{html.escape(campaign.get("unsubscribe_url") or "")}">Unsubscribe</a>'
-		return f"<html>{body_html}{footer}</html>"
+		return f'{style.shell}<img src="{logo_url()}">{body_html}{footer}</html>'
 
 	style.wrap = wrap
+	style.logo_url = logo_url
 	sys.modules["erpnext_enhancements.email_style"] = style
 	import erpnext_enhancements
 
@@ -1485,10 +1511,15 @@ def _approved(env, **extra):
 		subject="News for {{ first_name or 'you' }}",
 	)
 	values.update(extra)
-	# Stamped as the approve action stamps it: with the recipe of each audience it sends to.
+	if values.get("recipients") is None:
+		values.pop("recipients", None)  # read from its Email Groups' members
+	# Stamped as the approve action stamps it: with the recipe of each audience it sends to, how its
+	# email is put together, and the people it would go to then.
 	values["custom_approval_hash"] = env.rules.approval_hash(env.audiences.reviewed(values))
 	doc = FakeDoc(**values)
 	env.frappe.docs["NEWS-1"] = doc
+	if "custom_approved_people" not in extra:
+		doc.custom_approved_people = env.rules.people_text(env.sending.outstanding(doc)[0])
 	return doc
 
 
@@ -1535,8 +1566,10 @@ def test_start_needs_an_approval_and_someone_to_send_to(env):
 		env.sending.start(draft)
 	doc = _approved(env)
 	doc.subject = "Changed after approval"
-	with pytest.raises(ValidationError):
-		env.sending.start(doc)
+	# Not refused with the approval left standing: it is taken back, and says why.
+	assert env.sending.start(doc) is doc
+	assert doc.custom_campaign_status == "Draft" and doc.custom_approval_hash is None
+	assert doc.custom_reapproval_reason == env.rules.APPROVAL_PARTS["content"]
 	_settings(env, enabled=0)
 	with pytest.raises(ValidationError):
 		env.sending.start(_approved(env))
@@ -1575,15 +1608,16 @@ def test_start_checks_the_campaign_as_stored_under_its_lock_not_the_callers_copy
 	assert stored.custom_campaign_status == "Sending"
 
 
-def test_a_sending_campaign_whose_content_moved_is_stopped_before_anything_goes(env):
+def test_a_sending_campaign_whose_content_moved_is_paused_before_anything_goes(env):
 	_people(env.db)
 	_settings(env)
-	doc = _approved(env, custom_campaign_status="Sending")
+	doc = _approved(env, custom_campaign_status="Sending", email_sent=1)
 	doc.message = "<p>Changed by a path that skipped validate</p>"
 	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
 	assert env.frappe.sent == [] and env.db.tables["Campaign Recipient"] == []
-	assert doc.custom_campaign_status == "Stopped"
-	assert "no longer matches what was approved" in doc.custom_stopped_reason
+	assert doc.custom_campaign_status == "Paused", "for a new approval, not stopped for good"
+	assert doc.custom_reapproval_reason == env.rules.APPROVAL_PARTS["content"]
+	assert (doc.custom_approved_by, doc.custom_approval_hash, doc.custom_approved_people) == (None,) * 3
 
 
 def test_a_run_skips_an_address_refused_in_another_list(env):
@@ -1826,7 +1860,7 @@ def test_a_campaign_does_not_start_from_an_account_that_copies_every_email(env, 
 	doc = _approved(env)
 	with pytest.raises(ValidationError, match="Always BCC"):
 		env.sending.start(doc)
-	assert asked == [("The team <team@example.com>", "Newsletter")], "the account frappe would pick"
+	assert set(asked) == {("The team <team@example.com>", "Newsletter")}, "the account frappe would pick"
 	assert doc.custom_campaign_status == "Approved" and doc.db_sets == []
 	_email_account(monkeypatch, "  ")
 	env.sending.start(doc)
@@ -1907,7 +1941,9 @@ def _browser(env, monkeypatch, value=True):
 
 def test_approval_reads_the_saved_campaign_not_the_forms_copy(env, monkeypatch):
 	_browser(env, monkeypatch)
-	saved = _campaign(modified="2026-12-15 09:00:00", modified_by="editor@example.com")
+	saved = _campaign(
+		modified="2026-12-15 09:00:00", modified_by="editor@example.com", recipients=["pat@example.com"]
+	)
 	env.frappe.docs["NEWS-1"] = FakeDoc(**saved)
 	env.frappe.session.user = "approver@example.com"
 	env.frappe.roles = ["Marketing Manager"]
@@ -1917,7 +1953,8 @@ def test_approval_reads_the_saved_campaign_not_the_forms_copy(env, monkeypatch):
 	stored = env.frappe.docs["NEWS-1"]
 	assert stored.custom_campaign_status == "Approved"
 	assert stored.custom_approved_by == "approver@example.com"
-	assert stored.custom_approval_hash == env.rules.approval_hash(saved)
+	assert stored.custom_approval_hash == env.rules.approval_hash(env.audiences.reviewed(saved))
+	assert stored.custom_approved_people == "pat@example.com"
 	assert posted.get("custom_campaign_status") == "Draft", "the posted copy is never what gets written"
 
 
@@ -2574,7 +2611,12 @@ def test_a_run_writes_the_row_first_and_gives_each_email_its_own_pixel(env):
 	_approved(env, custom_campaign_status="Sending")
 	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=2) == 2
 	rows = env.db.tables["Campaign Recipient"]
-	pixels = [call["campaign"]["open_url"] for call in env.style.calls]
+	# Not the sample the approval check renders, which has no pixel and no real unsubscribe link.
+	emails = [
+		c for c in env.style.calls if c["campaign"]["unsubscribe_url"] != env.sending.SAMPLE_UNSUBSCRIBE
+	]
+	assert all("open_url" not in c["campaign"] for c in env.style.calls if c not in emails)
+	pixels = [call["campaign"]["open_url"] for call in emails]
 	assert [_query(url)["r"] for url in pixels] == [row["name"] for row in rows]
 	assert len(set(pixels)) == 2
 
@@ -2914,12 +2956,13 @@ def test_the_approval_covers_the_recipe_of_each_audience_it_sends_to(env, monkey
 	audience.include_leads = 1
 	audience.leave_out_role_addresses = 0
 	assert env.rules.approval_stale(env.audiences.reviewed(doc))
-	with pytest.raises(ValidationError, match="approving again"):
-		env.sending.start(doc)
-	assert doc.custom_campaign_status == "Approved" and doc.db_sets == []
-	assert not audience.get("last_filled_on"), "refused before the refill"
-	# As approved, it starts.
+	assert env.sending.start(doc) is doc
+	assert doc.custom_campaign_status == "Draft", "the approval is taken back"
+	assert doc.custom_reapproval_reason == env.rules.APPROVAL_PARTS["audiences"]
+	assert not audience.get("last_filled_on"), "taken back before the refill"
+	# Approved as it stands, it starts.
 	audience.__dict__.update(_NARROW)
+	doc = _approved(env, email_group=[{"email_group": "Maintenance customers"}])
 	assert not env.rules.approval_stale(env.audiences.reviewed(doc))
 	env.sending.start(doc)
 	assert doc.custom_campaign_status == "Sending"
@@ -2931,21 +2974,27 @@ def test_an_audience_added_or_deleted_after_the_approval_needs_a_new_one(env, mo
 	_recipe_finds(env, monkeypatch, ["pat@example.com"])
 	doc = _approved(env, email_group=[{"email_group": "Maintenance customers"}])
 	_audience(env, email_group="Maintenance customers", **_NARROW)
-	with pytest.raises(ValidationError, match="approving again"):
-		env.sending.start(doc)
+	env.sending.start(doc)
+	assert (doc.custom_campaign_status, doc.custom_reapproval_reason) == (
+		"Draft",
+		env.rules.APPROVAL_PARTS["audiences"],
+	)
 	_unused, doc = _audience_campaign(env, monkeypatch)
 	env.db.tables["Campaign Audience"].clear()
-	with pytest.raises(ValidationError, match="approving again"):
-		env.sending.start(doc)
+	env.sending.start(doc)
+	assert (doc.custom_campaign_status, doc.custom_reapproval_reason) == (
+		"Draft",
+		env.rules.APPROVAL_PARTS["audiences"],
+	)
 
 
-def test_a_sending_campaign_stops_when_an_audience_recipe_changes(env, monkeypatch):
+def test_a_sending_campaign_pauses_when_an_audience_recipe_changes(env, monkeypatch):
 	# A fill by hand after the change would send the rest of the campaign to people nobody approved.
 	audience, doc = _audience_campaign(env, monkeypatch, status="Sending")
 	audience.include_leads = 1
 	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
-	assert env.frappe.sent == [] and doc.custom_campaign_status == "Stopped"
-	assert "an audience's recipe no longer matches" in doc.custom_stopped_reason
+	assert env.frappe.sent == [] and doc.custom_campaign_status == "Paused"
+	assert doc.custom_reapproval_reason == env.rules.APPROVAL_PARTS["audiences"]
 
 
 def test_a_save_after_an_audience_recipe_changed_takes_the_approval_back(env, monkeypatch):
@@ -3079,7 +3128,7 @@ def test_an_approver_who_adds_people_after_approving_cannot_start_it(env):
 	assert doc.custom_campaign_status == "Sending"
 
 
-def test_a_sending_campaign_stops_when_its_approver_adds_people(env):
+def test_a_sending_campaign_pauses_when_its_approver_adds_people(env):
 	_people(env.db)
 	_settings(env)
 	doc = _approved(env, custom_campaign_status="Sending", email_group=[{"email_group": "Commercial"}])
@@ -3089,8 +3138,8 @@ def test_a_sending_campaign_stops_when_its_approver_adds_people(env):
 	row["modified_by"] = " Approver@Example.com"
 	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
 	assert len(env.frappe.sent) == 1, "nothing more went out"
-	assert doc.custom_campaign_status == "Stopped"
-	assert doc.custom_stopped_reason == (
+	assert doc.custom_campaign_status == "Paused", "for someone else to approve again"
+	assert doc.custom_reapproval_reason == (
 		"its approver, approver@example.com, added or changed people in its Email Group Commercial"
 	)
 
@@ -3163,7 +3212,16 @@ def test_the_campaign_queries_read_only_the_group_asked_about(env, monkeypatch):
 	# counted, which the query's parentheses decide.
 	_audience_campaign(env, monkeypatch, status="Sent")
 	env.frappe.docs["NEWS-1"].email_sent = 1
-	for name, status, sent in (("NEWS-2", "Sending", 1), ("NEWS-3", "Draft", 0), ("NEWS-4", None, 0)):
+	for name, status, sent in (
+		("NEWS-2", "Sending", 1),
+		("NEWS-3", "Draft", 0),
+		("NEWS-4", None, 0),
+		# v1.928.0: paused for a new approval, and approved again to resume, are unfinished too.
+		("NEWS-5", "Paused", 1),
+		("NEWS-6", "Approved", 1),
+		# Sent by the newsletter app before campaigns existed: finished.
+		("NEWS-7", "Draft", 1),
+	):
 		env.frappe.docs[name] = FakeDoc(
 			name=name,
 			custom_campaign_status=status,
@@ -3172,7 +3230,7 @@ def test_the_campaign_queries_read_only_the_group_asked_about(env, monkeypatch):
 		)
 	assert env.audiences.unsent_campaigns("Maintenance customers") == []
 	assert env.audiences.sending_campaigns("Maintenance customers") == []
-	assert env.audiences.unsent_campaigns("Commercial") == ["NEWS-2", "NEWS-3", "NEWS-4"]
+	assert env.audiences.unsent_campaigns("Commercial") == ["NEWS-2", "NEWS-3", "NEWS-4", "NEWS-5", "NEWS-6"]
 	assert env.audiences.sending_campaigns("Commercial") == ["NEWS-2"]
 
 
@@ -3417,3 +3475,367 @@ def test_the_panel_and_pixel_are_wired(env):
 	assert "recipients.history" in js and 'type: "GET"' in js
 	assert "frappe.__ee_campaign_history_bound" in js, "registered once, whichever form loads it first"
 	assert '!frappe.model.can_read("Campaign Recipient")' in js, "no call for those who cannot read the log"
+
+
+# --- re-approval (v1.928.0) ----------------------------------------------------------------------
+# The operations manager's decision on the campaign PRs: any change the approver did not see takes the
+# approval back, and the campaign needs a fresh one before it can start or keep sending.
+
+
+def test_reapproval_reasons_name_what_changed_and_who_joined(rules):
+	doc = _campaign(custom_campaign_status="Approved")
+	doc[rules.AUDIENCE_RECIPES] = {"A": {"include_leads": 0}}
+	doc[rules.RENDERED] = "1" * 20
+	doc["custom_approval_hash"] = rules.approval_hash(doc)
+	assert rules.reapproval_reasons(doc) == []
+	assert rules.reapproval_reasons({**doc, rules.RENDERED: "2" * 20}) == [rules.APPROVAL_PARTS["render"]]
+	assert rules.reapproval_reasons({**doc, rules.AUDIENCE_RECIPES: {}}) == [
+		rules.APPROVAL_PARTS["audiences"]
+	]
+	# An edit to the content moves the sample email too: the edit is the one reason given.
+	edited = {**doc, "subject": "Other", rules.RENDERED: "2" * 20}
+	assert rules.reapproval_reasons(edited) == [rules.APPROVAL_PARTS["content"]]
+	assert rules.reapproval_reasons(dict(doc, custom_approval_hash=None)) == ["it has no approval on record"]
+	joined = [f"p{n:02d}@example.com" for n in range(12)]
+	conflict = "its approver, a@example.com, wrote its audience A"
+	assert rules.reapproval_reasons(doc, joined, [conflict]) == [
+		"12 people would now receive it whom the approval did not cover: "
+		+ ", ".join(joined[:10])
+		+ " and 2 more",
+		conflict,
+	]
+	assert rules.joined_reason(["x@example.com"]) == (
+		"1 person would now receive it whom the approval did not cover: x@example.com"
+	)
+	# Each part fits the fingerprint's Data field, 140 characters.
+	assert len(rules.approval_hash(doc)) <= 140
+
+
+def test_an_approval_records_exactly_who_it_covers(rules):
+	text = rules.people_text([" Pat@Example.com", "pat@example.com", "lee@example.com", "", "not an address"])
+	assert text == "lee@example.com\npat@example.com"
+	assert rules.people_of(text) == {"lee@example.com", "pat@example.com"}
+	# Leaving, unsubscribing and refusing only take people off: never a reason to approve again.
+	assert rules.joined_since_approval(["pat@example.com"], text) == []
+	assert rules.joined_since_approval(["PAT@example.com", "new@example.com"], text) == ["new@example.com"]
+	assert rules.joined_since_approval(["pat@example.com"], None) == ["pat@example.com"], "none recorded"
+	# The form's fingerprint holds the people, so a list that moves while the approver reads is refused.
+	one, two = ["pat@example.com"], ["pat@example.com", "new@example.com"]
+	assert rules.view_fingerprint("content=1", one) != rules.view_fingerprint("content=1", two)
+	assert rules.view_fingerprint("content=1", ["PAT@example.com"]) == rules.view_fingerprint(
+		"content=1", one
+	)
+
+
+def test_a_paused_campaign_is_approved_again_and_its_content_stays_fixed(rules):
+	manager = ["Marketing Manager"]
+	paused = _campaign(custom_campaign_status="Paused", email_sent=1, modified_by="editor@example.com")
+	assert rules.approval_problems(paused, "approver@example.com", manager, True, True, people=0) == []
+	draft = _campaign(modified_by="editor@example.com")
+	assert rules.approval_problems(draft, "approver@example.com", manager, True, True, people=0) == [
+		"nobody on its Email Groups can receive it yet: fill its audience, or add people to its Email "
+		"Groups, then approve it"
+	]
+	assert rules.approval_problems(draft, "approver@example.com", manager, True, True, people=1) == []
+	resume = _campaign(custom_campaign_status="Approved", email_sent=1)
+	for doc in (paused, resume):
+		assert rules.started(doc) and rules.stoppable(doc), doc["custom_campaign_status"]
+		assert rules.taken_back_status(doc) == "Paused", doc["custom_campaign_status"]
+		assert rules.edit_problem(doc, dict(doc, subject="Edited")), doc["custom_campaign_status"]
+	assert rules.edit_problem(resume, dict(resume, subject="Edited")).startswith(
+		"This campaign has started sending"
+	)
+	approved = _campaign(custom_campaign_status="Approved")
+	assert rules.taken_back_status(approved) == "Draft"
+	assert not rules.started(approved) and not rules.stoppable(approved)
+	assert not rules.stoppable(_campaign(custom_campaign_status="Sent", email_sent=1))
+
+
+def _filled_campaign(env, monkeypatch, found):
+	"""A campaign whose Email Group an audience filled, approved for the people in it then."""
+	_people(env.db)
+	_settings(env)
+	_recipe_finds(env, monkeypatch, found)
+	audience = _audience(
+		env,
+		email_group="Maintenance customers",
+		owner="author@example.com",
+		modified_by="author@example.com",
+		**_NARROW,
+	)
+	env.db.tables["Email Group"].append({"name": "Maintenance customers"})
+	env.audiences.fill(audience.name)
+	doc = _approved(
+		env,
+		recipients=None,
+		email_group=[{"email_group": "Maintenance customers"}],
+		modified="2026-12-15 09:00:00",
+		modified_by="editor@example.com",
+	)
+	return audience, doc
+
+
+def test_a_refill_that_finds_someone_new_takes_the_approval_back_and_says_who(env, monkeypatch):
+	_audience, doc = _filled_campaign(env, monkeypatch, ["pat@example.com"])
+	assert doc.custom_approved_people == "pat@example.com"
+	# After the approval, a CRM edit brings someone new into the recipe's reach.
+	_recipe_finds(env, monkeypatch, ["pat@example.com", "new@example.com"])
+	env.frappe.session.user = "approver@example.com"
+	assert env.sending.start(doc) is doc
+	reason = "1 person would now receive it whom the approval did not cover: new@example.com"
+	assert (doc.custom_campaign_status, doc.custom_reapproval_reason) == ("Draft", reason)
+	assert (doc.custom_approved_by, doc.custom_approval_hash, doc.custom_approved_people) == (None,) * 3
+	assert not doc.get("email_sent") and env.frappe.sent == []
+	assert doc.comments[-1].startswith(f"Not started, and the approval was taken back: {reason}.")
+	assert "Refilled from its audiences: 1 added and 0 removed since their last fill." in doc.comments[-1]
+	assert reason in env.frappe.messages[-1]
+	# The refill stays: the next approver sees the list as the recipe finds it now, and covers it.
+	status = env.newsletter.campaign_status("NEWS-1")
+	assert (status["status"], status["would_send"], status["reapproval_reason"]) == ("Draft", 2, reason)
+	_browser(env, monkeypatch)
+	env.frappe.roles = ["Marketing Manager"]
+	_newsletter(env, name="NEWS-1").approve_campaign(modified=doc.modified, fingerprint=status["fingerprint"])
+	assert doc.custom_approved_people == "new@example.com\npat@example.com"
+	assert doc.custom_reapproval_reason is None
+	assert (
+		doc.comments[-1]
+		== "Approved for sending by approver@example.com, to the 2 people it would go to now."
+	)
+	env.sending.start(doc)
+	assert (doc.custom_campaign_status, doc.total_recipients) == ("Sending", 2)
+	assert doc.comments[-1].endswith(
+		"Refilled from its audiences: 0 added and 0 removed since their last fill."
+	)
+
+
+def test_someone_added_mid_send_pauses_it_until_it_is_approved_again(env, monkeypatch):
+	_people(env.db)
+	_settings(env)
+	_member(env, "pat@example.com", "author@example.com")
+	_member(env, "lee@example.com", "author@example.com")
+	doc = _approved(
+		env,
+		recipients=None,
+		custom_campaign_status="Sending",
+		email_sent=1,
+		total_recipients=2,
+		email_group=[{"email_group": "Commercial"}],
+		modified="2026-12-15 09:00:00",
+		modified_by="editor@example.com",
+	)
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=1) == 1
+	# A colleague adds someone to the group by hand: nobody approved sending to them.
+	_member(env, "new@example.com", "colleague@example.com")
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
+	assert [m["recipients"] for m in env.frappe.sent] == [["lee@example.com"]]
+	reason = "1 person would now receive it whom the approval did not cover: new@example.com"
+	assert (doc.custom_campaign_status, doc.custom_reapproval_reason) == ("Paused", reason)
+	assert doc.comments[-1].startswith(f"Paused, and the approval was taken back: {reason}.")
+	# A paused campaign is not run, and does not start again without an approval.
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
+	with pytest.raises(ValidationError, match="it is Paused"):
+		env.sending.start(doc)
+	# Whoever added them cannot approve it; someone else can, for the people still to get it.
+	_browser(env, monkeypatch)
+	env.frappe.roles = ["Marketing Manager"]
+	status = env.newsletter.campaign_status("NEWS-1")
+	assert (status["status"], status["would_send"], status["reapproval_reason"]) == ("Paused", 2, reason)
+	env.frappe.session.user = "colleague@example.com"
+	with pytest.raises(ValidationError, match="added or changed people in its Email Group Commercial"):
+		_newsletter(env, name="NEWS-1").approve_campaign(
+			modified=doc.modified, fingerprint=status["fingerprint"]
+		)
+	env.frappe.session.user = "approver@example.com"
+	_newsletter(env, name="NEWS-1").approve_campaign(modified=doc.modified, fingerprint=status["fingerprint"])
+	assert doc.custom_approved_people == "new@example.com\npat@example.com"
+	assert doc.comments[-1] == (
+		"Approved again by approver@example.com, for the 2 people still to get it. Resume sending carries on."
+	)
+	# Resume sending: no refill, and the count kept whole.
+	monkeypatch.setattr(env.audiences, "refill_for", lambda *a, **k: pytest.fail("a resume never refills"))
+	env.sending.start(doc)
+	assert (doc.custom_campaign_status, doc.total_recipients) == ("Sending", 3)
+	assert (
+		doc.comments[-1] == "Sending resumed for the 2 recipients still to get it, by approver@example.com."
+	)
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 2
+	assert sorted(m["recipients"][0] for m in env.frappe.sent) == [
+		"lee@example.com",
+		"new@example.com",
+		"pat@example.com",
+	]
+
+
+def test_someone_who_agrees_after_refusing_needs_a_new_approval(env):
+	_people(env.db)
+	_settings(env)
+	lead = env.db.tables["Lead"][0]
+	lead["custom_marketing_email"] = "Unsubscribed"
+	_member(env, "pat@example.com", "author@example.com")
+	_member(env, lead["email_id"], "author@example.com")
+	doc = _approved(env, recipients=None, email_group=[{"email_group": "Commercial"}])
+	assert doc.custom_approved_people == "pat@example.com", "the approval covers who may receive it"
+	lead["custom_marketing_email"] = "Subscribed"
+	env.sending.start(doc)
+	assert (doc.custom_campaign_status, doc.custom_reapproval_reason) == (
+		"Draft",
+		"1 person would now receive it whom the approval did not cover: lee@example.com",
+	)
+
+
+def test_approval_refuses_a_list_that_moved_while_the_approver_read(env, monkeypatch):
+	_people(env.db)
+	_settings(env)
+	_browser(env, monkeypatch)
+	_member(env, "pat@example.com", "author@example.com")
+	doc = FakeDoc(
+		**_campaign(
+			modified="2026-12-15 09:00:00",
+			modified_by="editor@example.com",
+			email_group=[{"email_group": "Commercial"}],
+		)
+	)
+	env.frappe.docs["NEWS-1"] = doc
+	env.frappe.roles = ["Marketing Manager"]
+	env.frappe.session.user = "approver@example.com"
+	shown = env.newsletter.campaign_status("NEWS-1")
+	assert shown["would_send"] == 1
+	# Someone joins the group while the approver reads; the Newsletter itself is untouched.
+	_member(env, "new@example.com", "colleague@example.com")
+	with pytest.raises(ValidationError, match="changed after you opened it"):
+		_newsletter(env, name="NEWS-1").approve_campaign(
+			modified="2026-12-15 09:00:00", fingerprint=shown["fingerprint"]
+		)
+	assert doc.get("custom_campaign_status") == "Draft" and doc.db_sets == []
+	_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 09:00:00", fingerprint=_shown(env))
+	assert doc.custom_approved_people == "new@example.com\npat@example.com"
+
+
+def _account(monkeypatch, **fields):
+	"""frappe's EmailAccount.find_outgoing, answering with one account the test can change."""
+	account = {
+		"name": "Campaigns",
+		"email_id": "team@example.com",
+		"footer": "<p>Our address</p>",
+		"reply_to_addresses": [],
+		**fields,
+	}
+
+	class EmailAccount:
+		@classmethod
+		def find_outgoing(cls, match_by_email=None, match_by_doctype=None, _raise_error=False):
+			return account
+
+	leaf = types.ModuleType("frappe.email.doctype.email_account.email_account")
+	leaf.EmailAccount = EmailAccount
+	for name in ("frappe.email", "frappe.email.doctype", "frappe.email.doctype.email_account"):
+		monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+	monkeypatch.setitem(sys.modules, leaf.__name__, leaf)
+	return account
+
+
+def test_a_change_to_the_email_around_the_content_takes_the_approval_back(env, monkeypatch):
+	_people(env.db)
+	account = _account(monkeypatch)
+	render = env.rules.APPROVAL_PARTS["render"]
+
+	def as_approved():
+		_settings(env, advertisement_notice="This email is an advertisement.")
+		account.update(footer="<p>Our address</p>", always_use_account_name_as_sender_name=0)
+		account["reply_to_addresses"] = []
+		env.db.defaults.clear()
+		env.style.shell = "<html>"
+		return _approved(env)
+
+	for change in (
+		lambda: _settings(env, advertisement_notice="Something nobody approved."),
+		lambda: account.update(footer="<p>A new footer</p>"),
+		lambda: account.update(always_use_account_name_as_sender_name=1),
+		lambda: account["reply_to_addresses"].append({"_name": "Sales", "email": "sales@example.com"}),
+		lambda: env.db.defaults.update(email_footer_address="Another street"),
+		lambda: setattr(env.style, "shell", "<html><p>A redesigned letterhead</p>"),
+	):
+		doc = as_approved()
+		change()
+		env.sending.start(doc)
+		assert (doc.custom_campaign_status, doc.custom_reapproval_reason) == ("Draft", render)
+	# A deploy changes only the logo's cache-busting token: no new approval for that.
+	doc = as_approved()
+	env.style.deploy = "deploy-2"
+	env.sending.start(doc)
+	assert doc.custom_campaign_status == "Sending"
+	# Once it sends, the same kind of change pauses it before anything goes.
+	env.style.shell = "<html><p>A redesigned letterhead</p>"
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
+	assert (doc.custom_campaign_status, doc.custom_reapproval_reason) == ("Paused", render)
+	assert env.frappe.sent == []
+
+
+def test_the_sample_email_is_stable_and_never_breaks_a_save(env):
+	_settings(env)
+	env.frappe.local.message_log = []
+	real = env.frappe.render_template
+
+	def render(template, context=None, **k):
+		try:
+			return real(template, context, **k)
+		except Exception:
+			env.frappe.local.message_log.append("Jinja Template Error")  # what frappe.throw queues
+			raise
+
+	env.frappe.render_template = render
+	broken = _campaign(message="<p>{{ unclosed </p>")
+	first = env.sending.render_fingerprint(broken)
+	assert first == env.sending.render_fingerprint(broken)
+	assert env.frappe.local.message_log == [], "no red dialog over a save or a status read"
+	assert first != env.sending.render_fingerprint(_campaign())
+	# What the campaign's actions write is no part of it: printed, it would never match its approval.
+	quoting = _campaign(message="<p>{{ doc.custom_approved_by }} {{ doc.modified }}</p>")
+	assert env.sending.render_fingerprint(quoting) == env.sending.render_fingerprint(
+		dict(quoting, custom_approved_by="approver@example.com", modified="later")
+	)
+
+
+def test_a_paused_campaign_can_be_stopped_for_good(env):
+	_settings(env)
+	env.frappe.docs["NEWS-1"] = FakeDoc(**_campaign(custom_campaign_status="Paused", email_sent=1))
+	_queue(env, "NEWS-1", "pat@example.com", "Not Sent")
+	result = _newsletter(env, name="NEWS-1").stop_campaign(reason="the list was wrong")
+	assert result == {"status": "Stopped", "deleted": 1}
+	env.frappe.docs["NEWS-1"] = FakeDoc(**_campaign(custom_campaign_status="Approved", email_sent=1))
+	assert _newsletter(env, name="NEWS-1").stop_campaign(reason="not resuming")["status"] == "Stopped"
+	env.frappe.docs["NEWS-1"] = FakeDoc(**_campaign(custom_campaign_status="Approved"))
+	with pytest.raises(ValidationError, match="paused for a new approval"):
+		_newsletter(env, name="NEWS-1").stop_campaign(reason="never started")
+
+
+def test_an_edit_that_voids_an_approval_to_resume_leaves_it_paused(env, monkeypatch):
+	audience, doc = _audience_campaign(env, monkeypatch)
+	doc.email_sent = 1  # paused, then approved again, and not resumed yet
+	before = doc.as_dict()
+	audience.relationship = "Any Account"
+	saved = _newsletter(env, **before)
+	saved.get_doc_before_save = lambda: FakeDoc(**before)
+	saved.validate()
+	assert saved.custom_campaign_status == "Paused", "some people already have it: not back to Draft"
+	assert saved.custom_reapproval_reason == env.rules.APPROVAL_PARTS["audiences"]
+	assert saved.custom_approved_people is None
+
+
+def test_the_form_approves_a_paused_campaign_and_resumes_it():
+	script = (APP / "public" / "js" / "email_campaigns" / "newsletter_campaign.js").read_text(
+		encoding="utf-8"
+	)
+	assert (
+		'(status === "Draft" || status === "Paused") && frappe.user.has_role("Marketing Manager")' in script
+	)
+	assert 'frm.add_custom_button(__("Resume sending"), () => resume(frm), __("Send"));' in script
+	# Approve is a paused campaign's one loose button; Stop sending goes under Send there.
+	assert 'frm.add_custom_button(__("Stop sending"), () => stop(frm), __("Send"));' in script
+	for shown in (
+		"s.reapproval_reason",
+		"s.would_send",
+		"s.approved_for",
+		"Paused, and its approval taken back",
+	):
+		assert shown in script, shown

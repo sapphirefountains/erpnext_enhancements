@@ -311,10 +311,11 @@ def check(name):
 def fill(name):
 	"""Run the recipe and the list check, and make the audience's Email Group hold the result.
 
-	Refused while a campaign is sending to the group: the people a fill adds go out with the next run,
-	and they carry whoever pressed Fill (``sync_group``), so a fill by that campaign's approver would
-	stop it for good (``sending.approver_conflicts``). The refill at *Start sending* is not a hand fill
-	and is not refused."""
+	Refused while a campaign is sending to the group: anyone a fill adds is someone its approval does
+	not cover, so the next run would pause the campaign for a new approval (``sending.run_one``), and
+	they carry whoever pressed Fill (``sync_group``), who could then not approve it. A paused campaign
+	does not refuse it: filling before approving again is how its next approval covers the list as the
+	recipe finds it now. The refill at *Start sending* is not a hand fill and is not refused."""
 	doc = _editable(name)
 	sending = sending_campaigns(doc.get("email_group"))
 	if sending:
@@ -373,7 +374,7 @@ def member_editors(newsletter):
 	exists. ``owner`` cannot be handed to someone else (``keep_member_owner``).
 
 	Only members who would receive it count. Marking someone unsubscribed takes them off the list, and
-	an approver who records a "please take me off" by hand must not stop the campaign for it; a row
+	an approver who records a "please take me off" by hand must not pause the campaign for it; a row
 	that is subscribed again counts once more, its ``owner`` unchanged."""
 	groups = sorted(
 		{row.get("email_group") for row in (newsletter.get("email_group") or []) if row.get("email_group")}
@@ -396,18 +397,26 @@ def member_editors(newsletter):
 def unsent_campaigns(group):
 	"""The campaigns not yet sent, or still sending, that send to the Email Group ``group``.
 
-	A sending campaign is marked ``email_sent`` as it starts (``sending.start``), so Sending counts
-	whatever that box says."""
+	A campaign is marked ``email_sent`` as it starts (``sending.start``), so Sending and Paused count
+	whatever that box says, and so does Approved: one that had started is approved again to resume.
+	Draft counts only while unsent; a sent Draft is a newsletter the newsletter app sent before
+	campaigns existed."""
 	if not group:
 		return []
 	return frappe.db.sql(
 		"select distinct n.name from `tabNewsletter` n join `tabNewsletter Email Group` g "
 		"on g.parent = n.name and g.parenttype = 'Newsletter' "
-		"where g.email_group = %(group)s and (coalesce(n.custom_campaign_status, '') = %(sending)s "
-		"or (ifnull(n.email_sent, 0) = 0 "
-		"and coalesce(n.custom_campaign_status, '') in ('', %(draft)s, %(approved)s))) "
+		"where g.email_group = %(group)s "
+		"and (coalesce(n.custom_campaign_status, '') in (%(sending)s, %(paused)s, %(approved)s) "
+		"or (ifnull(n.email_sent, 0) = 0 and coalesce(n.custom_campaign_status, '') in ('', %(draft)s))) "
 		"order by n.name",
-		{"group": group, "draft": rules.DRAFT, "approved": rules.APPROVED, "sending": rules.SENDING},
+		{
+			"group": group,
+			"draft": rules.DRAFT,
+			"approved": rules.APPROVED,
+			"sending": rules.SENDING,
+			"paused": rules.PAUSED,
+		},
 		pluck=True,
 	)
 
@@ -465,15 +474,20 @@ def keep_campaign_groups(doc, method=None, old=None, new=None, merge=False):
 
 
 def reviewed(newsletter):
-	"""The campaign as its approval covers it, for ``rules.approval_hash``: its own fields plus the
-	recipe of each audience that fills one of its Email Groups.
+	"""The campaign as its approval covers it, for ``rules.approval_hash``: its own fields, the recipe
+	of each audience that fills one of its Email Groups, and how its email is put together.
 
 	*Start sending* fills those groups again from the recipes as they stand then (``refill_for``).
 	Without the recipes in the fingerprint, an author could widen an approved campaign's audience
 	(Any Account, all Leads, role addresses back in) and start it with no new approval. With them,
 	a changed, added or deleted audience makes the campaign need approving again, as changed
-	content does."""
+	content does. The same goes, from v1.928.0, for the email around the content: the shell, the
+	advertisement notice, and the sending Email Account (``sending.render_fingerprint``)."""
+	# Here, not at the top: sending imports this module.
+	from erpnext_enhancements.marketing.email_campaigns import sending
+
 	values = newsletter.as_dict() if hasattr(newsletter, "as_dict") else dict(newsletter)
+	values[rules.RENDERED] = sending.render_fingerprint(values)
 	values[rules.AUDIENCE_RECIPES] = recipes_for(values)
 	return values
 
@@ -484,7 +498,7 @@ def refill_for(newsletter, tally=None):
 	The members this adds carry the audience's creator and last editor, not the person who pressed
 	*Start sending*: the approved recipe chose them (the fingerprint was checked before this runs), and
 	the approver is usually the one who presses it. Stamped with the presser, every campaign they
-	started would stop at its first run (``sending.approver_conflicts``), and they could never approve
+	started would pause at its first run (``sending.approver_conflicts``), and they could never approve
 	another campaign to the same group.
 
 	``tally``, when given, collects how many people the refill added and removed, for the note

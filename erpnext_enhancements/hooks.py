@@ -149,7 +149,8 @@ doctype_js = {
 	# file beside the form script (the doctype-folder pay_application.js), which it does not touch.
 	"Pay Application": ["public/js/estimating/pay_application_invoice.js"],
 	# v1.927.0 -- email campaigns: the Newsletter form's campaign headline and its Approve, Stop and
-	# "Send a test to me" buttons (marketing/email_campaigns/newsletter.py has the rules).
+	# "Send a test to me" buttons (marketing/email_campaigns/newsletter.py has the rules). v1.928.0 adds
+	# Resume sending, for a campaign paused until it is approved again.
 	"Newsletter": ["public/js/email_campaigns/newsletter_campaign.js"],
 	# v1.889.0 -- the Quotes overview: View > Quotations on an Estimate opens the deal's quotations in a
 	# dialog. Its own file beside the form script (the doctype-folder estimate.js, the lines editor's), which
