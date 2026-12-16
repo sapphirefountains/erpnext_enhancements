@@ -1034,6 +1034,7 @@ workflows, one script, one test suite, docs.
      Team.
   4. Make the suites cheaper.
 
+## [1.927.0] - 2026-12-15
 
 "Log to ERPNext" in Gmail can log a thread to any Opportunity, Project, Service job or Event of the
 Account, closed ones included, also when no Account matched and the person found it by name. Asked
