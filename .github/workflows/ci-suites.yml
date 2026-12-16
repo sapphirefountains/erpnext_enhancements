@@ -2806,6 +2806,15 @@ jobs:
       # Suppliers have no address, so anything broader is wallpaper.
       - name: Customer/Supplier quick entry (dialog fields, industry rule, routing, banner)
         run: node scripts/test_party_quick_entry.js
+      # v1.931.0 -- email campaigns on the Newsletter: consent read from every address field and
+      # never written to frappe's global Email Unsubscribe; the signed unsubscribe links and the two
+      # guest endpoints refusing an altered one before any write; List-Unsubscribe written unfolded on
+      # the flagged one-recipient email only; the paced job re-checking consent and approval, holding to
+      # its window and stopping itself; the Newsletter actions reading the saved document; text that
+      # frappe's render_template would take for a file name refused at save and sent as written. Its
+      # own frappe stub, so a pytest step of its own.
+      - name: Email campaigns (bench-free pytest suite)
+        run: python -m pytest erpnext_enhancements/tests/test_email_campaigns.py -q
       # The add-on's record picker (v1.927.0), executed rather than grepped: the real Code.gs in a
       # node VM against a recording CardService and a fake ERPNext. A closed proposal is still listed
       # and picked; Find sends the type, search and closed tick and keeps the earlier pick when it is

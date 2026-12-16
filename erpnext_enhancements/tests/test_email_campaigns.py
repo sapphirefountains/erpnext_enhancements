@@ -1,0 +1,2111 @@
+# Copyright (c) 2026, Sapphire Fountains and contributors
+# For license information, please see license.txt
+
+"""Email campaigns (v1.931.0): consent, one-click unsubscribe, paced sending and approval.
+
+Bench-free pytest, with its own frappe stub, so CI runs it in a ``python -m pytest`` step of its own
+(``python -m unittest`` would collect none of it).
+
+What it holds the code to:
+
+* the pure rules (``marketing/email_campaigns/rules.py``) in full;
+* consent read from every address field a Contact or Lead has, an unsubscribe that sets them all
+  and never writes frappe's global Email Unsubscribe, and the field kept in step with the box;
+* the signed links, and the two guest endpoints refusing an altered one before any write;
+* the one-click headers written unfolded, on the flagged single-recipient email only;
+* the sending job: consent checked at send time, the hourly pace, the window, the automatic stop,
+  one email per person with no frappe unsubscribe footer and no test counted as part of a campaign;
+* the Newsletter actions reading the saved document, never the form's copy;
+* the wiring: hooks, fixtures, the settings page, the www page and the form script.
+"""
+
+import ast
+import datetime
+import email.policy
+import hashlib
+import hmac
+import html
+import importlib
+import json
+import re
+import sys
+import types
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+
+APP = Path(__file__).resolve().parents[1]
+REPO = APP.parent
+PKG = "erpnext_enhancements.marketing.email_campaigns"
+SECRET = "site-secret-for-tests"
+NOW = datetime.datetime(2026, 12, 15, 10, 30)
+
+
+# --- the pure rules ------------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def rules():
+	return importlib.import_module(f"{PKG}.rules")
+
+
+def test_reconcile_a_field_change_wins_and_sets_the_box(rules):
+	assert rules.reconcile("Not asked", 0, "Unsubscribed", 0) == ("Unsubscribed", 1)
+	assert rules.reconcile("Unsubscribed", 1, "Subscribed", 1) == ("Subscribed", 0)
+	assert rules.reconcile("Unsubscribed", 1, "Not asked", 1) == ("Not asked", 0)
+
+
+def test_reconcile_a_box_change_alone_moves_the_field(rules):
+	assert rules.reconcile("Subscribed", 0, "Subscribed", 1) == ("Unsubscribed", 1)
+	assert rules.reconcile("Not asked", 0, "Not asked", 1) == ("Unsubscribed", 1)
+	# Unticking records no consent: it goes back to Not asked, never to Subscribed.
+	assert rules.reconcile("Unsubscribed", 1, "Unsubscribed", 0) == ("Not asked", 0)
+
+
+def test_reconcile_lets_a_refusal_win_when_the_two_disagree(rules):
+	# A box ticked before the field existed: the new column reads Not asked on that row.
+	assert rules.reconcile("Not asked", 1, "Not asked", 1) == ("Unsubscribed", 1)
+	assert rules.reconcile("Unsubscribed", 0, "Unsubscribed", 0) == ("Unsubscribed", 1)
+	assert rules.reconcile("Not asked", 0, "Not asked", 0) == ("Not asked", 0)
+	assert rules.reconcile(None, None, "nonsense", 0) == ("Not asked", 0)
+
+
+def test_one_refusal_refuses_the_address_for_every_record(rules):
+	assert rules.may_receive([])
+	assert rules.may_receive([{"value": "Not asked", "box": 0}, {"value": "Subscribed", "box": 0}])
+	assert not rules.may_receive([{"value": "Subscribed", "box": 0}, {"value": "Unsubscribed", "box": 0}])
+	assert not rules.may_receive([{"value": "Not asked", "box": 1}])
+	assert not rules.may_receive([], group_unsubscribed=True)
+	assert not rules.may_receive([], globally_unsubscribed=True)
+
+
+def test_consent_of_and_the_advertisement_line(rules):
+	assert rules.consent_of([]) == "Not asked"
+	assert rules.consent_of([{"value": "Subscribed"}]) == "Subscribed"
+	assert rules.consent_of([{"value": "Subscribed"}, {"value": "Not asked", "box": 1}]) == "Unsubscribed"
+	assert rules.ad_notice("  An advert.  ", "Not asked") == "An advert."
+	assert rules.ad_notice("An advert.", "Subscribed") == ""
+
+
+def test_only_the_person_can_take_back_their_own_unsubscribe(rules):
+	for source in ("Unsubscribe page", "One-click unsubscribe"):
+		mine = {"value": "Unsubscribed", "box": 1, "source": source}
+		for value, box, importing in (
+			("Unsubscribed", 0, False),  # the box unticked
+			("Not asked", 1, False),  # the field moved
+			("Not asked", 0, True),  # an import with an old column
+			("Subscribed", 0, False),
+		):
+			problem = rules.consent_edit(mine, value, box, importing=importing)[3]
+			assert problem and "only they can take that back" in problem, (source, value, box)
+		# Saving the record with the refusal as it stands is not a change.
+		assert rules.consent_edit(mine, "Unsubscribed", 1) == ("Unsubscribed", 1, None, None)
+	# Staff can undo a refusal staff made: it records nobody's request but their own.
+	staff = {"value": "Unsubscribed", "box": 1, "source": "Staff edit"}
+	assert rules.consent_edit(staff, "Unsubscribed", 0) == ("Not asked", 0, "Unsubscribed box", None)
+	assert rules.consent_edit(staff, "Not asked", 0, importing=True) == ("Not asked", 0, "Data Import", None)
+
+
+def test_nobody_but_the_person_can_subscribe_them(rules):
+	for before in (None, {"value": "Not asked", "box": 0, "source": ""}):
+		for importing in (False, True):
+			problem = rules.consent_edit(before, "Subscribed", 0, importing=importing)[3]
+			assert problem and "Only the person can subscribe" in problem
+	# A Subscribed already on record (from before this rule) stays, and can be taken away.
+	legacy = {"value": "Subscribed", "box": 0, "source": "Staff edit"}
+	assert rules.consent_edit(legacy, "Subscribed", 0) == ("Subscribed", 0, None, None)
+	assert rules.consent_edit(legacy, "Unsubscribed", 0)[3] is None
+	assert rules.consent_edit(None, None, 1) == ("Unsubscribed", 1, "Unsubscribed box", None)
+	assert rules.consent_edit(None, "Unsubscribed", 0, importing=True)[2] == "Data Import"
+
+
+def test_the_creator_of_a_campaign_cannot_change(rules):
+	assert rules.owner_change_problem("author@example.com", "author@example.com") is None
+	assert rules.owner_change_problem("author@example.com", " Author@Example.com ") is None
+	problem = rules.owner_change_problem("author@example.com", "someone-else@example.com")
+	assert problem and "cannot be changed" in problem
+	assert rules.owner_change_problem("author@example.com", None)
+	assert rules.owner_change_problem("author@example.com", "")
+
+
+def test_a_campaign_whose_content_moved_is_unapproved(rules):
+	doc = _campaign(custom_campaign_status="Sending")
+	assert rules.content_unapproved(doc), "no fingerprint at all"
+	doc["custom_approval_hash"] = rules.approval_hash(doc)
+	assert not rules.content_unapproved(doc)
+	assert rules.content_unapproved(dict(doc, message="<p>Edited</p>"))
+	assert rules.content_unapproved(dict(doc, email_group=[{"email_group": "Everyone"}]))
+
+
+@pytest.mark.parametrize(
+	"value,expected",
+	[
+		(" Someone@Example.COM ", "someone@example.com"),
+		("", ""),
+		(None, ""),
+		("no-at-sign", ""),
+		("two words@example.com", ""),
+		("a@" + "b" * 260, ""),
+		(42, ""),
+	],
+)
+def test_normalize_email(rules, value, expected):
+	assert rules.normalize_email(value) == expected
+
+
+def _campaign(**extra):
+	doc = {
+		"name": "NEWS-1",
+		"owner": "author@example.com",
+		"modified_by": "author@example.com",
+		"subject": "Spring service",
+		"content_type": "Rich Text",
+		"message": "<p>Hi {{ first_name }}</p>",
+		"message_md": "",
+		"message_html": "",
+		"sender_name": "The team",
+		"sender_email": "team@example.com",
+		"send_from": "The team <team@example.com>",
+		"custom_reply_to": "replies@example.com",
+		"custom_pillar": "Service",
+		"email_group": [{"email_group": "Customers"}, {"email_group": "Past customers"}],
+		"attachments": [],
+		"custom_campaign_status": "Draft",
+		"email_sent": 0,
+	}
+	doc.update(extra)
+	return doc
+
+
+def test_the_approval_fingerprint_covers_what_an_approver_reviews(rules):
+	base = rules.approval_hash(_campaign())
+	for field in rules.REVIEWED_FIELDS:
+		assert rules.approval_hash(_campaign(**{field: "changed"})) != base, field
+	assert rules.approval_hash(_campaign(email_group=[{"email_group": "Customers"}])) != base
+	assert rules.approval_hash(_campaign(attachments=[{"attachment": "/files/a.pdf"}])) != base
+	# The order of the rows is not something an approver reviews.
+	swapped = _campaign(email_group=[{"email_group": "Past customers"}, {"email_group": "Customers"}])
+	assert rules.approval_hash(swapped) == base
+	assert rules.approval_hash(_campaign(total_views=12, modified="later")) == base
+
+
+def test_approval_follows_the_social_post_rule(rules):
+	doc = _campaign(modified_by="editor@example.com")
+	ok = rules.approval_problems(doc, "approver@example.com", ["Marketing Manager"], True, True)
+	assert ok == []
+	assert rules.approval_problems(doc, "approver@example.com", ["Newsletter Manager"], True, True)
+	assert rules.approval_problems(doc, "approver@example.com", ["Marketing Manager"], False, True)
+	assert rules.approval_problems(doc, "approver@example.com", ["Marketing Manager"], True, False)
+	assert rules.approval_problems(doc, "author@example.com", ["Marketing Manager"], True, True)
+	assert rules.approval_problems(doc, "editor@example.com", ["Marketing Manager"], True, True)
+	# The owner rule lets a save store the owner re-spelled; the approver check reads it the same way.
+	for owner in (" Author@Example.com", "AUTHOR@EXAMPLE.COM "):
+		problems = rules.approval_problems(
+			dict(doc, owner=owner), "author@example.com", ["Marketing Manager"], True, True
+		)
+		assert any("you wrote it" in p for p in problems), owner
+	edited = dict(doc, modified_by=" Editor@Example.com")
+	problems = rules.approval_problems(edited, "editor@example.com", ["Marketing Manager"], True, True)
+	assert any("you made the latest change" in p for p in problems)
+	sent = _campaign(email_sent=1, modified_by="editor@example.com")
+	assert rules.approval_problems(sent, "approver@example.com", ["Marketing Manager"], True, True)
+	approved = _campaign(custom_campaign_status="Approved", modified_by="editor@example.com")
+	assert rules.approval_problems(approved, "approver@example.com", ["Marketing Manager"], True, True)
+
+
+def test_a_campaign_sends_only_when_approved_unchanged_and_switched_on(rules):
+	doc = _campaign(custom_campaign_status="Approved")
+	doc["custom_approval_hash"] = rules.approval_hash(doc)
+	assert rules.send_problems(doc, True) == []
+	assert rules.send_problems(doc, False)
+	assert rules.send_problems(_campaign(), True) == ["it needs a Marketing Manager's approval first"]
+	changed = dict(doc, subject="Something else")
+	assert rules.send_problems(changed, True)
+	assert rules.approval_stale(changed)
+	assert not rules.approval_stale(doc)
+	assert rules.send_problems(dict(doc, email_sent=1), True)
+	assert rules.send_problems(dict(doc, custom_campaign_status="Sending"), True)
+
+
+def test_ordinary_saves_cannot_touch_the_campaign_fields(rules):
+	before = _campaign(custom_approved_on=datetime.datetime(2026, 12, 15, 9, 0, 0, 120000))
+	# The form posts the stored datetime back as text: the same moment, not a change.
+	same = dict(before, custom_approved_on="2026-12-15 09:00:00.120000")
+	assert rules.edit_problem(before, same) is None
+	assert rules.edit_problem(before, dict(before, custom_campaign_status="Approved"))
+	assert rules.edit_problem(before, dict(before, custom_approval_hash="x"))
+	assert rules.edit_problem(None, _campaign(custom_campaign_status="Sent")) is None
+
+
+def test_content_is_fixed_once_a_campaign_is_sending(rules):
+	for status in ("Sending", "Sent", "Stopped"):
+		before = _campaign(custom_campaign_status=status)
+		assert rules.edit_problem(before, dict(before, subject="Edited")), status
+		assert rules.edit_problem(before, dict(before, total_views=3)) is None, status
+	draft = _campaign()
+	assert rules.edit_problem(draft, dict(draft, subject="Edited")) is None
+
+
+@pytest.mark.parametrize("rate,expected", [(200, 34), (60, 10), (1, 1), (0, 0), (None, 0), ("x", 0), (-5, 0)])
+def test_each_run_queues_an_even_share_of_the_hourly_rate(rules, rate, expected):
+	assert rules.batch_size(rate) == expected
+
+
+def test_the_sending_window(rules):
+	assert rules.in_window(8, 8, 18)
+	assert rules.in_window(17, 8, 18)
+	assert not rules.in_window(18, 8, 18)
+	assert not rules.in_window(7, 8, 18)
+	assert not rules.in_window("x", 8, 18)
+
+
+def test_the_automatic_stop(rules):
+	assert rules.stop_reason({"Sent": 40, "Error": 9}, 5, 50) is None  # too few to judge
+	assert rules.stop_reason({"Sent": 95, "Error": 5}, 5, 50) is None  # exactly at the limit
+	reason = rules.stop_reason({"Sent": 90, "Error": 10, "Not Sent": 500}, 5, 50)
+	assert "10 of the first 100" in reason and "5%" in reason
+	assert rules.stop_reason({"Partially Sent": 60, "Error": 4}, 5, 50) is not None
+	assert rules.stop_reason({"Sent": 1, "Error": 1}, "bad", 0) is not None  # a bad limit reads as 5%
+
+
+def test_merge_fields_and_pillars(rules):
+	assert rules.person_context(None, "a@example.com")["first_name"] == ""
+	ctx = rules.person_context(
+		{"first_name": " Pat ", "last_name": "Lee", "account_name": "Acme"}, "a@example.com"
+	)
+	assert ctx == {
+		"first_name": "Pat",
+		"last_name": "Lee",
+		"full_name": "Pat Lee",
+		"account_name": "Acme",
+		"email": "a@example.com",
+	}
+	assert rules.pillar_key("Service") == "service"
+	assert rules.pillar_key("") is None
+	assert rules.test_subject("News") == "[Test] News"
+	assert rules.test_subject("[Test] News") == "[Test] News"
+
+
+def test_the_link_signature(rules):
+	sig = rules.sign(SECRET, "A@Example.com", "NEWS-1")
+	assert rules.signature_ok(SECRET, "a@example.com", "NEWS-1", sig)
+	assert rules.signature_ok(SECRET, "a@example.com", "NEWS-1", sig.upper())
+	assert not rules.signature_ok(SECRET, "b@example.com", "NEWS-1", sig)
+	assert not rules.signature_ok(SECRET, "a@example.com", "NEWS-2", sig)
+	assert not rules.signature_ok("other", "a@example.com", "NEWS-1", sig)
+	assert not rules.signature_ok("", "a@example.com", "NEWS-1", sig)
+	assert not rules.signature_ok(SECRET, "a@example.com", "NEWS-1", "")
+	assert not rules.signature_ok(SECRET, "a@example.com", "NEWS-1", None)
+	# A signature over the same text without the purpose (frappe's own signing, say) never passes.
+	bare = hmac.new(SECRET.encode(), b"a@example.com\nNEWS-1", hashlib.sha256).hexdigest()
+	assert not rules.signature_ok(SECRET, "a@example.com", "NEWS-1", bare)
+
+
+def test_header_values(rules):
+	assert rules.header_value_ok("<https://x.test/a?b=c>")
+	assert not rules.header_value_ok("<https://x.test/a>\r\nBcc: someone@example.com")
+	assert not rules.header_value_ok("<https://x.test/é>")
+	assert not rules.header_value_ok(None)
+
+
+def test_settings_values_hold_blanks_and_strays_to_the_defaults(rules):
+	values = rules.settings_values(None)
+	assert values["enabled"] == 0
+	assert values["hourly_rate"] == 200
+	assert (values["send_window_start"], values["send_window_end"]) == (8, 18)
+	assert values["advertisement_notice"] == rules.DEFAULT_NOTICE
+	values = rules.settings_values(
+		{
+			"enabled": 1,
+			"hourly_rate": 99999,
+			"send_window_start": 0,
+			"send_window_end": 24,
+			"advertisement_notice": " ",
+		}
+	)
+	assert values["enabled"] == 1
+	assert values["hourly_rate"] == 2000
+	assert (values["send_window_start"], values["send_window_end"]) == (0, 24)
+	assert values["advertisement_notice"] == rules.DEFAULT_NOTICE
+	swapped = rules.settings_values({"send_window_start": 20, "send_window_end": 6})
+	assert (swapped["send_window_start"], swapped["send_window_end"]) == (8, 18)
+
+
+def test_settings_problems(rules):
+	assert rules.settings_problems({"hourly_rate": 200, "send_window_start": 8, "send_window_end": 18}) == []
+	assert rules.settings_problems({"hourly_rate": 0})
+	assert rules.settings_problems({"max_failure_percent": 80})
+	assert rules.settings_problems({"send_window_start": 18, "send_window_end": 8})
+
+
+def test_pending_and_finished(rules):
+	todo = rules.pending(
+		["B@example.com", "a@example.com", "a@example.com ", "c@example.com", "bad", "d@example.com"],
+		queued=["c@example.com"],
+		refused=["D@example.com"],
+	)
+	assert todo == ["a@example.com", "b@example.com"]
+	assert rules.finished(0, {"Sent": 3})
+	assert not rules.finished(1, {"Sent": 3})
+	assert not rules.finished(0, {"Not Sent": 1})
+	assert not rules.finished(0, {"Sending": 1})
+
+
+# --- the frappe stub -----------------------------------------------------------------------------
+
+
+class _Dict(dict):
+	def __getattr__(self, key):
+		try:
+			return self[key]
+		except KeyError:
+			return None
+
+	def __setattr__(self, key, value):
+		self[key] = value
+
+
+class ValidationError(Exception):
+	pass
+
+
+class PermissionError_(Exception):
+	pass
+
+
+def _ci(value):
+	"""MariaDB's default collation: case ignored, trailing spaces ignored. Leading spaces count."""
+	return str(value or "").lower().rstrip()
+
+
+def _matches(where, column, row_value, wanted):
+	"""One address column against ``wanted`` (already normalised), as MariaDB compares it: through
+	``lower(trim(column))`` when the query asks for that, the raw column otherwise."""
+	if f"lower(trim(`{column}`))" in where:
+		return str(row_value or "").strip().lower() in wanted
+	return _ci(row_value) in wanted
+
+
+class FakeDB:
+	"""In-memory tables, answering the queries the email campaign modules send."""
+
+	def __init__(self):
+		self.tables = {
+			"Contact": [],
+			"Lead": [],
+			"Contact Email": [],
+			"Dynamic Link": [],
+			"Customer": [],
+			"Email Group Member": [],
+			"Email Queue": [],
+			"Email Queue Recipient": [],
+			"Email Unsubscribe": [],
+			"Campaign Recipient": [],
+		}
+		self.columns = {
+			"Contact": {
+				"name",
+				"email_id",
+				"custom_email",
+				"custom_secondary_email_address",
+				"unsubscribed",
+				"first_name",
+				"last_name",
+				"full_name",
+				"custom_marketing_email",
+				"custom_marketing_email_source",
+			},
+			"Lead": {
+				"name",
+				"email_id",
+				"custom_contact_email",
+				"custom_account_email",
+				"unsubscribed",
+				"first_name",
+				"last_name",
+				"lead_name",
+				"company_name",
+				"custom_marketing_email",
+				"custom_marketing_email_source",
+			},
+			"Email Group Member": {"name", "email_group", "email", "unsubscribed"},
+			"Email Unsubscribe": {
+				"name",
+				"email",
+				"reference_doctype",
+				"reference_name",
+				"global_unsubscribe",
+			},
+			"Newsletter": {"name", "custom_campaign_status"},
+			"Campaign Recipient": {"name", "campaign", "email", "status", "email_queue"},
+		}
+		self.docs = {}
+		self.locks = []
+		self.set_values = []
+		self.deleted = []
+		self.commits = 0
+		self.rollbacks = 0
+
+	def has_column(self, doctype, column):
+		if doctype not in self.columns:
+			raise Exception(f"table tab{doctype} does not exist")
+		return column in self.columns[doctype]
+
+	def _select(self, query):
+		head = query.split(" from ", 1)[0][len("select ") :]
+		return [c.strip().strip("`").split(".")[-1] for c in head.split(",")]
+
+	def sql(self, query, values=None, as_dict=False, pluck=False):
+		q = " ".join(query.split())
+		if q.startswith("select custom_campaign_status from `tabNewsletter` where name = %s for update"):
+			(name,) = values
+			self.locks.append((name, self.commits))
+			doc = self.docs.get(name)
+			return [(doc.get("custom_campaign_status"),)] if doc else []
+		if q.startswith("select name from `tabEmail Queue` where") and q.endswith("for update"):
+			doctype, name = values
+			return [
+				r["name"]
+				for r in self.tables["Email Queue"]
+				if r["reference_doctype"] == doctype
+				and r["reference_name"] == name
+				and r["status"] == "Not Sent"
+			]
+		if "from `tabCampaign Recipient` cr join `tabEmail Queue` q" in q:
+			doctype, campaign, status = values
+			queue = {r["name"]: r for r in self.tables["Email Queue"]}
+			return [
+				_Dict(
+					name=r["name"],
+					status=queue[r["email_queue"]]["status"],
+					modified=queue[r["email_queue"]].get("modified", "2026-12-15 10:40:00"),
+				)
+				for r in self.tables["Campaign Recipient"]
+				if (r["reference_doctype"], r["campaign"], r["status"]) == (doctype, campaign, status)
+				and r.get("email_queue") in queue
+			]
+		if "from `tabCampaign Recipient` cr left join `tabEmail Queue` q" in q:
+			doctype, campaign = values
+			queue = {r["name"]: r for r in self.tables["Email Queue"]}
+			groups = {}
+			for r in self.tables["Campaign Recipient"]:
+				if (r["reference_doctype"], r["campaign"]) == (doctype, campaign):
+					key = (r["status"], queue.get(r.get("email_queue"), {}).get("status"))
+					groups[key] = groups.get(key, 0) + 1
+			return [_Dict(status=s, queue_status=qs, n=n) for (s, qs), n in groups.items()]
+		if "from `tabEmail Queue Recipient` r join `tabEmail Queue` q" in q:
+			doctype, name = values
+			parents = {
+				row["name"]
+				for row in self.tables["Email Queue"]
+				if row["reference_doctype"] == doctype and row["reference_name"] == name
+			}
+			return [
+				row["recipient"] for row in self.tables["Email Queue Recipient"] if row["parent"] in parents
+			]
+		if "from `tabEmail Queue` where reference_doctype" in q:
+			doctype, name = values
+			counts = {}
+			for row in self.tables["Email Queue"]:
+				if row["reference_doctype"] == doctype and row["reference_name"] == name:
+					counts[row["status"]] = counts.get(row["status"], 0) + 1
+			return [_Dict(status=s, n=n) for s, n in counts.items()]
+		if "from `tabContact Email`" in q:
+			wanted = {_ci(e) for e in values["emails"]}
+			return [
+				_Dict(parent=r["parent"], email_id=r["email_id"])
+				for r in self.tables["Contact Email"]
+				if _matches(q, "email_id", r["email_id"], wanted)
+			]
+		if q.startswith("select name from `tabEmail Group Member` where unsubscribed = 0 and"):
+			wanted = {_ci(values["email"])}
+			return [
+				r["name"]
+				for r in self.tables["Email Group Member"]
+				if r["unsubscribed"] == 0 and _matches(q, "email", r["email"], wanted)
+			]
+		if q.startswith("select email from `tabEmail Group Member` where unsubscribed = 1 and"):
+			wanted = {_ci(e) for e in values["emails"]}
+			return [
+				r["email"]
+				for r in self.tables["Email Group Member"]
+				if r["unsubscribed"] == 1 and _matches(q, "email", r["email"], wanted)
+			]
+		if q.startswith(
+			"select email from `tabEmail Unsubscribe` where (global_unsubscribe = 1 or reference_doctype in"
+		):
+			wanted = {_ci(e) for e in values["emails"]}
+			return [
+				r["email"]
+				for r in self.tables["Email Unsubscribe"]
+				if (r.get("global_unsubscribe") or r.get("reference_doctype") in values["references"])
+				and _matches(q, "email", r["email"], wanted)
+			]
+		if "from `tabDynamic Link` dl" in q:
+			names = set(values["names"])
+			customers = {c["name"]: c for c in self.tables["Customer"]}
+			return [
+				_Dict(
+					parent=r["parent"],
+					link_name=r["link_name"],
+					customer_name=customers[r["link_name"]]["customer_name"],
+				)
+				for r in self.tables["Dynamic Link"]
+				if r["parent"] in names and r["link_doctype"] == "Customer" and r["link_name"] in customers
+			]
+		match = re.search(r"from `tab(Contact|Lead)` where (.*)$", q)
+		if match:
+			doctype, where = match.groups()
+			columns = self._select(q)
+			if where.startswith("name in"):
+				keep = lambda row: row["name"] in set(values["names"])  # noqa: E731
+			else:
+				fields = re.findall(r"`(\w+)`\)*\s*in %\(emails\)s", where)
+				assert fields, where
+				wanted = {_ci(e) for e in values["emails"]}
+				keep = lambda row: any(_matches(where, f, row.get(f), wanted) for f in fields)  # noqa: E731
+			return [_Dict({c: row.get(c) for c in columns}) for row in self.tables[doctype] if keep(row)]
+		raise AssertionError(f"unexpected query: {q}")
+
+	def set_value(self, doctype, name, field, value=None, *a, **k):
+		values = field if isinstance(field, dict) else {field: value}
+		self.set_values.append((doctype, name, dict(values)))
+		for row in self.tables.get(doctype, []):
+			if row["name"] == name:
+				row.update(values)
+
+	def get_value(self, doctype, name, field, *a, as_dict=False, **k):
+		if doctype == "User":
+			return name if "@" in str(name) else None
+		if doctype == "Newsletter":
+			row = self.docs[name].as_dict() if name in self.docs else None
+		else:
+			row = next((r for r in self.tables.get(doctype, []) if r.get("name") == name), None)
+		if row is None:
+			return None
+		if isinstance(field, (list, tuple)):
+			found = {f: row.get(f) for f in field}
+			return _Dict(found) if as_dict else tuple(found.values())
+		return row.get(field)
+
+	def delete(self, doctype, filters):
+		self.deleted.append((doctype, filters))
+		names = set(filters.get("name", ("in", []))[1]) if "name" in filters else None
+		parents = set(filters.get("parent", ("in", []))[1]) if "parent" in filters else None
+		rows = self.tables[doctype]
+		self.tables[doctype] = [
+			r
+			for r in rows
+			if not (
+				(
+					names is not None
+					and r["name"] in names
+					and r.get("status", "Not Sent") == filters.get("status", r.get("status"))
+				)
+				or (parents is not None and r["parent"] in parents)
+			)
+		]
+
+	def commit(self):
+		self.commits += 1
+
+	def rollback(self):
+		self.rollbacks += 1
+
+
+class FakeDoc:
+	"""Enough of a frappe Document for the campaign code."""
+
+	doctype = "Newsletter"
+
+	def __init__(self, **values):
+		self.__dict__.update(values)
+		self.flags = _Dict()
+		self.comments = []
+		self.db_sets = []
+
+	def get(self, key, default=None):
+		return self.__dict__.get(key, default)
+
+	def set(self, key, value):
+		setattr(self, key, value)
+
+	def as_dict(self):
+		return {k: v for k, v in self.__dict__.items() if k not in ("flags", "comments", "db_sets")}
+
+	def is_new(self):
+		return bool(self.__dict__.get("__islocal"))
+
+	def check_permission(self, ptype="read"):
+		if ptype not in self.__dict__.get("allowed", ("read", "write")):
+			raise PermissionError_(ptype)
+
+	def db_set(self, field, value=None, *a, **k):
+		values = field if isinstance(field, dict) else {field: value}
+		self.db_sets.append(dict(values))
+		self.__dict__.update(values)
+
+	def add_comment(self, comment_type, text):
+		self.comments.append(text)
+
+	def get_recipients(self):
+		return list(self.__dict__.get("recipients", []))
+
+	def get_newsletter_attachments(self):
+		return [{"file_url": row["attachment"]} for row in self.__dict__.get("attachments", [])]
+
+	def add_source(self, body, medium=None):
+		return body
+
+
+def install_frappe_stub():
+	import jinja2
+
+	frappe = types.ModuleType("frappe")
+	utils = types.ModuleType("frappe.utils")
+	verified = types.ModuleType("frappe.utils.verified_command")
+	limiter = types.ModuleType("frappe.rate_limiter")
+	model = types.ModuleType("frappe.model")
+	document = types.ModuleType("frappe.model.document")
+
+	class Document(FakeDoc):
+		pass
+
+	jenv = jinja2.Environment()
+	utils.now_datetime = lambda: NOW
+	utils.now = lambda: NOW.isoformat(sep=" ")
+	utils.escape_html = lambda value: html.escape(str(value or ""), quote=True)
+	utils.get_url = lambda path="": "https://erp.example.com" + (path or "")
+	utils.md_to_html = lambda text: f"<p>{text}</p>"
+	utils.get_datetime = lambda value: (
+		value if isinstance(value, datetime.datetime) else datetime.datetime.fromisoformat(str(value))
+	)
+	utils.verified_command = verified
+	verified.get_secret = lambda: SECRET
+	limiter.rate_limit = lambda *a, **k: lambda fn: fn
+	document.Document = Document
+	model.document = document
+
+	frappe.utils = utils
+	frappe.rate_limiter = limiter
+	frappe.model = model
+	frappe._ = lambda message=None, *a, **k: message
+	frappe._dict = _Dict
+	frappe.whitelist = lambda *a, **k: lambda fn: fn
+	frappe.ValidationError = ValidationError
+	frappe.PermissionError = PermissionError_
+	frappe.db = FakeDB()
+	frappe.flags = _Dict()
+	frappe.session = types.SimpleNamespace(user="sender@example.com", data={})
+	frappe.local = types.SimpleNamespace(
+		request_ip="203.0.113.9", response=_Dict(), form_dict=_Dict(), request=None
+	)
+	frappe.sent = []
+	frappe.errors = []
+	frappe.messages = []
+	frappe.inserted = []
+	frappe.docs = frappe.db.docs
+	frappe.settings = {}
+	frappe.not_queued = set()
+
+	def render_template(template, context=None, is_path=None, safe_render=True, **k):
+		assert is_path is False, "user-written content must never be taken for a template path"
+		# frappe 16.63.2 reads a file whenever guess_is_path says so, whatever is_path is.
+		text = template or ""
+		assert not (
+			"\n" not in text
+			and "." in text
+			and text.rsplit(".")[-1] in ("html", "css", "scss", "py", "md", "json", "js", "xml", "txt")
+		), f"frappe would read this as a file name: {text!r}"
+		return jenv.from_string(text).render(**(context or {}))
+
+	def throw(message, exc=ValidationError, title=None):
+		raise exc(message)
+
+	def sendmail(**kwargs):
+		frappe.sent.append(dict(kwargs, flag=frappe.flags.get("ee_list_unsubscribe")))
+		# What frappe 16.63.2 returns: the Email Queue document, or [] when it queues nothing (an
+		# address on the global unsubscribe list, one ending in .invalid, one it cannot parse).
+		if kwargs["recipients"][0] in frappe.not_queued:
+			return []
+		return types.SimpleNamespace(name=f"EQ-{len(frappe.sent)}")
+
+	def get_doc(arg, name=None, *a, **k):
+		if isinstance(arg, dict):
+			record = types.SimpleNamespace(**arg)
+
+			def insert(**kw):
+				if arg.get("doctype") == "Campaign Recipient":
+					record.name = f"CR-{len(frappe.db.tables['Campaign Recipient']) + 1}"
+					frappe.db.tables["Campaign Recipient"].append(dict(arg, name=record.name))
+				else:
+					frappe.inserted.append(arg)
+				return record
+
+			record.insert = insert
+			return record
+		return frappe.docs[name]
+
+	def get_all(doctype, filters=None, pluck=None, order_by=None, **k):
+		filters = filters or {}
+		if doctype == "Email Group Member":
+			rows = [
+				r
+				for r in frappe.db.tables[doctype]
+				if _ci(r["email"]) == _ci(filters["email"]) and r["unsubscribed"] == filters["unsubscribed"]
+			]
+		elif doctype == "Email Queue":
+			rows = [r for r in frappe.db.tables[doctype] if all(r.get(f) == v for f, v in filters.items())]
+		elif doctype == "Campaign Recipient":
+
+			def matches(row, field, value):
+				if isinstance(value, tuple) and value[0] == "in":
+					return row.get(field) in value[1]
+				return row.get(field) == value
+
+			rows = [r for r in frappe.db.tables[doctype] if all(matches(r, f, v) for f, v in filters.items())]
+		elif doctype == "Newsletter":
+			rows = [
+				{"name": n}
+				for n, d in frappe.docs.items()
+				if d.get("custom_campaign_status") == filters.get("custom_campaign_status")
+			]
+		else:
+			rows = []
+		return [r[pluck] for r in rows] if pluck else rows
+
+	def get_cached_doc(doctype, *a, **k):
+		if doctype != "Marketing Email Settings":
+			raise AssertionError(doctype)
+		return FakeDoc(**frappe.settings)
+
+	frappe.render_template = render_template
+	frappe.throw = throw
+	frappe.sendmail = sendmail
+	frappe.get_doc = get_doc
+	frappe.get_all = get_all
+	frappe.get_cached_doc = get_cached_doc
+	frappe.get_roles = lambda user=None: list(frappe.__dict__.get("roles", []))
+	frappe.has_permission = lambda *a, **k: True
+	frappe.log_error = lambda *a, **k: frappe.errors.append(k.get("title") or (a[0] if a else ""))
+	frappe.msgprint = lambda *a, **k: frappe.messages.append(a[0] if a else "")
+
+	sys.modules["frappe"] = frappe
+	sys.modules["frappe.utils"] = utils
+	sys.modules["frappe.utils.verified_command"] = verified
+	sys.modules["frappe.rate_limiter"] = limiter
+	sys.modules["frappe.model"] = model
+	sys.modules["frappe.model.document"] = document
+	return frappe
+
+
+def install_email_style_stub():
+	"""``email_style.wrap`` as far as the campaign needs it: the body and the campaign footer."""
+	style = types.ModuleType("erpnext_enhancements.email_style")
+	style.calls = []
+	style.broken = False
+
+	def wrap(body_html, **kwargs):
+		style.calls.append(kwargs)
+		if style.broken:
+			return body_html  # what the real wrap returns when rendering fails
+		campaign = kwargs.get("campaign") or {}
+		footer = f'<p>{html.escape(campaign.get("notice") or "")}</p><a href="{html.escape(campaign.get("unsubscribe_url") or "")}">Unsubscribe</a>'
+		return f"<html>{body_html}{footer}</html>"
+
+	style.wrap = wrap
+	sys.modules["erpnext_enhancements.email_style"] = style
+	import erpnext_enhancements
+
+	erpnext_enhancements.email_style = style
+	return style
+
+
+FRESH = (
+	PKG,
+	"erpnext_enhancements.email_style",
+	"erpnext_enhancements.marketing.doctype.marketing_email_settings",
+)
+
+
+@pytest.fixture()
+def env():
+	saved = {
+		name: module for name, module in sys.modules.items() if name == "frappe" or name.startswith("frappe.")
+	}
+	frappe = install_frappe_stub()
+	for name in list(sys.modules):
+		if name.startswith(FRESH):
+			del sys.modules[name]
+	style = install_email_style_stub()
+	modules = {
+		name: importlib.import_module(f"{PKG}.{name}")
+		for name in ("rules", "links", "consent", "recipients", "unsubscribe", "sending", "newsletter")
+	}
+	yield types.SimpleNamespace(frappe=frappe, db=frappe.db, style=style, **modules)
+	for name in list(sys.modules):
+		if name.startswith(FRESH) or name == "frappe" or name.startswith("frappe."):
+			del sys.modules[name]
+	sys.modules.update(saved)
+
+
+def _people(db):
+	db.tables["Contact"] += [
+		{
+			"name": "C-1",
+			"email_id": "",
+			"custom_email": "Pat@Example.com",
+			"custom_secondary_email_address": "",
+			"unsubscribed": 0,
+			"first_name": "Pat",
+			"last_name": "Lee",
+			"full_name": "Pat Lee",
+			"custom_marketing_email": "Not asked",
+		},
+		{
+			"name": "C-2",
+			"email_id": "",
+			"custom_email": "",
+			"custom_secondary_email_address": "",
+			"unsubscribed": 0,
+			"first_name": "",
+			"last_name": "",
+			"full_name": "",
+			"custom_marketing_email": "Subscribed",
+		},
+		{
+			"name": "C-3",
+			"email_id": "sam@example.com",
+			"custom_email": "",
+			"custom_secondary_email_address": "pat@example.com ",
+			"unsubscribed": 0,
+			"first_name": "Sam",
+			"last_name": "Ray",
+			"full_name": "Sam Ray",
+			"custom_marketing_email": "Not asked",
+		},
+	]
+	db.tables["Contact Email"] += [{"parent": "C-2", "email_id": "PAT@example.com"}]
+	db.tables["Lead"] += [
+		{
+			"name": "L-1",
+			"email_id": "lee@example.com",
+			"custom_contact_email": "",
+			"custom_account_email": "",
+			"unsubscribed": 0,
+			"first_name": "Lee",
+			"last_name": "Kim",
+			"lead_name": "Lee Kim",
+			"company_name": "Kim Pools",
+			"custom_marketing_email": "Not asked",
+		},
+		{
+			"name": "L-2",
+			"email_id": "",
+			"custom_contact_email": "pat@example.com",
+			"custom_account_email": "",
+			"unsubscribed": 0,
+			"first_name": "Pat",
+			"last_name": "",
+			"lead_name": "Pat",
+			"company_name": "",
+			"custom_marketing_email": "Not asked",
+		},
+	]
+	db.tables["Customer"] += [{"name": "CUST-1", "customer_name": "Acme Water Gardens"}]
+	db.tables["Dynamic Link"] += [{"parent": "C-1", "link_doctype": "Customer", "link_name": "CUST-1"}]
+	db.tables["Email Group Member"] += [
+		{"name": "EGM-1", "email": "pat@example.com", "unsubscribed": 0},
+		{"name": "EGM-2", "email": "PAT@EXAMPLE.COM", "unsubscribed": 0},
+		{"name": "EGM-3", "email": "lee@example.com", "unsubscribed": 0},
+	]
+
+
+# --- consent -------------------------------------------------------------------------------------
+
+
+def test_records_come_from_every_address_field(env):
+	_people(env.db)
+	found = env.consent.records_for(["pat@example.com", "Lee@Example.com", "nobody@example.com", "bad"])
+	pat = {(r["doctype"], r["name"]) for r in found["pat@example.com"]}
+	# custom_email, the secondary address (with a trailing space), the Contact Email table, a Lead's
+	# custom_contact_email: every record that holds the address.
+	assert pat == {("Contact", "C-1"), ("Contact", "C-2"), ("Contact", "C-3"), ("Lead", "L-2")}
+	assert {r["name"] for r in found["lee@example.com"]} == {"L-1"}
+	assert found["nobody@example.com"] == []
+	assert "bad" not in found
+
+
+def test_a_missing_column_or_table_is_skipped_not_assumed(env):
+	_people(env.db)
+	env.db.columns["Contact"].discard("custom_marketing_email")
+	env.db.columns["Lead"].discard("custom_contact_email")
+	found = env.consent.records_for(["pat@example.com"])
+	assert {r["name"] for r in found["pat@example.com"]} == {"C-1", "C-2", "C-3"}
+	assert all(r["value"] == "Not asked" for r in found["pat@example.com"])
+	del env.db.columns["Lead"]  # has_column raises on a missing table
+	assert {r["doctype"] for r in env.consent.records_for(["lee@example.com"])["lee@example.com"]} == set()
+
+
+def test_one_unsubscribed_record_refuses_the_address(env):
+	_people(env.db)
+	assert env.consent.refused(["pat@example.com", "lee@example.com"]) == set()
+	env.db.tables["Lead"][1]["unsubscribed"] = 1
+	assert env.consent.refused(["pat@example.com", "lee@example.com"]) == {"pat@example.com"}
+	assert env.consent.consent_by_address(["lee@example.com"]) == {"lee@example.com": "Not asked"}
+
+
+def test_an_unsubscribe_marks_a_member_row_stored_with_spaces(env):
+	_people(env.db)
+	env.db.tables["Email Group Member"].append(
+		{"name": "EGM-4", "email": " Pat@Example.com ", "unsubscribed": 0}
+	)
+	changed = env.consent.unsubscribe("pat@example.com", "One-click unsubscribe", campaign="NEWS-1")
+	assert changed["members"] == 3
+	assert [m["unsubscribed"] for m in env.db.tables["Email Group Member"]] == [1, 1, 0, 1]
+
+
+def test_an_unsubscribe_sets_every_record_and_never_the_global_list(env):
+	_people(env.db)
+	changed = env.consent.unsubscribe(
+		"PAT@example.com", "One-click unsubscribe", ip="198.51.100.7", campaign="NEWS-1"
+	)
+	assert changed == {"records": 4, "members": 2}
+	for doctype, name in (("Contact", "C-1"), ("Contact", "C-2"), ("Contact", "C-3"), ("Lead", "L-2")):
+		row = next(r for r in env.db.tables[doctype] if r["name"] == name)
+		assert row["unsubscribed"] == 1
+		assert row["custom_marketing_email"] == "Unsubscribed"
+		assert row["custom_marketing_email_source"] == "One-click unsubscribe"
+		assert row["custom_marketing_email_ip"] == "198.51.100.7"
+		assert row["custom_marketing_email_on"] == NOW
+	assert [m["unsubscribed"] for m in env.db.tables["Email Group Member"]] == [1, 1, 0]
+	assert env.db.tables["Email Unsubscribe"] == []
+	assert env.db.tables["Email Group Member"][0]["email"] == "pat@example.com"
+	assert not any(i.get("doctype") == "Email Unsubscribe" for i in env.frappe.inserted)
+	notes = [i for i in env.frappe.inserted if i["doctype"] == "Comment"]
+	assert len(notes) == 4 and "NEWS-1" in notes[0]["content"]
+	# Again: nothing left to change, and the first date stands.
+	assert env.consent.unsubscribe("pat@example.com", "Unsubscribe page") == {"records": 0, "members": 0}
+	assert env.consent.unsubscribe("not an address", "Unsubscribe page") == {"records": 0, "members": 0}
+
+
+def _validated(env, before, **after):
+	doc = FakeDoc(doctype="Contact", **after)
+	doc.meta = types.SimpleNamespace(has_field=lambda f: f in ("custom_marketing_email", "unsubscribed"))
+	doc.get_doc_before_save = lambda: FakeDoc(**before) if before is not None else None
+	if before is None:
+		doc.__dict__["__islocal"] = 1
+	env.consent.on_validate(doc)
+	return doc
+
+
+SELF_UNSUBSCRIBED = {
+	"custom_marketing_email": "Unsubscribed",
+	"unsubscribed": 1,
+	"custom_marketing_email_on": datetime.datetime(2026, 12, 1, 8, 0),
+	"custom_marketing_email_source": "One-click unsubscribe",
+	"custom_marketing_email_ip": "198.51.100.7",
+}
+
+
+def test_a_persons_own_unsubscribe_survives_staff_and_imports(env):
+	for after in (
+		{"custom_marketing_email": "Unsubscribed", "unsubscribed": 0},
+		{"custom_marketing_email": "Not asked", "unsubscribed": 0},
+		{"custom_marketing_email": "Subscribed", "unsubscribed": 0},
+	):
+		with pytest.raises(ValidationError, match="only they can take that back"):
+			_validated(env, SELF_UNSUBSCRIBED, **after)
+	env.frappe.flags.in_import = True
+	with pytest.raises(ValidationError, match="only they can take that back"):
+		_validated(env, SELF_UNSUBSCRIBED, custom_marketing_email="Not asked", unsubscribed=0)
+
+
+def test_staff_and_imports_cannot_subscribe_anyone(env):
+	with pytest.raises(ValidationError, match="Only the person can subscribe"):
+		_validated(
+			env,
+			{"custom_marketing_email": "Not asked", "unsubscribed": 0},
+			custom_marketing_email="Subscribed",
+		)
+	env.frappe.flags.in_import = True
+	with pytest.raises(ValidationError, match="Only the person can subscribe"):
+		_validated(env, None, custom_marketing_email="Subscribed", unsubscribed=0)
+
+
+def test_the_consent_stamp_is_written_by_a_change_and_never_by_the_request(env):
+	# Nothing changed: the date, source and IP stay as stored, whatever the form posted. Without this,
+	# one save could relabel a person's own unsubscribe "Staff edit" and the next could clear it.
+	doc = _validated(
+		env,
+		SELF_UNSUBSCRIBED,
+		custom_marketing_email="Unsubscribed",
+		unsubscribed=1,
+		custom_marketing_email_on="2020-01-01 00:00:00",
+		custom_marketing_email_source="Staff edit",
+		custom_marketing_email_ip="",
+	)
+	assert doc.custom_marketing_email_source == "One-click unsubscribe"
+	assert doc.custom_marketing_email_ip == "198.51.100.7"
+	assert doc.custom_marketing_email_on == SELF_UNSUBSCRIBED["custom_marketing_email_on"]
+	# A new record cannot arrive already wearing a person's own unsubscribe.
+	doc = _validated(
+		env,
+		None,
+		custom_marketing_email="Not asked",
+		unsubscribed=0,
+		custom_marketing_email_source="One-click unsubscribe",
+		custom_marketing_email_ip="203.0.113.1",
+	)
+	assert doc.get("custom_marketing_email_source") is None and doc.get("custom_marketing_email_ip") is None
+	doc = _validated(
+		env,
+		None,
+		custom_marketing_email="Unsubscribed",
+		custom_marketing_email_source="One-click unsubscribe",
+	)
+	assert doc.custom_marketing_email_source == "Staff edit"
+	# An import is stamped as one.
+	env.frappe.flags.in_import = True
+	doc = _validated(
+		env, {"custom_marketing_email": "Not asked", "unsubscribed": 0}, custom_marketing_email="Unsubscribed"
+	)
+	assert (doc.unsubscribed, doc.custom_marketing_email_source) == (1, "Data Import")
+
+
+def test_without_a_before_copy_the_stored_row_decides(env):
+	env.db.tables["Contact"].append(dict(SELF_UNSUBSCRIBED, name="C-9"))
+	doc = FakeDoc(doctype="Contact", name="C-9", custom_marketing_email="Not asked", unsubscribed=0)
+	doc.meta = types.SimpleNamespace(has_field=lambda f: True)
+	doc.get_doc_before_save = lambda: None
+	with pytest.raises(ValidationError, match="only they can take that back"):
+		env.consent.on_validate(doc)
+
+
+def test_a_persons_own_unsubscribe_replaces_a_staff_one(env):
+	_people(env.db)
+	for row in env.db.tables["Contact"]:
+		row.update(
+			custom_marketing_email="Unsubscribed", unsubscribed=1, custom_marketing_email_source="Staff edit"
+		)
+	changed = env.consent.unsubscribe("pat@example.com", "Unsubscribe page", ip="198.51.100.7")
+	assert changed["records"] == 4, "three Contacts relabelled as the person's own, and the Lead"
+	assert {r["custom_marketing_email_source"] for r in env.db.tables["Contact"] if r["name"] != "C-3"} == {
+		"Unsubscribe page"
+	}
+	assert env.consent.unsubscribe("pat@example.com", "One-click unsubscribe")["records"] == 0
+
+
+def test_an_address_with_no_contact_keeps_its_refusal_in_every_other_list(env):
+	_people(env.db)
+	env.db.tables["Email Group Member"] += [
+		{"name": "EGM-9", "email_group": "Old list", "email": " Ann@Example.com", "unsubscribed": 1},
+	]
+	env.db.tables["Email Unsubscribe"] += [
+		{"name": "EU-1", "email": "bo@example.com", "global_unsubscribe": 1},
+		{
+			"name": "EU-2",
+			"email": "cy@example.com",
+			"reference_doctype": "Newsletter",
+			"reference_name": "N-0",
+		},
+		{
+			"name": "EU-3",
+			"email": "di@example.com",
+			"reference_doctype": "Sales Invoice",
+			"reference_name": "S",
+		},
+	]
+	asked = ["ann@example.com", "bo@example.com", "cy@example.com", "di@example.com", "lee@example.com"]
+	assert env.consent.refusals_elsewhere(asked) == {
+		"ann@example.com": "Email Group Member",
+		"bo@example.com": "Email Unsubscribe",
+		"cy@example.com": "Email Unsubscribe",
+	}
+	assert env.consent.refused(asked) == {"ann@example.com", "bo@example.com", "cy@example.com"}
+	# Tables a site does not have yet are skipped, never assumed.
+	del env.db.columns["Email Unsubscribe"]
+	assert set(env.consent.refusals_elsewhere(asked)) == {"ann@example.com"}
+
+
+def test_an_address_stored_with_a_leading_space_is_still_found(env):
+	# MariaDB ignores case and trailing spaces in a comparison, never leading ones.
+	_people(env.db)
+	env.db.tables["Contact"][0]["custom_email"] = "  Pat@Example.com"
+	env.db.tables["Contact Email"][0]["email_id"] = " PAT@example.com"
+	env.db.tables["Lead"][0]["email_id"] = " lee@example.com"
+	found = env.consent.records_for(["pat@example.com", "lee@example.com"])
+	assert {r["name"] for r in found["pat@example.com"]} == {"C-1", "C-2", "C-3", "L-2"}
+	assert {r["name"] for r in found["lee@example.com"]} == {"L-1"}
+
+
+def test_a_staff_edit_is_stamped_and_kept_in_step_with_the_box(env):
+	doc = _validated(
+		env,
+		{"custom_marketing_email": "Not asked", "unsubscribed": 0},
+		custom_marketing_email="Unsubscribed",
+		unsubscribed=0,
+	)
+	assert (doc.custom_marketing_email, doc.unsubscribed) == ("Unsubscribed", 1)
+	assert doc.custom_marketing_email_source == "Staff edit"
+	assert doc.custom_marketing_email_on == NOW
+	assert doc.custom_marketing_email_ip == ""
+
+	doc = _validated(
+		env,
+		{"custom_marketing_email": "Subscribed", "unsubscribed": 0},
+		custom_marketing_email="Subscribed",
+		unsubscribed=1,
+	)
+	assert (doc.custom_marketing_email, doc.custom_marketing_email_source) == (
+		"Unsubscribed",
+		"Unsubscribed box",
+	)
+
+	doc = _validated(
+		env,
+		{"custom_marketing_email": "Subscribed", "unsubscribed": 0},
+		custom_marketing_email="Subscribed",
+		unsubscribed=0,
+	)
+	assert doc.get("custom_marketing_email_source") is None, "nothing changed, nothing stamped"
+
+	doc = _validated(env, None, custom_marketing_email=None, unsubscribed=1)
+	assert (doc.custom_marketing_email, doc.custom_marketing_email_source) == (
+		"Unsubscribed",
+		"Unsubscribed box",
+	)
+
+
+def test_the_hook_does_nothing_before_the_field_exists(env):
+	doc = FakeDoc(doctype="Contact", unsubscribed=1)
+	doc.meta = types.SimpleNamespace(has_field=lambda f: False)
+	doc.get_doc_before_save = lambda: pytest.fail("must not even look")
+	env.consent.on_validate(doc)
+	assert doc.get("custom_marketing_email") is None
+
+
+def test_merge_fields_prefer_a_named_contact_then_a_lead(env):
+	_people(env.db)
+	found = env.consent.people(
+		["pat@example.com", "lee@example.com", "sam@example.com", "nobody@example.com"]
+	)
+	assert found["pat@example.com"]["first_name"] == "Pat"
+	assert found["pat@example.com"]["account_name"] == "Acme Water Gardens"
+	assert found["sam@example.com"]["first_name"] == "Sam"
+	assert found["lee@example.com"] == {
+		"first_name": "Lee",
+		"last_name": "Kim",
+		"full_name": "Lee Kim",
+		"account_name": "Kim Pools",
+		"contact": None,
+		"lead": "L-1",
+		"customer": None,
+	}
+	assert (found["pat@example.com"]["contact"], found["pat@example.com"]["customer"]) == ("C-1", "CUST-1")
+	assert "nobody@example.com" not in found
+
+
+# --- links and the guest endpoints ---------------------------------------------------------------
+
+
+def _query(url):
+	return {k: v[0] for k, v in parse_qs(urlparse(url).query).items()}
+
+
+def test_both_links_are_signed_for_one_address_and_one_campaign(env):
+	page = env.links.page_url("Pat@Example.com", "NEWS-1")
+	one_click = env.links.one_click_url("pat@example.com", "NEWS-1")
+	assert page.startswith("https://erp.example.com/email-preferences?")
+	assert one_click.startswith(
+		"https://erp.example.com/api/method/erpnext_enhancements.marketing.email_campaigns.unsubscribe.one_click?"
+	)
+	q = _query(page)
+	assert q["email"] == "pat@example.com" and q["campaign"] == "NEWS-1"
+	assert q == _query(one_click)
+	assert env.links.verify(q["email"], q["campaign"], q["sig"])
+	assert not env.links.verify("sam@example.com", q["campaign"], q["sig"])
+	assert not env.links.verify(q["email"], "NEWS-2", q["sig"])
+
+
+def test_one_click_unsubscribes_and_an_altered_link_writes_nothing(env):
+	_people(env.db)
+	q = _query(env.links.one_click_url("pat@example.com", "NEWS-1"))
+	assert env.unsubscribe.one_click(q["email"], "NEWS-1", "0" * 64) == {"ok": False}
+	assert env.frappe.local.response.http_status_code == 403
+	assert env.db.set_values == []
+	assert env.unsubscribe.one_click(**q) == {"ok": True}
+	row = env.db.tables["Contact"][0]
+	assert (row["custom_marketing_email_source"], row["custom_marketing_email_ip"]) == (
+		"One-click unsubscribe",
+		"203.0.113.9",
+	)
+
+
+def test_the_page_button_records_its_own_source(env):
+	_people(env.db)
+	q = _query(env.links.page_url("lee@example.com", "NEWS-1"))
+	assert env.unsubscribe.confirm(**q) == {"ok": True}
+	assert env.db.tables["Lead"][0]["custom_marketing_email_source"] == "Unsubscribe page"
+
+
+def test_the_guest_endpoints_are_post_only_and_rate_limited():
+	tree = ast.parse((APP / "marketing" / "email_campaigns" / "unsubscribe.py").read_text(encoding="utf-8"))
+	found = {}
+	for node in tree.body:
+		if isinstance(node, ast.FunctionDef) and not node.name.startswith("_"):
+			found[node.name] = [ast.unparse(d) for d in node.decorator_list]
+	assert set(found) == {"one_click", "confirm"}
+	for name, decorators in found.items():
+		assert decorators[0] == "frappe.whitelist(allow_guest=True, methods=['POST'])", name
+		assert decorators[1].startswith("rate_limit("), name
+	register = json.loads((APP / "tests" / "data" / "guest_endpoints.json").read_text(encoding="utf-8"))
+	for name in found:
+		assert f"{PKG}.unsubscribe.{name}" in register
+
+
+# --- the one-click headers -----------------------------------------------------------------------
+
+
+def _email_object(recipients, cc=None, bcc=None):
+	msg = MIMEMultipart("alternative", policy=email.policy.SMTP)
+	msg["Subject"] = "Spring service"
+	msg.attach(MIMEText("<p>Hi</p>", "html"))
+	return types.SimpleNamespace(recipients=recipients, cc=cc or [], bcc=bcc or [], msg_root=msg)
+
+
+def test_the_headers_go_on_the_flagged_email_and_stay_on_one_line(env):
+	url = env.links.one_click_url("pat@example.com", "NEWS-1")
+	assert len(url) > 150
+	env.frappe.flags.ee_list_unsubscribe = {"recipient": "pat@example.com", "url": url}
+	mail = _email_object(["Pat@Example.com"])
+	env.sending.add_list_unsubscribe(mail)
+	env.sending.add_list_unsubscribe(mail)  # twice: still one of each
+	text = mail.msg_root.as_string(policy=email.policy.SMTP)
+	assert text.count("List-Unsubscribe:") == 1
+	assert f"List-Unsubscribe: <{url}>\r\n" in text
+	assert "List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n" in text
+	assert "=?" not in text.split("\r\n\r\n")[0], "no encoded words in the headers"
+
+
+@pytest.mark.parametrize(
+	"flag,recipients,cc",
+	[
+		(None, ["pat@example.com"], None),
+		(
+			{"recipient": "pat@example.com", "url": "https://x.test/u"},
+			["pat@example.com", "sam@example.com"],
+			None,
+		),
+		({"recipient": "pat@example.com", "url": "https://x.test/u"}, ["sam@example.com"], None),
+		(
+			{"recipient": "pat@example.com", "url": "https://x.test/u"},
+			["pat@example.com"],
+			["sam@example.com"],
+		),
+		(
+			{"recipient": "pat@example.com", "url": "https://x.test/u\r\nBcc: x@example.com"},
+			["pat@example.com"],
+			None,
+		),
+	],
+)
+def test_every_other_email_passes_untouched(env, flag, recipients, cc):
+	env.frappe.flags.ee_list_unsubscribe = flag
+	mail = _email_object(recipients, cc)
+	env.sending.add_list_unsubscribe(mail)
+	assert "List-Unsubscribe" not in mail.msg_root
+
+
+# --- sending -------------------------------------------------------------------------------------
+
+
+def _approved(env, **extra):
+	values = _campaign(
+		name="NEWS-1",
+		custom_campaign_status="Approved",
+		custom_approved_by="approver@example.com",
+		recipients=["pat@example.com", "lee@example.com", "sam@example.com", "PAT@example.com"],
+		message="<p>Hi {{ first_name or 'there' }} at {{ account_name }}</p>",
+		subject="News for {{ first_name or 'you' }}",
+	)
+	values.update(extra)
+	values["custom_approval_hash"] = env.rules.approval_hash(values)
+	doc = FakeDoc(**values)
+	env.frappe.docs["NEWS-1"] = doc
+	return doc
+
+
+def _settings(env, **values):
+	env.frappe.settings.update(
+		{"enabled": 1, "hourly_rate": 60, "send_window_start": 0, "send_window_end": 24}
+	)
+	env.frappe.settings.update(values)
+
+
+def test_a_campaign_email_is_built_for_its_one_recipient(env):
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env)
+	env.db.tables["Contact"][0]["first_name"] = "<b>Pat</b>"
+	person = env.consent.people(["pat@example.com"])["pat@example.com"]
+	subject, body = env.sending.render_for(
+		doc, "pat@example.com", person, "Not asked", env.sending.settings()
+	)
+	assert subject == "News for <b>Pat</b>"  # plain text in a header
+	assert "Hi &lt;b&gt;Pat&lt;/b&gt; at Acme Water Gardens" in body  # escaped in HTML
+	call = env.style.calls[-1]
+	assert call["pillar"] == "service" and call["tagline"] is True
+	assert call["campaign"]["notice"] == env.rules.DEFAULT_NOTICE
+	assert _query(call["campaign"]["unsubscribe_url"])["email"] == "pat@example.com"
+	_, _ = env.sending.render_for(doc, "pat@example.com", person, "Subscribed", env.sending.settings())
+	assert env.style.calls[-1]["campaign"]["notice"] == ""
+
+
+def test_no_email_goes_without_its_unsubscribe_link(env):
+	_settings(env)
+	doc = _approved(env)
+	env.style.broken = True
+	with pytest.raises(ValidationError):
+		env.sending.render_for(doc, "pat@example.com", None, "Not asked", env.sending.settings())
+
+
+def test_start_needs_an_approval_and_someone_to_send_to(env):
+	_people(env.db)
+	_settings(env)
+	draft = FakeDoc(**_campaign(recipients=["pat@example.com"]))
+	env.frappe.docs["NEWS-1"] = draft
+	with pytest.raises(ValidationError):
+		env.sending.start(draft)
+	doc = _approved(env)
+	doc.subject = "Changed after approval"
+	with pytest.raises(ValidationError):
+		env.sending.start(doc)
+	_settings(env, enabled=0)
+	with pytest.raises(ValidationError):
+		env.sending.start(_approved(env))
+	_settings(env, enabled=1)
+	empty = _approved(env, recipients=[])
+	with pytest.raises(ValidationError):
+		env.sending.start(empty)
+	doc = _approved(env)
+	env.sending.start(doc)
+	assert doc.custom_campaign_status == "Sending"
+	assert (doc.email_sent, doc.total_recipients, doc.schedule_sending) == (1, 3, 0)
+	assert env.frappe.sent == [], "starting queues nothing; the job does"
+
+
+def test_start_checks_the_campaign_as_stored_under_its_lock_not_the_callers_copy(env):
+	_people(env.db)
+	_settings(env)
+	callers_copy = _approved(env)
+	# A save lands after the caller read it: the content is edited, which takes the approval back.
+	edited = dict(callers_copy.as_dict(), message="<p>Not what was approved</p>")
+	edited.update(custom_campaign_status="Draft", custom_approval_hash=None, custom_approved_by=None)
+	env.frappe.docs["NEWS-1"] = FakeDoc(**edited)
+	reads = []
+	get_doc = env.frappe.get_doc
+	env.frappe.get_doc = lambda *a, **k: reads.append(len(env.db.locks)) or get_doc(*a, **k)
+	commits = env.db.commits
+	with pytest.raises(ValidationError, match="approval"):
+		env.sending.start(callers_copy)
+	assert env.db.locks == [("NEWS-1", commits + 1)], "committed, then locked"
+	assert reads == [1], "read only once the lock is held"
+	assert env.frappe.docs["NEWS-1"].custom_campaign_status == "Draft", "nothing written over the edit"
+	assert callers_copy.db_sets == [] and env.frappe.docs["NEWS-1"].db_sets == []
+	# Unchanged, it starts, and the copy it wrote to is the one it read under the lock.
+	stored = _approved(env)
+	assert env.sending.start(FakeDoc(**stored.as_dict())) is stored
+	assert stored.custom_campaign_status == "Sending"
+
+
+def test_a_sending_campaign_whose_content_moved_is_stopped_before_anything_goes(env):
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env, custom_campaign_status="Sending")
+	doc.message = "<p>Changed by a path that skipped validate</p>"
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
+	assert env.frappe.sent == [] and env.db.tables["Campaign Recipient"] == []
+	assert doc.custom_campaign_status == "Stopped"
+	assert "no longer matches what was approved" in doc.custom_stopped_reason
+
+
+def test_a_run_skips_an_address_refused_in_another_list(env):
+	_people(env.db)
+	_settings(env)
+	_approved(env, custom_campaign_status="Sending", recipients=["pat@example.com", "lee@example.com"])
+	env.db.tables["Email Group Member"].append(
+		{"name": "EGM-8", "email_group": "Another list", "email": "lee@example.com", "unsubscribed": 1}
+	)
+	todo, _consents = env.sending.outstanding(env.frappe.docs["NEWS-1"])
+	assert todo == ["pat@example.com"]
+
+
+def _queue(env, name, recipient, status):
+	row = {
+		"name": f"Q-{len(env.db.tables['Email Queue']) + 1}",
+		"reference_doctype": "Newsletter",
+		"reference_name": name,
+		"status": status,
+	}
+	env.db.tables["Email Queue"].append(row)
+	env.db.tables["Email Queue Recipient"].append(
+		{"name": row["name"] + "-r", "parent": row["name"], "recipient": recipient}
+	)
+
+
+def _logged(env, email, status="Queued", queue=None, campaign="NEWS-1"):
+	row = {
+		"name": f"CR-{len(env.db.tables['Campaign Recipient']) + 1}",
+		"reference_doctype": "Newsletter",
+		"campaign": campaign,
+		"email": email,
+		"status": status,
+		"email_queue": queue,
+	}
+	env.db.tables["Campaign Recipient"].append(row)
+	return row
+
+
+def test_a_run_queues_one_email_per_person_and_checks_consent_again(env):
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env, custom_campaign_status="Sending")
+	_queue(env, "NEWS-1", "sam@example.com", "Sent")
+	env.db.tables["Lead"][0]["custom_marketing_email"] = "Unsubscribed"  # lee unsubscribed after the start
+	queued = env.sending.run_one("NEWS-1", env.sending.settings(), budget=10)
+	assert queued == 1
+	(mail,) = env.frappe.sent
+	assert mail["recipients"] == ["pat@example.com"]
+	assert mail["subject"] == "News for Pat"
+	assert mail["reference_doctype"] == "Newsletter" and mail["reference_name"] == "NEWS-1"
+	assert mail["add_unsubscribe_link"] == 0
+	assert mail["queue_separately"] is False and mail["delayed"] is True and not mail["now"]
+	assert mail["reply_to"] == "replies@example.com"
+	assert mail["sender"] == "The team <team@example.com>"
+	assert mail["flag"]["recipient"] == "pat@example.com"
+	assert _query(mail["flag"]["url"])["campaign"] == "NEWS-1"
+	assert env.frappe.flags.ee_list_unsubscribe is None, "the flag never outlives its own email"
+	assert doc.custom_campaign_status == "Sending"
+
+
+def test_the_budget_caps_a_run(env):
+	_people(env.db)
+	_settings(env)
+	_approved(env, custom_campaign_status="Sending")
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=2) == 2
+	assert [m["recipients"][0] for m in env.frappe.sent] == ["lee@example.com", "pat@example.com"]
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=0) == 0
+
+
+def test_a_campaign_with_nothing_left_is_marked_sent(env):
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env, custom_campaign_status="Sending", recipients=["sam@example.com"])
+	_queue(env, "NEWS-1", "sam@example.com", "Not Sent")
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
+	assert doc.custom_campaign_status == "Sending", "one still waits in the queue"
+	env.db.tables["Email Queue"][0]["status"] = "Sent"
+	env.sending.run_one("NEWS-1", env.sending.settings(), budget=10)
+	assert doc.custom_campaign_status == "Sent"
+
+
+def test_too_many_refusals_stop_the_campaign_and_delete_what_is_unsent(env):
+	_people(env.db)
+	_settings(env, failure_check_after=10, max_failure_percent=5)
+	doc = _approved(env, custom_campaign_status="Sending")
+	for i in range(8):
+		_queue(env, "NEWS-1", f"ok{i}@example.com", "Sent")
+	for i in range(2):
+		_queue(env, "NEWS-1", f"bad{i}@example.com", "Error")
+	_queue(env, "NEWS-1", "waiting@example.com", "Not Sent")
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
+	assert doc.custom_campaign_status == "Stopped"
+	assert "2 of the first 10" in doc.custom_stopped_reason
+	assert [r["status"] for r in env.db.tables["Email Queue"]].count("Not Sent") == 0
+	assert len(env.db.tables["Email Queue"]) == 10
+	assert "1 queued emails were deleted" in doc.comments[-1]
+	assert env.frappe.sent == []
+
+
+def test_the_job_queues_only_inside_the_window_and_while_switched_on(env, monkeypatch):
+	_people(env.db)
+	_approved(env, custom_campaign_status="Sending")
+	_settings(env, send_window_start=11, send_window_end=18)  # NOW is 10:30
+	env.sending.queue_due_batches()
+	assert env.frappe.sent == []
+	_settings(env, send_window_start=8, enabled=0)
+	env.sending.queue_due_batches()
+	assert env.frappe.sent == []
+	_settings(env, enabled=1, hourly_rate=12)  # two a run
+	env.sending.queue_due_batches()
+	assert len(env.frappe.sent) == 2
+	assert env.db.commits >= 1
+
+
+def test_one_failing_campaign_does_not_stop_the_others(env, monkeypatch):
+	_people(env.db)
+	_settings(env)
+	_approved(env, custom_campaign_status="Sending")
+	env.frappe.docs["NEWS-2"] = FakeDoc(name="NEWS-2", custom_campaign_status="Sending")
+	calls = []
+
+	def run_one(name, values, budget):
+		calls.append(name)
+		if name == "NEWS-2":
+			raise RuntimeError("boom")
+		return 1
+
+	monkeypatch.setattr(env.sending, "run_one", run_one)
+	env.sending.queue_due_batches()
+	assert sorted(calls) == ["NEWS-1", "NEWS-2"]
+	assert env.db.rollbacks == 1 and env.frappe.errors
+
+
+def test_every_email_is_logged_and_nobody_is_tried_twice_after_the_queue_is_cleared(env):
+	# frappe deletes Email Queue rows after 30 days; the campaign must not send to everyone again.
+	_people(env.db)
+	_settings(env)
+	_approved(env, custom_campaign_status="Sending")
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 3
+	rows = env.db.tables["Campaign Recipient"]
+	assert sorted(r["email"] for r in rows) == ["lee@example.com", "pat@example.com", "sam@example.com"]
+	pat = next(r for r in rows if r["email"] == "pat@example.com")
+	assert (pat["status"], pat["contact"], pat["customer"], pat["subject"]) == (
+		"Queued",
+		"C-1",
+		"CUST-1",
+		"News for {{ first_name or 'you' }}",
+	)
+	assert pat["email_queue"].startswith("EQ-")
+	assert next(r for r in rows if r["email"] == "lee@example.com")["lead"] == "L-1"
+	env.db.tables["Email Queue"].clear()
+	env.db.tables["Email Queue Recipient"].clear()
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
+	assert len(env.frappe.sent) == 3
+
+
+def test_an_address_frappe_will_not_queue_is_failed_and_the_campaign_still_finishes(env):
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env, custom_campaign_status="Sending", recipients=["pat@example.com"])
+	env.frappe.not_queued.add("pat@example.com")
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 1
+	(row,) = env.db.tables["Campaign Recipient"]
+	assert row["status"] == "Failed" and not row.get("email_queue")
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
+	assert doc.custom_campaign_status == "Sent"
+	assert len(env.frappe.sent) == 1, "never tried again"
+
+
+def test_rows_follow_their_email_queue_rows(env):
+	_queue(env, "NEWS-1", "pat@example.com", "Sent")
+	_queue(env, "NEWS-1", "lee@example.com", "Error")
+	_queue(env, "NEWS-1", "sam@example.com", "Not Sent")
+	_logged(env, "pat@example.com", queue="Q-1")
+	_logged(env, "lee@example.com", queue="Q-2")
+	_logged(env, "sam@example.com", queue="Q-3")
+	assert env.recipients.sync("NEWS-1") == 2
+	assert [r["status"] for r in env.db.tables["Campaign Recipient"]] == ["Sent", "Failed", "Queued"]
+	assert env.db.tables["Campaign Recipient"][0]["sent_on"] == "2026-12-15 10:40:00"
+
+
+def test_a_run_and_a_stop_take_the_campaigns_row_lock_on_a_fresh_snapshot(env):
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env, custom_campaign_status="Sending")
+	commits = env.db.commits
+	env.sending.run_one("NEWS-1", env.sending.settings(), budget=1)
+	# Committed first, then the lock: a plain read before the wait would keep an old snapshot.
+	assert env.db.locks[0] == ("NEWS-1", commits + 1)
+	_queue(env, "NEWS-1", "lee@example.com", "Not Sent")
+	env.db.tables["Campaign Recipient"][0]["email_queue"] = "Q-1"
+	assert env.sending.stop(doc, "by hand") == 1
+	assert len(env.db.locks) == 2
+	assert env.db.tables["Campaign Recipient"][0]["status"] == "Stopped"
+	# A stop that finds the campaign no longer sending, once it holds the lock, changes nothing.
+	with pytest.raises(ValidationError):
+		env.sending.stop(doc, "again")
+
+
+def test_a_run_that_finds_the_campaign_stopped_under_the_lock_sends_nothing(env):
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env, custom_campaign_status="Sending")
+	env.frappe.docs["NEWS-1"] = FakeDoc(**dict(doc.as_dict(), custom_campaign_status="Stopped"))
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
+	assert env.frappe.sent == [] and env.db.tables["Campaign Recipient"] == []
+
+
+def test_the_headers_survive_the_email_accounts_always_bcc(env):
+	# frappe adds the account's always-Bcc address before the hook runs.
+	env.frappe.flags.ee_list_unsubscribe = {"recipient": "pat@example.com", "url": "https://x.test/u"}
+	mail = _email_object(["pat@example.com"], bcc=["archive@example.com"])
+	env.sending.add_list_unsubscribe(mail)
+	assert mail.msg_root["List-Unsubscribe"] == "<https://x.test/u>"
+
+
+def _email_account(monkeypatch, always_bcc):
+	"""frappe's EmailAccount.find_outgoing, answering with an account whose Always BCC is given."""
+	asked = []
+
+	class EmailAccount:
+		@classmethod
+		def find_outgoing(cls, match_by_email=None, match_by_doctype=None, _raise_error=False):
+			asked.append((match_by_email, match_by_doctype))
+			return {"name": "Campaigns", "always_bcc": always_bcc}
+
+	leaf = types.ModuleType("frappe.email.doctype.email_account.email_account")
+	leaf.EmailAccount = EmailAccount
+	for name in ("frappe.email", "frappe.email.doctype", "frappe.email.doctype.email_account"):
+		monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+	monkeypatch.setitem(sys.modules, leaf.__name__, leaf)
+	return asked
+
+
+def test_a_campaign_does_not_start_from_an_account_that_copies_every_email(env, monkeypatch):
+	_people(env.db)
+	_settings(env)
+	asked = _email_account(monkeypatch, "archive@example.com")
+	doc = _approved(env)
+	with pytest.raises(ValidationError, match="Always BCC"):
+		env.sending.start(doc)
+	assert asked == [("The team <team@example.com>", "Newsletter")], "the account frappe would pick"
+	assert doc.custom_campaign_status == "Approved" and doc.db_sets == []
+	_email_account(monkeypatch, "  ")
+	env.sending.start(doc)
+	assert doc.custom_campaign_status == "Sending"
+
+
+def test_a_sending_campaign_stops_once_its_account_copies_every_email(env, monkeypatch):
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env, custom_campaign_status="Sending")
+	_email_account(monkeypatch, "archive@example.com")
+	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) == 0
+	assert env.frappe.sent == [] and env.db.tables["Campaign Recipient"] == []
+	assert doc.custom_campaign_status == "Stopped"
+	assert "Always BCC" in doc.custom_stopped_reason
+
+
+def test_no_email_account_lookup_reads_as_no_copy(env):
+	# The stub has no frappe.email: the import fails, and frappe's own send would fail the same way.
+	assert env.sending.copied_to(_approved(env)) == ""
+
+
+def test_the_form_replaces_the_newsletter_apps_endless_poller():
+	script = (APP / "public" / "js" / "email_campaigns" / "newsletter_campaign.js").read_text(
+		encoding="utf-8"
+	)
+	assert "update_sending_status(frm)" in script and "update_sending_progress(" in script
+	assert 'frm.remove_custom_button(__("Schedule sending"), __("Send"));' in script
+	assert "frm.sending_status = setInterval" in script, "the app's on_hide clears it by that name"
+	assert 'status !== "Sending"' in script
+
+
+def test_no_newsletter_table_means_no_work(env):
+	del env.db.columns["Newsletter"]
+	env.sending.queue_due_batches()
+	assert env.frappe.sent == []
+
+
+def test_a_test_goes_to_the_person_pressing_it_and_is_not_part_of_the_campaign(env):
+	_people(env.db)
+	_settings(env, enabled=0)  # a test needs no switch
+	doc = _approved(env)
+	address = env.sending.send_test(doc, "Sam@Example.com")
+	assert address == "sam@example.com"
+	(mail,) = env.frappe.sent
+	assert mail["recipients"] == ["sam@example.com"]
+	assert mail["subject"] == "[Test] News for Sam"
+	assert mail["reference_doctype"] is None and mail["reference_name"] is None
+	assert mail["now"] is True and mail["delayed"] is False
+	with pytest.raises(ValidationError):
+		env.sending.send_test(doc, "Guest")
+
+
+# --- the Newsletter form's actions ---------------------------------------------------------------
+
+
+class _Base(FakeDoc):
+	def validate(self):
+		self.base_validated = True
+
+	def before_insert(self):
+		self.base_inserted = True
+
+
+def _newsletter(env, **values):
+	cls = type("ExtendedNewsletter", (env.newsletter.CampaignNewsletter, _Base), {})
+	return cls(**values)
+
+
+def _browser(env, monkeypatch, value=True):
+	approval = types.ModuleType("erpnext_enhancements.marketing.publish.approval")
+	approval.browser_request = lambda: value
+	monkeypatch.setitem(sys.modules, "erpnext_enhancements.marketing.publish.approval", approval)
+	import erpnext_enhancements.marketing.publish as publish
+
+	monkeypatch.setattr(publish, "approval", approval, raising=False)
+
+
+def test_approval_reads_the_saved_campaign_not_the_forms_copy(env, monkeypatch):
+	_browser(env, monkeypatch)
+	saved = _campaign(modified="2026-12-15 09:00:00", modified_by="editor@example.com")
+	env.frappe.docs["NEWS-1"] = FakeDoc(**saved)
+	env.frappe.session.user = "approver@example.com"
+	env.frappe.roles = ["Marketing Manager"]
+	# The request carries different content than what was saved.
+	posted = _newsletter(env, **dict(saved, subject="Something nobody reviewed"))
+	posted.approve_campaign(modified="2026-12-15 09:00:00")
+	stored = env.frappe.docs["NEWS-1"]
+	assert stored.custom_campaign_status == "Approved"
+	assert stored.custom_approved_by == "approver@example.com"
+	assert stored.custom_approval_hash == env.rules.approval_hash(saved)
+	assert posted.get("custom_campaign_status") == "Draft", "the posted copy is never what gets written"
+
+
+def test_approval_refuses_a_stale_view_and_the_author(env, monkeypatch):
+	_browser(env, monkeypatch)
+	env.frappe.docs["NEWS-1"] = FakeDoc(
+		**_campaign(modified="2026-12-15 09:00:00", modified_by="editor@example.com")
+	)
+	env.frappe.roles = ["Marketing Manager"]
+	env.frappe.session.user = "approver@example.com"
+	with pytest.raises(ValidationError, match="changed after you opened it"):
+		_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 08:59:59")
+	env.frappe.session.user = "author@example.com"
+	with pytest.raises(ValidationError, match="you wrote it"):
+		_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 09:00:00")
+	_browser(env, monkeypatch, value=False)
+	env.frappe.session.user = "approver@example.com"
+	with pytest.raises(ValidationError, match="signed-in browser"):
+		_newsletter(env, name="NEWS-1").approve_campaign(modified="2026-12-15 09:00:00")
+
+
+def test_send_now_and_the_test_read_the_saved_campaign(env, monkeypatch):
+	_people(env.db)
+	_settings(env)
+	saved = _approved(env)
+	started = []
+	monkeypatch.setattr(env.sending, "start", lambda doc: started.append(doc))
+	posted = _newsletter(env, name="NEWS-1", subject="posted")
+	posted.send_emails()
+	assert started == [saved]
+	env.frappe.session.user = "sam@example.com"
+	posted.send_test_email(email="somebody-else@example.com")
+	assert env.frappe.sent[-1]["recipients"] == ["sam@example.com"]
+	with pytest.raises(ValidationError, match="Save the Newsletter first"):
+		_newsletter(env, **{"name": "new", "__islocal": 1}).send_emails()
+
+
+def test_the_hourly_run_never_starts_a_campaign_and_clears_its_schedule(env, monkeypatch):
+	# An approved, scheduled campaign would otherwise start itself with nobody there to press Send.
+	# Nor may it raise: the newsletter app answers that by resetting email_sent and logging an error,
+	# every hour.
+	_people(env.db)
+	_settings(env)
+	monkeypatch.setattr(env.sending, "start", lambda doc: pytest.fail("the scheduler never starts one"))
+	env.frappe.flags.is_scheduler_running = True
+	for status in ("Draft", "Approved"):
+		values = _campaign(
+			custom_campaign_status=status,
+			recipients=["pat@example.com"],
+			schedule_sending=1,
+			schedule_send="2026-12-15 10:00:00",
+		)
+		values["custom_approval_hash"] = env.rules.approval_hash(values)
+		doc = _newsletter(env, **values)
+		doc.queue_all()
+		assert (doc.schedule_sending, doc.schedule_send) == (0, None), status
+		assert "campaigns are not scheduled" in doc.comments[-1]
+
+
+@pytest.mark.parametrize(
+	"text,looks",
+	[
+		("menu.txt", True),
+		("Our spring menu.html", True),
+		("See you at the show. Bring a friend.md", True),
+		("Version 2.json", True),
+		("Spring news", False),
+		("Spring news.", False),
+		("Prices in 2026.5 are in", False),
+		("menu.txt\nmore", False),
+		("menu.pdf", False),
+		("", False),
+		(None, False),
+	],
+)
+def test_text_that_frappe_would_take_for_a_file_name(rules, text, looks):
+	# frappe 16.63.2 guess_is_path: one line, a dot, and a template ending after the last dot.
+	assert rules.looks_like_a_file_name(text) is looks
+
+
+def test_a_save_refuses_a_subject_or_content_that_looks_like_a_file_name(env):
+	for field, value in (("subject", "Our spring menu.txt"), ("message", "templates/emails/x.html")):
+		doc = _newsletter(env, **_campaign(**{field: value}))
+		doc.get_doc_before_save = lambda: FakeDoc(**_campaign())
+		with pytest.raises(ValidationError, match="looks like a file name"):
+			doc.validate()
+	doc = _newsletter(env, **_campaign(subject="Our spring menu.txt is here"))
+	doc.get_doc_before_save = lambda: FakeDoc(**_campaign())
+	doc.validate()
+	# Only the field the content type sends as written: Markdown becomes HTML first.
+	assert env.rules.file_name_problems({"content_type": "HTML", "message_html": "x.html"})
+	assert not env.rules.file_name_problems({"content_type": "HTML", "message": "x.html"})
+	assert not env.rules.file_name_problems({"content_type": "Markdown", "message_md": "menu.md"})
+
+
+def test_a_stored_file_name_subject_is_sent_as_written(env):
+	# One saved before the rule, or by a path that skipped validate: rendered as text, never as a file.
+	_people(env.db)
+	_settings(env)
+	doc = _approved(env)
+	doc.subject = "News for {{ first_name }} in menu.txt"
+	doc.message = "<p>Hi {{ first_name }}, the menu is in menu.html"
+	person = env.consent.people(["pat@example.com"])["pat@example.com"]
+	subject, body = env.sending.render_for(
+		doc, "pat@example.com", person, "Not asked", env.sending.settings()
+	)
+	assert subject == "News for Pat in menu.txt"
+	assert "Hi Pat, the menu is in menu.html" in body
+
+
+def test_a_save_cannot_schedule_a_campaign(env):
+	doc = _newsletter(env, **_campaign(schedule_sending=1, schedule_send="2026-12-16 09:00:00"))
+	doc.get_doc_before_save = lambda: FakeDoc(**_campaign())
+	with pytest.raises(ValidationError, match="Campaigns are not scheduled"):
+		doc.validate()
+
+
+def test_a_save_cannot_change_who_created_the_campaign(env):
+	# frappe sets owner on insert only; an API save writes whatever the request carried.
+	doc = _newsletter(env, **_campaign(owner="approver@example.com"))
+	doc.get_doc_before_save = lambda: FakeDoc(**_campaign())
+	with pytest.raises(ValidationError, match="cannot be changed"):
+		doc.validate()
+	# With no before-copy, the stored row decides, never the request.
+	env.frappe.docs["NEWS-1"] = FakeDoc(**_campaign())
+	doc = _newsletter(env, **_campaign(owner="approver@example.com"))
+	doc.get_doc_before_save = lambda: None
+	with pytest.raises(ValidationError, match="cannot be changed"):
+		doc.validate()
+	doc = _newsletter(env, **_campaign(owner=" Author@Example.com"))
+	doc.get_doc_before_save = lambda: FakeDoc(**_campaign())
+	doc.validate()
+	new = _newsletter(env, **{**_campaign(owner="anyone@example.com"), "__islocal": 1})
+	new.get_doc_before_save = lambda: None
+	new.validate()
+
+
+def test_an_ordinary_save_cannot_set_the_status_and_an_edit_voids_the_approval(env):
+	before = _campaign(custom_campaign_status="Approved")
+	before["custom_approval_hash"] = env.rules.approval_hash(before)
+	doc = _newsletter(env, **dict(before, custom_campaign_status="Sending"))
+	doc.get_doc_before_save = lambda: FakeDoc(**before)
+	with pytest.raises(ValidationError):
+		doc.validate()
+	doc = _newsletter(env, **dict(before, message="<p>Edited</p>"))
+	doc.get_doc_before_save = lambda: FakeDoc(**before)
+	doc.validate()
+	assert doc.base_validated
+	assert doc.custom_campaign_status == "Draft"
+	assert doc.custom_approval_hash is None and doc.custom_approved_by is None
+
+
+def test_a_copy_starts_again_as_a_draft(env):
+	doc = _newsletter(
+		env,
+		**_campaign(
+			custom_campaign_status="Sent",
+			custom_approved_by="approver@example.com",
+			custom_stopped_reason="x",
+		),
+	)
+	doc.before_insert()
+	assert doc.base_inserted
+	assert doc.custom_campaign_status == "Draft"
+	assert doc.custom_approved_by is None and doc.custom_stopped_reason is None
+
+
+def test_stop_needs_a_sending_campaign(env):
+	env.frappe.docs["NEWS-1"] = FakeDoc(**_campaign())
+	with pytest.raises(ValidationError):
+		_newsletter(env, name="NEWS-1").stop_campaign(reason="wrong list")
+	env.frappe.docs["NEWS-1"] = FakeDoc(**_campaign(custom_campaign_status="Sending"))
+	_queue(env, "NEWS-1", "pat@example.com", "Not Sent")
+	result = _newsletter(env, name="NEWS-1").stop_campaign(reason="  wrong \n list ")
+	assert result == {"status": "Stopped", "deleted": 1}
+	assert env.frappe.docs["NEWS-1"].custom_stopped_reason == "wrong list (sender@example.com)"
+
+
+def test_the_status_read_is_a_module_function(env):
+	_settings(env)
+	_approved(env)
+	_queue(env, "NEWS-1", "pat@example.com", "Sent")
+	_queue(env, "NEWS-1", "lee@example.com", "Error")
+	_logged(env, "pat@example.com", queue="Q-1")
+	_logged(env, "lee@example.com", queue="Q-2")
+	_logged(env, "sam@example.com", status="Failed")  # frappe queued nothing for it
+	status = env.newsletter.campaign_status("NEWS-1")
+	# Counted from the log, read through to the queue, so it is right between two syncs.
+	assert (status["status"], status["sent"], status["failed"], status["queued"]) == ("Approved", 1, 2, 0)
+	assert not hasattr(env.newsletter.CampaignNewsletter, "get_campaign_status")
+
+
+def test_the_settings_page_refuses_out_of_range_values(env):
+	module = importlib.import_module(
+		"erpnext_enhancements.marketing.doctype.marketing_email_settings.marketing_email_settings"
+	)
+	settings = module.MarketingEmailSettings(
+		hourly_rate=200,
+		send_window_start=8,
+		send_window_end=18,
+		max_failure_percent=5,
+		failure_check_after=50,
+	)
+	settings.validate()
+	settings.hourly_rate = 0
+	with pytest.raises(ValidationError):
+		settings.validate()
+
+
+# --- the wiring ----------------------------------------------------------------------------------
+
+
+def _hooks():
+	tree = ast.parse((APP / "hooks.py").read_text(encoding="utf-8"))
+	values = {}
+	for node in tree.body:
+		if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+			try:
+				values[node.targets[0].id] = ast.literal_eval(node.value)
+			except ValueError:
+				pass
+	return values
+
+
+def test_the_hooks_wire_every_piece():
+	hooks = _hooks()
+	assert hooks["extend_doctype_class"]["Newsletter"] == [f"{PKG}.newsletter.CampaignNewsletter"]
+	assert "Newsletter" not in hooks["override_doctype_class"]
+	assert hooks["make_email_body_message"] == [f"{PKG}.sending.add_list_unsubscribe"]
+	assert f"{PKG}.sending.queue_due_batches" in hooks["scheduler_events"]["cron"]["*/10 * * * *"]
+	for doctype in ("Contact", "Lead"):
+		assert f"{PKG}.consent.on_validate" in hooks["doc_events"][doctype]["validate"]
+	(script,) = hooks["doctype_js"]["Newsletter"]
+	assert (APP / script).is_file()
+	custom_field = next(f for f in hooks["fixtures"] if isinstance(f, dict) and f["dt"] == "Custom Field")
+	excluded = next(flt[2] for flt in custom_field["filters"] if flt[0] == "dt" and flt[1] == "not in")
+	assert "Newsletter" in excluded
+
+
+def test_the_campaign_rule_classes_resolve():
+	source = (APP / "marketing" / "email_campaigns" / "newsletter.py").read_text(encoding="utf-8")
+	assert "class CampaignNewsletter:" in source
+	assert "import newsletter" not in source and "from newsletter" not in source
+
+
+def _fields(path, doctype):
+	return {r["fieldname"]: r for r in json.loads(path.read_text(encoding="utf-8")) if r["dt"] == doctype}
+
+
+def test_the_consent_fields_are_declared_on_contact_and_lead(rules):
+	for doctype in ("Contact", "Lead"):
+		fields = _fields(APP / "fixtures" / "custom_field.json", doctype)
+		consent = fields["custom_marketing_email"]
+		assert consent["fieldtype"] == "Select"
+		assert tuple(consent["options"].split("\n")) == rules.CONSENT_VALUES
+		assert consent["default"] == rules.NOT_ASKED
+		for name in (
+			"custom_marketing_email_on",
+			"custom_marketing_email_source",
+			"custom_marketing_email_ip",
+		):
+			assert fields[name]["read_only"] == 1, name
+		for record in fields.values():
+			if "marketing_email" in record["fieldname"]:
+				assert record["module"] == "Marketing" and record["no_copy"] == 1
+
+
+def test_the_newsletter_fields_live_in_their_own_file(rules):
+	path = APP / "fixtures" / "custom_field_newsletter.json"
+	records = json.loads(path.read_text(encoding="utf-8"))
+	assert {r["dt"] for r in records} == {"Newsletter"}
+	fields = {r["fieldname"]: r for r in records}
+	for field in (*rules.CAMPAIGN_FIELDS, "custom_reply_to", "custom_pillar"):
+		assert field in fields, field
+	status = fields["custom_campaign_status"]
+	assert tuple(status["options"].split("\n")) == rules.CAMPAIGN_STATUSES
+	assert status["default"] == rules.DRAFT and status["read_only"] == 1
+	for field in rules.CAMPAIGN_FIELDS:
+		assert fields[field]["no_copy"] == 1 and fields[field]["read_only"] == 1, field
+	assert [o for o in fields["custom_pillar"]["options"].split("\n") if o] == list(rules.PILLARS)
+	main = json.loads((APP / "fixtures" / "custom_field.json").read_text(encoding="utf-8"))
+	assert not [r for r in main if r["dt"] == "Newsletter"]
+	# Fixture sync erases a field a record leaves out, so every record has the full shape.
+	shape = set(main[0])
+	for record in records:
+		assert shape <= set(record), record["name"]
+
+
+def test_the_settings_doctype_matches_the_rules(rules):
+	spec = json.loads(
+		(
+			APP / "marketing" / "doctype" / "marketing_email_settings" / "marketing_email_settings.json"
+		).read_text(encoding="utf-8")
+	)
+	assert spec["issingle"] == 1 and spec["module"] == "Marketing"
+	fields = {f["fieldname"]: f for f in spec["fields"]}
+	assert fields["enabled"]["default"] == "0"
+	for field, (default, _low, _high) in rules.SETTINGS_RANGES.items():
+		assert float(fields[field]["default"]) == default, field
+	assert fields["advertisement_notice"]["default"] == rules.DEFAULT_NOTICE
+	roles = {p["role"]: p for p in spec["permissions"]}
+	assert roles["System Manager"]["write"] == 1
+	assert roles["Marketing Manager"].get("write", 0) == 0
+
+
+def test_nothing_writes_a_global_unsubscribe_or_a_single_value():
+	# Email Unsubscribe is read, by one constant in consent.py, and written nowhere: a row there stops
+	# every email frappe sends to the address, contracts and payment links included.
+	for path in (APP / "marketing" / "email_campaigns").glob("*.py"):
+		source = path.read_text(encoding="utf-8")
+		code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#"))
+		code = re.sub(r'"""[\s\S]*?"""', "", code)
+		assert "set_single_value" not in code, path.name
+		if path.name != "consent.py":
+			assert "Email Unsubscribe" not in code, path.name
+			continue
+		assert code.count('"Email Unsubscribe"') == 1 and 'LIST_REFUSAL = "Email Unsubscribe"' in code
+		writes = re.findall(r"(?:get_doc|new_doc|set_value|delete|insert)\([^)]*LIST_REFUSAL", code)
+		assert writes == []
+		assert code.count("LIST_REFUSAL") == 2, "the constant, and the select in refusals_elsewhere"
+
+
+def test_the_preferences_page_escapes_and_hides_itself():
+	page = (APP / "www" / "email-preferences.html").read_text(encoding="utf-8")
+	assert (APP / "www" / "email_preferences.py").is_file()
+	assert '<meta name="robots" content="noindex, nofollow">' in page
+	assert '<meta name="referrer" content="no-referrer">' in page
+	# Its data travels as ``ep``: frappe's own ``boot`` feeds base.html's lang, frappe.boot and sysdefaults.
+	assert "{{ ep | tojson }}" in page
+	assert "context.boot" not in (APP / "www" / "email_preferences.py").read_text(encoding="utf-8")
+	for expression in re.findall(r"\{\{(.*?)\}\}", page):
+		if "email" in expression and "format" in expression:
+			assert "email | e" in expression, expression
+	assert "unsubscribe.confirm" in page and 'method: "POST"' in page
+
+
+def test_the_form_script_is_wrapped_and_calls_by_name():
+	script = (APP / "public" / "js" / "email_campaigns" / "newsletter_campaign.js").read_text(
+		encoding="utf-8"
+	)
+	body = "\n".join(line for line in script.splitlines() if not line.startswith("//")).strip()
+	assert body.startswith("(function () {") and body.endswith("})();")
+	assert 'method: "run_doc_method"' in script and "dt: frm.doctype, dn: frm.docname" in script
+	assert "frm.call(" not in script

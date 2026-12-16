@@ -193,7 +193,15 @@ def _components():
 
 
 def wrap(
-	body_html, *, title=None, eyebrow=None, preheader=None, footer_note=None, tagline=False, pillar=None
+	body_html,
+	*,
+	title=None,
+	eyebrow=None,
+	preheader=None,
+	footer_note=None,
+	tagline=False,
+	pillar=None,
+	campaign=None,
 ):
 	"""``body_html`` inside the standard letterhead, heading and footer.
 
@@ -211,6 +219,11 @@ def wrap(
 	everything else, which takes the brand's dark band. Customer-facing mail
 	almost always has one; an Error Log alert does not.
 
+	``campaign`` is ``{"notice", "unsubscribe_url"}`` for a marketing email
+	(``marketing/email_campaigns/sending.py``): the footer then carries the
+	advertisement notice and an Unsubscribe link in place of "Automated
+	notification". The postal address stays in both, as CAN-SPAM asks.
+
 	Never raises. A failure here would take an otherwise-deliverable email down
 	with it, so the unwrapped body is returned instead.
 	"""
@@ -225,6 +238,7 @@ def wrap(
 				"footer_note": footer_note,
 				"tagline": tagline,
 				"pillar": pillar_context(pillar),
+				"campaign": campaign,
 				"logo_url": logo_url(),
 				"site_url": frappe.utils.get_url(),
 			},

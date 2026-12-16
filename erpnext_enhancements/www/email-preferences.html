@@ -1,0 +1,92 @@
+{% extends "templates/web.html" %}
+{#
+  Public email preferences page (v1.931.0). Controller: www/email_preferences.py (UNDERSCORE: frappe
+  maps this template's basename to a module name by replacing hyphens with underscores).
+
+  referrer=no-referrer: the URL carries the address and its signature, which must not travel in a
+  Referer header. noindex: nobody's address belongs in a search engine.
+
+  frappe's Jinja environment does not autoescape, so every value below is |e, and the ep object
+  goes through tojson. Opening the page changes nothing; only the button does.
+#}
+
+{% block title %}{{ _("Email preferences") }}{% endblock %}
+
+{% block head_include %}
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<style>
+	.ep-page { max-width: 34rem; margin: 3rem auto; padding: 0 1rem; }
+	.ep-card { border: 1px solid #dadbdd; border-radius: 8px; padding: 1.5rem; background: #fff; }
+	.ep-card h1 { font-size: 1.4rem; margin: 0 0 .75rem; }
+	.ep-card p { margin: 0 0 .9rem; line-height: 1.5; }
+	.ep-hint { color: #5b5b5b; font-size: .92rem; }
+	.ep-button { font-size: 1rem; padding: .55rem 1.2rem; border-radius: 6px; border: 0; background: #00609c; color: #fff; cursor: pointer; }
+	.ep-button[disabled] { opacity: .6; cursor: default; }
+	[hidden] { display: none !important; }
+</style>
+{% endblock %}
+
+{% block page_content %}
+<div class="ep-page">
+	<div class="ep-card">
+	{% if not valid %}
+		<h1>{{ _("This link is not valid") }}</h1>
+		<p>{{ _("If you copied it from an email, check that you copied all of it. You can also reply to the email and ask us to stop sending them.") }}</p>
+	{% elif already %}
+		<h1>{{ _("You are unsubscribed") }}</h1>
+		<p>{{ _("{0} gets no marketing emails from Sapphire Fountains.").format(email | e) }}</p>
+		<p class="ep-hint">{{ _("Emails about your own projects, invoices and service visits still reach you.") }}</p>
+	{% else %}
+		<section id="ep-ask">
+			<h1>{{ _("Unsubscribe from marketing emails?") }}</h1>
+			<p>{{ _("{0} will get no more marketing emails from Sapphire Fountains.").format(email | e) }}</p>
+			<p class="ep-hint">{{ _("Emails about your own projects, invoices and service visits still reach you.") }}</p>
+			<button type="button" class="ep-button" id="ep-unsubscribe">{{ _("Unsubscribe") }}</button>
+		</section>
+		<section id="ep-done" hidden>
+			<h1>{{ _("You are unsubscribed") }}</h1>
+			<p>{{ _("{0} gets no more marketing emails from Sapphire Fountains.").format(email | e) }}</p>
+			<p class="ep-hint">{{ _("Emails about your own projects, invoices and service visits still reach you.") }}</p>
+		</section>
+		<section id="ep-failed" hidden>
+			<h1>{{ _("That did not work") }}</h1>
+			<p>{{ _("Please try again in a few minutes, or reply to the email and ask us to stop sending them.") }}</p>
+		</section>
+	{% endif %}
+	</div>
+</div>
+{% if valid and not already %}
+<script>
+	(function () {
+		var ep = {{ ep | tojson }};
+		var button = document.getElementById("ep-unsubscribe");
+		function show(id) {
+			["ep-ask", "ep-done", "ep-failed"].forEach(function (other) {
+				document.getElementById(other).hidden = other !== id;
+			});
+		}
+		button.addEventListener("click", function () {
+			button.disabled = true;
+			fetch("/api/method/erpnext_enhancements.marketing.email_campaigns.unsubscribe.confirm", {
+				method: "POST",
+				credentials: "same-origin",
+				headers: {
+					"Accept": "application/json",
+					"Content-Type": "application/x-www-form-urlencoded",
+					"X-Frappe-CSRF-Token": ep.csrf_token
+				},
+				body: new URLSearchParams({ email: ep.email, campaign: ep.campaign, sig: ep.sig })
+			})
+				.then(function (response) {
+					return response.json().then(function (data) {
+						return response.ok && data && data.message && data.message.ok;
+					});
+				})
+				.then(function (ok) { show(ok ? "ep-done" : "ep-failed"); })
+				.catch(function () { show("ep-failed"); });
+		});
+	})();
+</script>
+{% endif %}
+{% endblock %}

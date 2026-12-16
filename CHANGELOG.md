@@ -7,6 +7,143 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.931.0] - 2026-12-16
+
+Marketing email campaigns from ERPNext, part 1 of the operations manager's picks in
+`docs/email-templates-plan.md` (option M1, audience (a): people the company already does business with,
+opt-out). A campaign is a Newsletter, extended rather than replaced. It gets a consent field on every
+Contact and Lead, one-click unsubscribe, one email per person in the shared shell, a paced send, and a
+second person's approval. **Nothing sends** until Marketing Email Settings has *Send campaigns* on (it
+ships off), a Marketing Manager approves the campaign and someone presses *Start sending*. MINOR: a new
+Single, a new log doctype, 17 new Custom Fields, two guest endpoints, a page and a scheduler step. No patch writes data on
+migrate. Not run on a bench, and no email of any kind was sent while building it. Guide:
+`docs/email-campaigns.md`.
+
+### Added
+
+- **Consent on Contact and Lead** (`marketing/email_campaigns/consent.py`). "Marketing emails" (*Not
+  asked*, *Subscribed*, *Unsubscribed*), with when it changed, what changed it and, for the person's own
+  unsubscribe, the IP address. It is kept in step with the stock Unsubscribed box, which ERPNext's own
+  Email Campaign reads: changing either moves the other, and when they disagree the refusal wins. So a
+  box ticked before the field existed still reads as a refusal, and no backfill patch is needed. An
+  address counts as one person. Every address field on both doctypes is checked (Contact `email_id`,
+  `custom_email`, `custom_secondary_email_address` and the Contact Email table; Lead `email_id`,
+  `custom_contact_email` and `custom_account_email`), and one Unsubscribed record holding the address
+  stops campaigns to it. So does an unsubscribed Email Group Member row in any group, or an Email
+  Unsubscribe row that is global or made for a Newsletter or Email Group. Only the person can take
+  back their own unsubscribe or subscribe: staff and Data Import are refused both, and the date,
+  source and IP are written only by a change of consent.
+- **Unsubscribe that is never global** (`unsubscribe.py`, `links.py`, `www/email-preferences`). Every
+  campaign email carries `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC
+  8058), which Gmail and Yahoo require of bulk senders, and a footer link to `/email-preferences`. Both
+  links are signed with HMAC-SHA256 under the site's secret, with a purpose string so no other frappe
+  signature passes. Both endpoints are guest, POST only and rate limited. The page changes nothing when
+  it opens, because mail filters open every link in a message to scan it; its button does the
+  unsubscribe. An unsubscribe sets every Contact and Lead with the address, and every Email Group
+  Member, and adds a timeline note. **It never writes frappe's Email Unsubscribe**, which would also stop
+  contracts, sign-off requests, payment links and visit notices to that address.
+- **The campaign on the Newsletter** (`newsletter.py`, `public/js/email_campaigns/newsletter_campaign.js`,
+  `fixtures/custom_field_newsletter.json`). Reply-To, Pillar, and a status that runs Draft → Approved →
+  Sending → Sent, or Stopped. *Approve* applies the Social Post rule: a Marketing Manager in a signed-in
+  browser, never the author or the last editor, and only for the version they opened. The approval
+  records a fingerprint of what was reviewed (subject, content, sender, Reply-To, pillar, Email Groups,
+  attachments), and any later change to those takes it back. The form's *Send a test email* and *Send
+  now* become *Send a test to me*, which goes to the person pressing it and nobody else, and *Start
+  sending*. *Stop sending* deletes every queued email not yet sent. The methods behind the stock buttons
+  are replaced too, so a direct call meets the same rules. *Schedule sending* is removed and
+  refused on save: a campaign starts only when someone presses *Start sending*.
+- **One email per person, paced** (`sending.py`). Merge fields (`first_name`, `full_name`,
+  `account_name` and others) are escaped in the content and plain in the subject. Each email is wrapped
+  in the shell with the campaign footer: the advertisement notice (left off for people marked
+  *Subscribed*, as CAN-SPAM allows), the postal address and the Unsubscribe link. An email whose
+  unsubscribe link is missing is never queued. The ten-minute job queues a sixth of the hourly rate per
+  run, inside the sending window. Each run works out from the database who is still to get the
+  campaign and re-checks their consent. A person who unsubscribes mid-campaign is skipped, and a deploy's
+  Redis flush loses nothing, because nothing waits in a job queue. A campaign stops itself when the mail
+  server refuses more than the set share of its emails.
+- **Campaign Recipient: the campaign's record of who it has tried** (`recipients.py`). A row is
+  written for every email before frappe is asked to queue it, and an address with a row is never tried
+  again. The row follows its email to Sent or Failed, is Failed at once when frappe queues nothing, and
+  is Stopped when a stop deletes it unsent. It names the Contact or Lead and the Account. The Email Queue
+  could not be this record, for two reasons:
+  - frappe deletes its rows after 30 days, so the campaign would then send to everyone again;
+  - frappe silently queues nothing for an address on the global unsubscribe list, one ending in
+    `.invalid` or one it cannot parse, so such an address would block the campaign from ever
+    finishing.
+
+  Found in review before merge.
+- **Marketing Email Settings** (Single): the on switch, emails per hour (200), the sending window
+  (8–18), the automatic stop (5% after 50) and the advertisement notice. Out-of-range values are clamped
+  when read, so a never-saved page sends at the declared pace. Nothing in the app writes a single field
+  to it.
+- **`email_style.wrap(..., campaign=...)`** and the campaign footer in `templates/emails/_shell.html`.
+  Every other email renders exactly as before.
+- `tests/test_email_campaigns.py`, a bench-free pytest suite. It covers the consent
+  rules, signing, both endpoints, header folding, rendering and queueing, every Newsletter action, the
+  settings, and the wiring in `hooks.py` and the fixtures. `tests/test_email_design.py` gains a footer
+  case. CI runs it in its own pytest step at the end of `unit-tests-2` in
+  `.github/workflows/ci-suites.yml`, not `ci.yml`, which is at GitHub's 500 KB workflow-file limit.
+
+### Notes
+
+- **frappe cannot set `List-Unsubscribe` through `email_headers`**: `EMail.add_headers` puts `X-` in
+  front of every name (v16.63.2). The pair is added by a `make_email_body_message` hook, only on an
+  email the campaign flagged for exactly one recipient. It is written as a header value Python's SMTP
+  policy never folds or encodes, because a 200-character signed URL otherwise risks an encoded header
+  that no provider can read.
+- **`frm.call` posts the form's copy of the document**, and `run_doc_method` builds the controller from
+  it. A method that trusted `self` would approve or send whatever the request carried. Every campaign
+  action reloads the saved Newsletter first, and the form calls by name.
+- **The Newsletter is extended with `extend_doctype_class`**, so the app never imports the newsletter
+  app. Its Custom Fields sit in their own fixture file (the hrms pattern), outside the main file's
+  filter.
+- **Review fixes before merge.**
+  - **A run and a Stop lock the Newsletter's row.** Each commits first, then reads it `for update`,
+    because MariaDB keeps the snapshot of the first plain read, so a Stop can no longer race a run
+    mid-batch.
+  - **The hourly scheduled send never sends and never raises.** An approved, scheduled campaign
+    would start itself at the next hourly run, so the run clears the schedule and leaves a note,
+    and *Schedule sending* is refused on save. A raise made the newsletter app reset `email_sent`
+    and log an error every hour.
+  - **Start sending could send unapproved content.** It checked the caller's copy, so an edit saved
+    in between (which takes the approval back to Draft) was overwritten by *Sending*, and the job
+    sent the edited content. It now locks and re-reads the campaign first, and every run stops a
+    campaign whose content no longer matches its approval fingerprint.
+  - **An author could make themselves an approver.** Approval refuses the campaign's `owner`, and
+    frappe 16.63.2 writes `owner` from the request on an update (`PUT /api/resource`,
+    `frappe.client.save`). A save that changes it is refused, as the Knowledge Base refuses it.
+  - **Unticking Unsubscribed undid a person's own one-click unsubscribe**, and a Data Import could
+    do the same in bulk, or set anyone *Subscribed*. Both are refused (`rules.consent_edit`), and a
+    person's unsubscribe relabels a staff one as theirs.
+  - **An address with no Contact or Lead kept its opt-out only on its own group's member rows.**
+    Every unsubscribed member row and frappe's Email Unsubscribe list now count
+    (`consent.refusals_elsewhere`).
+  - **An address stored with a leading space was never matched.** MariaDB's collation ignores
+    trailing spaces, not leading ones; the lookups compare `lower(trim(column))`.
+  - **A campaign does not send through an Email Account with an "Always BCC" address.** That copy
+    would carry each person's own Unsubscribe link. *Start sending* refuses, and a run stops a
+    campaign whose account gains one. Prod has none.
+  - **The form replaces the newsletter app's progress poller.** That poller never stopped on a
+    stopped or short campaign.
+  - **`/email-preferences` passes its data as `ep`.** Using `boot` replaced frappe's own page boot,
+    leaving `<html lang>` empty and `frappe.sys_defaults` undefined.
+  - **A subject or content that looks like a file name is refused on save, and rendered as text if
+    one is already stored.** frappe 16.63.2's `render_template` takes one line ending in `.html`,
+    `.txt` and seven other template endings for the name of a file, whatever `is_path` says, so such
+    a subject would have failed every sending run.
+  - **The approval check compares who wrote the campaign without case or surrounding spaces**, as
+    the rule that keeps the creator fixed does.
+  - **An unsubscribe marks a group member row stored with spaces around the address**, matched as
+    the consent lookups match it.
+- **No backfill patch, on purpose.** Custom Fields from fixtures sync after patches run, so a patch in
+  the same migrate cannot see the new columns. A new Select column with a default on a normal doctype
+  is filled for every existing row by the `ALTER` itself. The consent check also treats a ticked box as
+  a refusal.
+- The operations manager's steps before a first send are listed in `docs/email-campaigns.md`: roles
+  through profiles, a From address and Reply-To mailbox, the footer address, Postmaster Tools, a small
+  first Email Group, the on switch, and each approval. Audience recipes, a list check, the Campaigns
+  panel on the Contact, Lead and Account, opens and per-campaign clicks are part 2.
+
 ## [1.930.3] - 2026-12-16
 
 ### Documentation
