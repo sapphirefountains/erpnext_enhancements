@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The campaign's own record of who it has sent to: one Campaign Recipient row per email (v1.927.0).
+"""The campaign's own record of who it has sent to: one Campaign Recipient row per email (v1.931.0).
 
 **The Email Queue cannot be that record.** frappe deletes Email Queue rows after 30 days (its
 ``"Email Queue": 30`` log setting), so a campaign that worked out "who is left" from the queue would
@@ -16,7 +16,7 @@ address with a row is never tried again. The row then follows the email: Queued,
 its Email Queue row finishes (``sync``), Failed at once when frappe queued nothing, Stopped when a
 stop deleted it unsent. It also names the Contact or Lead and the Account the email went to.
 
-From v1.928.0 the row also carries what the email did: when the open pixel first fired and how
+From v1.932.0 the row also carries what the email did: when the open pixel first fired and how
 often (an indicator, never a fact, see ``tracking``), and when the person unsubscribed from it. The
 Contact, Lead and Account forms show their rows in a Campaigns panel (``history``), in place of
 the Communication per email that frappe would otherwise put on every timeline.

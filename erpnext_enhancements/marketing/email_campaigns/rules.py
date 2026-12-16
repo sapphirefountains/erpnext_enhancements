@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Email campaigns: every rule that needs no database (v1.927.0).
+"""Email campaigns: every rule that needs no database (v1.931.0).
 
 Pure: no frappe import, so the bench-free suite (``tests/test_email_campaigns.py``) reaches every
 rule here. ``consent.py``, ``sending.py`` and ``newsletter.py`` hold the parts that read and write.
@@ -151,7 +151,7 @@ def normalize_email(value):
 DRAFT = "Draft"
 APPROVED = "Approved"
 SENDING = "Sending"
-#: A campaign that had started sending when its approval was taken back (v1.928.0): it sends to nobody
+#: A campaign that had started sending when its approval was taken back (v1.932.0): it sends to nobody
 #: else until a Marketing Manager approves it again, and then *Resume sending* carries on.
 PAUSED = "Paused"
 SENT = "Sent"
@@ -165,7 +165,7 @@ CAMPAIGN_FIELDS = (
 	"custom_approved_on",
 	"custom_approval_hash",
 	"custom_stopped_reason",
-	# v1.928.0: who the approval covers, and why the last one was taken back.
+	# v1.932.0: who the approval covers, and why the last one was taken back.
 	"custom_approved_people",
 	"custom_reapproval_reason",
 )
@@ -181,7 +181,7 @@ REVIEWED_FIELDS = (
 	"send_from",
 	"custom_reply_to",
 	"custom_pillar",
-	# The UTM Campaign the website links are tagged with (``tracking.campaign_tag``, v1.928.0).
+	# The UTM Campaign the website links are tagged with (``tracking.campaign_tag``, v1.932.0).
 	"campaign",
 )
 #: Same rule for the Newsletter's two tables: the audience and the attachments.
@@ -276,7 +276,7 @@ def changed_parts(stored, current):
 	return [part for part in APPROVAL_PARTS if before.get(part) != now.get(part)]
 
 
-# --- who an approval covers (v1.928.0) ----------------------------------------------------------
+# --- who an approval covers (v1.932.0) ----------------------------------------------------------
 
 #: How many of the people an approval did not cover a reason names before it says "and N more".
 SHOWN_PEOPLE = 10
@@ -489,7 +489,7 @@ def approval_problems(
 	to the members as they stand, and a group outlives a deleted audience, so filling a group, or adding
 	people to it, decides who receives the campaign as much as writing a recipe does.
 
-	A Paused campaign is approved again the same way (v1.928.0). ``people`` is how many it would go to
+	A Paused campaign is approved again the same way (v1.932.0). ``people`` is how many it would go to
 	now; a Draft that would go to nobody is not approved, because the approval covers exactly them
 	(``joined_since_approval``) and the fill it is waiting for would take it back at once.
 	"""

@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Opens and clicks for campaign emails (v1.928.0).
+"""Opens and clicks for campaign emails (v1.932.0).
 
 **Opens** come from a 1x1 image in the shell's footer whose address names the email's Campaign
 Recipient row, signed (``audience_rules.sign_open``) so nobody can mark someone else's email opened

@@ -1,17 +1,17 @@
 // Copyright (c) 2026, Sapphire Fountains and contributors
 // For license information, please see license.txt
 
-// Email campaigns (v1.927.0) on the Newsletter form.
+// Email campaigns (v1.931.0) on the Newsletter form.
 //
 // Loaded after the newsletter app's own form script (hooks.doctype_js is appended to it), so this
 // refresh runs second and can take that script's buttons away:
 //
 // * a line at the top says where the campaign stands: Draft, Approved, Sending, Paused, Sent or Stopped,
-//   and, from v1.928.0, who an approval covers and why the last one was taken back;
+//   and, from v1.932.0, who an approval covers and why the last one was taken back;
 // * "Send a test to me" replaces "Send a test email": the server sends to the person pressing it
 //   and nobody else, so there is no address to type;
 // * "Approve" for a Marketing Manager (the server also refuses the author and the last editor), on a
-//   Draft, and on a campaign Paused because its approval was taken back while it sent (v1.928.0);
+//   Draft, and on a campaign Paused because its approval was taken back while it sent (v1.932.0);
 // * "Start sending" replaces "Send now" once approved, "Resume sending" carries on a paused campaign
 //   approved again, and "Stop sending" shows while it sends (under Send while it is paused);
 // * "Schedule sending" is removed: a campaign starts only when someone presses Start sending;
@@ -85,7 +85,7 @@
 		} else if (s.status === "Stopped") {
 			parts.push(esc(s.stopped_reason));
 		}
-		// v1.928.0: what the emails did. Opens are an indicator only: mail filters fetch images on delivery.
+		// v1.932.0: what the emails did. Opens are an indicator only: mail filters fetch images on delivery.
 		if (s.sent && ["Sending", "Paused", "Sent", "Stopped"].includes(s.status)) {
 			parts.push(
 				__("{0} opened (an indicator, not a fact); {1} unsubscribed through it.", [esc(s.opened || 0), esc(s.unsubscribed || 0)])

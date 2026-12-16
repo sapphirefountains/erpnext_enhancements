@@ -1,0 +1,115 @@
+{
+ "actions": [],
+ "creation": "2026-12-15 12:00:00.000000",
+ "description": "A Gmail thread whose new emails the Gmail add-on keeps logging for one person, to where that person's newest capture on it went. Started and stopped from the add-on; deleting a row stops it.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "subject",
+  "user",
+  "column_break_watch",
+  "last_checked",
+  "last_logged",
+  "last_hourly_check",
+  "logged_count",
+  "gmail_section",
+  "gmail_thread_id"
+ ],
+ "fields": [
+  {
+   "fieldname": "subject",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Subject",
+   "read_only": 1
+  },
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Kept Logged By",
+   "options": "User",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "column_break_watch",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "The last time the add-on looked at this thread for new emails.",
+   "fieldname": "last_checked",
+   "fieldtype": "Datetime",
+   "label": "Last Checked",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_logged",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Last Logged",
+   "read_only": 1
+  },
+  {
+   "description": "When the person's hourly check last looked at this thread, while Gmail was closed (v1.929.0). Empty while the hourly check is off.",
+   "fieldname": "last_hourly_check",
+   "fieldtype": "Datetime",
+   "label": "Last Hourly Check",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "logged_count",
+   "fieldtype": "Int",
+   "label": "Emails Logged By Keeping It Logged",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "gmail_section",
+   "fieldtype": "Section Break",
+   "label": "Gmail"
+  },
+  {
+   "description": "Gmail's ID for the thread in this person's mailbox.",
+   "fieldname": "gmail_thread_id",
+   "fieldtype": "Data",
+   "label": "Gmail Thread ID",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "in_create": 1,
+ "links": [],
+ "modified": "2026-12-15 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CRM Enhancements",
+ "name": "Watched Email Thread",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "delete": 1,
+   "if_owner": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Desk User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "subject",
+ "track_changes": 0
+}

@@ -2,7 +2,7 @@
 
 Marketing email from ERPNext, on the newsletter app's **Newsletter**, with consent, one-click
 unsubscribe, paced sending and a second person's approval. Option M1 of
-[`email-templates-plan.md`](email-templates-plan.md), parts 1 (v1.927.0) and 2 (v1.928.0), with
+[`email-templates-plan.md`](email-templates-plan.md), parts 1 (v1.931.0) and 2 (v1.932.0), with
 audience (a): people the company already does business with, opt-out. Picked by the operations
 manager on 2026-12-15.
 
@@ -17,7 +17,7 @@ Tests: `tests/test_email_campaigns.py` (bench-free) and the campaign footer test
 
 ## What the two parts add
 
-| Part 1 (v1.927.0) | Part 2 (v1.928.0) |
+| Part 1 (v1.931.0) | Part 2 (v1.932.0) |
 |---|---|
 | A "Marketing emails" consent field on Contact and Lead, with its date, source and IP | Campaign Audience: saved recipes that fill an Email Group (Account type, business size, maintenance contract, finished Project, open Opportunity, Leads) |
 | One-click unsubscribe (`List-Unsubscribe`, RFC 8058) and a footer link to `/email-preferences` | A list check on every fill: staff, blocked domains, suppliers, disabled Contacts, refusals, broken addresses, domains with no mail server, role addresses |
@@ -166,7 +166,7 @@ The Email Queue cannot be that memory:
 
 The rows are read-only. System Manager can list and export them; Marketing Manager can list them.
 
-From v1.928.0 each row also holds *Opened on* and *Open count* (from the pixel, see below) and
+From v1.932.0 each row also holds *Opened on* and *Open count* (from the pixel, see below) and
 *Unsubscribed on*, when the person unsubscribed through that email's link. The Contact, Lead and
 Account forms show their rows in a **Campaigns** panel: a Contact's or Lead's rows are the ones
 naming it and the ones sent to any address it holds, so an email that went to the address before the
@@ -344,7 +344,7 @@ asks for at least 30 days, and an old link that still works costs nothing.
 
 An altered or unsigned link writes nothing and says nothing about the address.
 
-**The newsletter app's own doors are closed** (`newsletter_guard.py`, v1.928.0). Both reach the same
+**The newsletter app's own doors are closed** (`newsletter_guard.py`, v1.932.0). Both reach the same
 Email Groups a campaign sends to, and neither asks who is calling:
 
 - **Its sign-up.** The guest method `subscribe` emails "Confirm Your Email" to any address it is

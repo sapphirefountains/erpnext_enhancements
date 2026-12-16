@@ -19,6 +19,15 @@ infra/shared.tfvars
 infra/terraform.tfvars
 infra/*.tfvars.json
 infra/tfplan
+# The CI runners' own Terraform root (infra/ci-runners/README.md): the filled-in copies of its two
+# templates, its state if ever local, and the GitHub App's key file, which goes into Secret Manager
+# and is then deleted, never committed.
+infra/ci-runners/backend.hcl
+infra/ci-runners/ci-runners.tfvars
+infra/ci-runners/*.tfstate
+infra/ci-runners/*.tfstate.*
+infra/ci-runners/tfplan
+*.private-key.pem
 
 # Redis dump files, produced when a local redis-server is started for bench work
 dump.rdb

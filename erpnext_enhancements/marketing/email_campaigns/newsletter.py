@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""The campaign layer on the Newsletter form (v1.927.0).
+"""The campaign layer on the Newsletter form (v1.931.0).
 
 Mixed into the newsletter app's controller through ``hooks.extend_doctype_class``, not
 ``override_doctype_class``: an extension sits in front of the class in its MRO and calls it with
@@ -23,7 +23,7 @@ What changes on a Newsletter:
   Approval follows the Social Post rule: a Marketing Manager, from a signed-in browser, never the
   author or the last editor, for the version they opened. Any change to what was approved takes the
   approval back.
-* **An approval covers what the approver saw** (v1.928.0): the campaign, its audiences' recipes, how its
+* **An approval covers what the approver saw** (v1.932.0): the campaign, its audiences' recipes, how its
   email is put together, and the people it would go to as they opened it (``custom_approved_people``).
   Anything that changes after takes the approval back, before the start or while it sends
   (``sending``), and the form says what changed. A campaign that had started is **Paused** rather than

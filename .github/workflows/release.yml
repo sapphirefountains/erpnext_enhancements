@@ -39,14 +39,15 @@ concurrency:
 jobs:
   release:
     name: Tag and publish release
-    runs-on: ubuntu-latest
+    # ubuntu-slim since v1.927.1: about 20 seconds of work, one billed minute at a third of
+    # ubuntu-latest's price once the repository is private (infra/docs/private-repo.md). The
+    # checkout is shallow; the "already released?" check asks the remote for the tag instead of
+    # fetching the whole history and every tag to look for it locally.
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
     steps:
-      - name: Checkout (with tags)
+      - name: Checkout
         uses: actions/checkout@v5
-        with:
-          # Fetch full history + tags so the "already released?" check below
-          # can see existing vX.Y.Z tags.
-          fetch-depth: 0
 
       - name: Read version from __init__.py
         id: version
@@ -72,7 +73,10 @@ jobs:
         id: check
         run: |
           VERSION="${{ steps.version.outputs.version }}"
-          if git rev-parse "v$VERSION" >/dev/null 2>&1; then
+          # ls-remote exits 0 with no output when the tag is absent; a failed read fails the step,
+          # so a network error can never read as "not released yet" and publish a duplicate.
+          TAG=$(git ls-remote --tags origin "refs/tags/v$VERSION")
+          if [ -n "$TAG" ]; then
             echo "v$VERSION is already tagged -- nothing to release."
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else

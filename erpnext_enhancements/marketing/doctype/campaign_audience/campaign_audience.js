@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Sapphire Fountains and contributors
 // For license information, please see license.txt
 
-// Campaign Audience (v1.928.0): "Check list" runs the recipe and the list check and says who it
+// Campaign Audience (v1.932.0): "Check list" runs the recipe and the list check and says who it
 // reaches; "Fill Email Group" also makes the audience's Email Group hold exactly that list. Both
 // work on the saved audience, so save first.
 (function () {

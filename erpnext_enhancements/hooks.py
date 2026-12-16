@@ -148,8 +148,8 @@ doctype_js = {
 	# v1.861.0 -- estimating B8: View / Create > Sales Invoice on a certified Pay Application. Its own
 	# file beside the form script (the doctype-folder pay_application.js), which it does not touch.
 	"Pay Application": ["public/js/estimating/pay_application_invoice.js"],
-	# v1.927.0 -- email campaigns: the Newsletter form's campaign headline and its Approve, Stop and
-	# "Send a test to me" buttons (marketing/email_campaigns/newsletter.py has the rules). v1.928.0 adds
+	# v1.931.0 -- email campaigns: the Newsletter form's campaign headline and its Approve, Stop and
+	# "Send a test to me" buttons (marketing/email_campaigns/newsletter.py has the rules). v1.932.0 adds
 	# Resume sending, for a campaign paused until it is approved again.
 	# v1.929.0 -- the email editor: "Edit in the email editor" on the Newsletter and Email Template forms
 	# opens the email-editor Desk page (marketing/page/email_editor; api/email_editor.py has the rules).
@@ -383,7 +383,7 @@ doctype_js = {
 		# completions with expiry computed against today. The endpoint answering it
 		# had no caller until v1.334.0.
 		"public/js/training/training_customer_view.js",
-		# Email campaigns (v1.928.0): the Campaigns panel, one line per campaign email the Account's
+		# Email campaigns (v1.932.0): the Campaigns panel, one line per campaign email the Account's
 		# Contacts were sent, from the Campaign Recipient log. The same file is listed on Contact
 		# and Lead and registers its handlers once (recipients.history answers it).
 		"public/js/email_campaigns/campaign_history.js",
@@ -476,7 +476,7 @@ doctype_js = {
 		# primary_contact.js is not listed here since v1.799.1: Lead's primary_contact set
 		# (0 of 227 leads filled) is hidden by the UI field audit, so there is no field
 		# for it to fill.
-		# Email campaigns (v1.928.0): the Campaigns panel (see Customer).
+		# Email campaigns (v1.932.0): the Campaigns panel (see Customer).
 		"public/js/email_campaigns/campaign_history.js",
 	],
 	"Contact": [
@@ -495,7 +495,7 @@ doctype_js = {
 		# portals S1: also "Invite to supplier portal" on a Contact linked to a Supplier (System,
 		# Purchase and Accounts Managers), and "Invite to portal" on one linked to both.
 		"public/js/portals/contact_portal_invite.js",
-		# Email campaigns (v1.928.0): the Campaigns panel (see Customer).
+		# Email campaigns (v1.932.0): the Campaigns panel (see Customer).
 		"public/js/email_campaigns/campaign_history.js",
 	],
 	"Address": [
@@ -642,17 +642,17 @@ extend_doctype_class = {
 	# contacts_ux.AddressLinkGuard. (Since v1.869.0 a portal user cannot create an Address at all:
 	# portals.parties.has_permission.)
 	"Address": ["erpnext_enhancements.contacts_ux.AddressLinkGuard"],
-	# Email campaigns (v1.927.0): the newsletter app's Newsletter sends paced, per person, with
+	# Email campaigns (v1.931.0): the newsletter app's Newsletter sends paced, per person, with
 	# one-click unsubscribe, and only after a Marketing Manager approves it. An extension, not an
 	# override, so this app never imports the newsletter app; a site without it never loads this.
 	"Newsletter": ["erpnext_enhancements.marketing.email_campaigns.newsletter.CampaignNewsletter"],
 }
 
-# Email campaigns (v1.927.0): adds List-Unsubscribe and List-Unsubscribe-Post (RFC 8058) to a campaign
+# Email campaigns (v1.931.0): adds List-Unsubscribe and List-Unsubscribe-Post (RFC 8058) to a campaign
 # email. frappe's email_headers cannot: it puts "X-" in front of every name. Acts only on an email
 # the campaign sender flagged for exactly one recipient, with no Cc or Bcc; every other email passes
 # untouched. frappe runs this for every email the site sends, so it lives in a module that imports
-# only frappe and the pure rules (v1.928.0): an import error there would stop every invoice and
+# only frappe and the pure rules (v1.932.0): an import error there would stop every invoice and
 # password reset, not just campaigns.
 make_email_body_message = ["erpnext_enhancements.marketing.email_campaigns.headers.add_list_unsubscribe"]
 
@@ -704,14 +704,14 @@ doc_events = {
 	"Material Request": {
 		"on_change": "erpnext_enhancements.task_enhancements.auto_close.on_change",
 	},
-	# Email campaigns (v1.928.0): who added someone to an Email Group cannot change. A campaign's
+	# Email campaigns (v1.932.0): who added someone to an Email Group cannot change. A campaign's
 	# approver may not be anyone who added or last changed people in its groups (approval, Start
 	# sending and every sending run check it), and frappe writes `owner` from the request on an
 	# update, so an adder could hand the row to a colleague and be gone from it.
 	"Email Group Member": {
 		"validate": "erpnext_enhancements.marketing.email_campaigns.audiences.keep_member_owner",
 	},
-	# Email campaigns (v1.928.0): an Email Group a campaign not yet finished sends to, or an audience
+	# Email campaigns (v1.932.0): an Email Group a campaign not yet finished sends to, or an audience
 	# fills, is never renamed or merged. A merge moves every member into the other group with
 	# frappe.db.set_value and no validate, so a sign-up list merged into a sending campaign's group
 	# would go out with its next run, invisible to the approval and to member_editors.
@@ -1693,7 +1693,7 @@ doc_events = {
 			# Form kit P2-A: rental end before rental start warns once, never blocks.
 			# See utils/date_pairs.py.
 			"erpnext_enhancements.utils.date_pairs.warn_out_of_order",
-			# Email campaigns (v1.927.0): keep "Marketing emails" and the stock Unsubscribed box in
+			# Email campaigns (v1.931.0): keep "Marketing emails" and the stock Unsubscribed box in
 			# step, and stamp a change with its date and source. No-op before the field exists.
 			"erpnext_enhancements.marketing.email_campaigns.consent.on_validate",
 		],
@@ -1963,7 +1963,7 @@ doc_events = {
 			# party, so a new customer link on a Contact with a portal account gives that account nothing;
 			# staff are told so on the save that adds it.
 			"erpnext_enhancements.portals.parties.warn_granted_link_change",
-			# Email campaigns (v1.927.0): keep "Marketing emails" and the stock Unsubscribed box in
+			# Email campaigns (v1.931.0): keep "Marketing emails" and the stock Unsubscribed box in
 			# step, and stamp a change with its date and source. No-op before the field exists.
 			"erpnext_enhancements.marketing.email_campaigns.consent.on_validate",
 		],
@@ -2062,6 +2062,10 @@ doc_events = {
 			# moved; a chosen profile is applied even over a layer the person arranged, a Role
 			# Profile change is not. Never raises (setup/dock_profiles.py).
 			"erpnext_enhancements.setup.dock_profiles.on_user_update",
+			# Email capture (v1.928.0): disabling a User ends their kept-logged Gmail threads, as
+			# turning capture off does, so re-enabling the account does not quietly resume them.
+			# Never raises (crm_enhancements/email_capture.py on_user_update).
+			"erpnext_enhancements.crm_enhancements.email_capture.on_user_update",
 		],
 		# Flow guard (v1.836.0): a Flow User or Studio User role this save adds is taken off while
 		# ERPNext Enhancements Settings > Allow Frappe Flow and Studio User is off (the default).
@@ -2405,7 +2409,7 @@ scheduler_events = {
 			# File rows are the work list, so a deploy's FLUSHDB loses nothing. With nothing held (the
 			# usual state) it is one query and no job. See google_drive/project_files.py.
 			"erpnext_enhancements.google_drive.project_files.move_pending_project_files",
-			# v1.927.0 -- email campaigns: queue the next share of every Sending campaign (a sixth of
+			# v1.931.0 -- email campaigns: queue the next share of every Sending campaign (a sixth of
 			# Marketing Email Settings' hourly rate, inside its sending window), stop one the mail
 			# server refuses too much of, close one that has finished. Who is still to get it is
 			# worked out from the database each run, consent checked again, so a deploy's FLUSHDB loses
@@ -3055,7 +3059,7 @@ website_route_rules = [
 # website_route_rules, never raises, and does not overlap the web-form routes above. See
 # portals/route_guard.py.
 #
-# Email campaigns (v1.928.0): a POST that would render another app's `unsubscribe` page (the
+# Email campaigns (v1.932.0): a POST that would render another app's `unsubscribe` page (the
 # newsletter app's /unsubscribe) gets a 403. That POST marks Email Group Member rows unsubscribed
 # with no signature check, and a member row unsubscribed in any group refuses the address for every
 # campaign. Campaigns use their own signed /email-preferences page. GET still renders the form; every
@@ -4046,7 +4050,7 @@ override_whitelisted_methods = {
 	# sealed in before_request (project_revenue.seal_original), as fieldlevel_read's are. See
 	# erpnext_enhancements/project_revenue.py.
 	"erpnext.projects.doctype.project.costing.project_costing.get_project_costing": "erpnext_enhancements.project_revenue.get_project_costing",
-	# Email campaigns (v1.928.0): the newsletter app's own sign-up, refused for everyone. Its guest
+	# Email campaigns (v1.932.0): the newsletter app's own sign-up, refused for everyone. Its guest
 	# `subscribe` emails "Confirm Your Email" to any address with no approval, and the link's
 	# `confirm_subscription` adds the address to any Email Group named, creating it if missing. With
 	# re-approval, a stranger joining a sending campaign's group would pause it at every run.
@@ -4131,7 +4135,7 @@ before_request = [
 	# above is the only way in under any dotted name. Never raises. See
 	# project_revenue.seal_original.
 	"erpnext_enhancements.project_revenue.seal_original",
-	# Email campaigns (v1.928.0): the same seal for the newsletter app's subscribe and
+	# Email campaigns (v1.932.0): the same seal for the newsletter app's subscribe and
 	# confirm_subscription, so the refusing overrides above are the only way in under any dotted name.
 	# A site without the newsletter app has nothing to seal. Never raises. See
 	# marketing/email_campaigns/newsletter_guard.py.
@@ -4147,7 +4151,11 @@ before_request = [
 	# `oauth_registration_redirect_allowlist`), with hourly limits per client address (10 refused requests, 60 accepted registrations). A refusal
 	# ends the request with a 400/429 JSON body in RFC 7591's error shape; site config
 	# `oauth_registration_guard: 0` turns it off. Every other request returns after a method check
-	# and a string test and never raises. See oauth_registration.py.
+	# and a string test and never raises. It also refuses a registration whose software_id
+	# contains `kremio` (v1.930.2), in any spelling the column's collation equates (case, accents,
+	# width; checked in Python and again in MariaDB): Kremio Connect finds the app's own OAuth
+	# client by that id, newest first, so a self-registered client under it would take its place.
+	# See oauth_registration.py.
 	"erpnext_enhancements.oauth_registration.guard_registration",
 	# Kremio's MCP stays off (v1.914.0): a 404 for any request that would run a whitelisted
 	# function under kremio_connect.mcp (the MCP endpoint kremio_connect.mcp.handle, and
