@@ -42,6 +42,20 @@ accepted only in its ``xn--`` form, and only if listed so).
   user name are ignored.
 * ``oauth_registration_guard``: ``0`` turns this hook off; anything else, or no key, leaves it on.
 
+**Reserved software ids (v1.930.1).** Both endpoints copy the caller's ``software_id`` onto the new
+OAuth Client unchecked (frappe ``integrations/utils.py`` ``create_new_oauth_client``). Kremio
+Connect finds the mobile app's own client by ``software_id`` (``io.infinary.kremio``), and frappe
+v16's ``get_value`` returns the newest match. So a guest who registers an allow-listed client under
+that id becomes "the app's client" for Kremio: every phone is handed a client with no
+``kremio://`` redirect, so app sign-in fails for everyone; sign-out stops ending the rest of a
+sign-in; and a repair with ``kremio seed oauth-client`` would hand the guest's client the app's
+redirect. The W11 security review found this (2026-12-15). A registration whose ``software_id``
+contains ``kremio`` is refused (400 ``invalid_client_metadata``). The test strips everything but
+ASCII letters and digits after NFKC and case folding, because the site's lookup compares under a
+case- and trailing-space-blind collation that also equates compatibility forms. No client this site
+lets register itself sends such an id; the app's real client is created by ``kremio seed``, not by
+registration.
+
 **Rate.** Two counters per client address per :data:`RATE_WINDOW_SECONDS`. Refused requests
 count toward :data:`REFUSED_LIMIT`; once an address reaches it, every registration from that
 address is refused until the window ends. Accepted registrations count toward the larger
@@ -60,6 +74,8 @@ unexpected also refuses (400), so the check fails closed.
 """
 
 import json
+import re
+import unicodedata
 from urllib.parse import urlsplit
 
 import frappe
@@ -81,6 +97,9 @@ MAX_REDIRECT_URIS = 20
 MAX_URI_LENGTH = 2048
 
 LOOPBACK_HOSTS = ("localhost", "127.0.0.1")
+
+#: Words a self-registered client's ``software_id`` may not contain (see "Reserved software ids").
+RESERVED_SOFTWARE_ID_WORDS = ("kremio",)
 
 #: (scheme, host, path, exact). ``path`` None allows any path; ``exact`` False makes it a prefix.
 BUILTIN_RULES = (
@@ -248,6 +267,30 @@ def refused_redirect_uri(data, rules=BUILTIN_RULES):
 	return None
 
 
+def _software_id_letters(value):
+	"""``value`` folded for the reserved-id test: NFKC, case-folded, ASCII letters and digits only."""
+	return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKC", value).casefold())
+
+
+def refused_software_id(data):
+	"""``(error, description)`` when a registration claims a reserved ``software_id``, else None.
+
+	A missing or empty id passes. An id that is not a string is refused: no real client sends one,
+	and frappe would otherwise store whatever its model makes of it.
+	"""
+	if not isinstance(data, dict):
+		return ("invalid_client_metadata", "The request body must be a JSON object.")
+	value = data.get("software_id")
+	if value is None or value == "":
+		return None
+	if not isinstance(value, str):
+		return ("invalid_client_metadata", "software_id must be a string.")
+	letters = _software_id_letters(value)
+	if any(word in letters for word in RESERVED_SOFTWARE_ID_WORDS):
+		return ("invalid_client_metadata", "This software_id is reserved on this site.")
+	return None
+
+
 # ---------------------------------------------------------------- the rate
 
 
@@ -307,7 +350,8 @@ def judge():
 		too_many = (429, "too_many_requests", "Too many registration requests. Try again later.")
 		if refused_too_often(ip):
 			return too_many
-		refusal = refused_redirect_uri(_request_json(), configured_rules())
+		data = _request_json()
+		refusal = refused_redirect_uri(data, configured_rules()) or refused_software_id(data)
 		if refusal:
 			note_refusal(ip)
 			return (400, *refusal)

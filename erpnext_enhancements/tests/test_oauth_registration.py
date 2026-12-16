@@ -327,6 +327,44 @@ class TestRegistrationBody(unittest.TestCase):
 		self.assertEqual(error, "invalid_client_metadata")
 
 
+class TestReservedSoftwareId(unittest.TestCase):
+	"""v1.930.1: a self-registered client may not claim Kremio's ``software_id``, because Kremio Connect
+	finds the app's own client by that id and takes the newest match."""
+
+	def test_ordinary_ids_and_no_id_pass(self):
+		for body in (
+			{"redirect_uris": [CLAUDE]},
+			{"redirect_uris": [CLAUDE], "software_id": ""},
+			{"redirect_uris": [CLAUDE], "software_id": None},
+			{"redirect_uris": [CLAUDE], "software_id": "com.anthropic.claude"},
+			{"redirect_uris": GOOGLE, "software_id": "2f0c5a7e-1d1b-4b5e-9a57-6c3e0f9f4c11"},
+		):
+			self.assertIsNone(oauth.refused_software_id(body), body)
+
+	def test_kremio_ids_are_refused_in_every_spelling(self):
+		for value in (
+			"io.infinary.kremio",
+			"IO.INFINARY.KREMIO",
+			"io.infinary.kremio ",
+			"  io.infinary.kremio",
+			"io.infinary.kre​mio",  # zero-width space
+			"io.infinary.ｋｒｅｍｉｏ",  # fullwidth letters
+			"Kremio",
+			"kremio-web",
+		):
+			error, _d = oauth.refused_software_id({"redirect_uris": [CLAUDE], "software_id": value})
+			self.assertEqual(error, "invalid_client_metadata", repr(value))
+
+	def test_a_non_string_id_is_refused(self):
+		for value in (1, ["io.infinary.kremio"], {"id": "x"}, True):
+			error, _d = oauth.refused_software_id({"redirect_uris": [CLAUDE], "software_id": value})
+			self.assertEqual(error, "invalid_client_metadata", repr(value))
+
+	def test_a_body_that_is_not_an_object_is_refused(self):
+		error, _d = oauth.refused_software_id(["io.infinary.kremio"])
+		self.assertEqual(error, "invalid_client_metadata")
+
+
 class TestConfiguredEntries(unittest.TestCase):
 	def test_entry_forms(self):
 		self.assertEqual(oauth.parse_allowlist_entry("example.org"), ("https", "example.org", None, False))
@@ -524,6 +562,22 @@ class TestHook(_Base):
 		self.assertEqual(status, 400)
 		self.assertEqual(body["error"], "invalid_redirect_uri")
 		self.assertIn("error_description", body)
+
+	def test_an_allowed_redirect_with_kremios_software_id_gets_a_400(self):
+		for path in (FRAPPE_PATH, FAC_PATH):
+			self.request(
+				path=path,
+				body={
+					"redirect_uris": [CLAUDE],
+					"client_name": "Kremio",
+					"software_id": "io.infinary.kremio",
+				},
+			)
+			status, body = self.refusal()
+			self.assertEqual(status, 400)
+			self.assertEqual(body["error"], "invalid_client_metadata")
+		# A refusal counts toward the address's refused limit, like a refused redirect URI.
+		self.assertEqual(oauth._count("203.0.113.7", "refused", 0), 2)
 
 	def test_both_endpoints_and_every_route_are_judged(self):
 		bad = {"redirect_uris": ["https://other.example/cb"]}
