@@ -1200,7 +1200,7 @@ def test_undo_finds_only_the_persons_own_rows_and_deletes_for_good(env):
 	env.frappe.get_all = get_all
 	env.frappe.delete_doc = lambda *a, **k: deleted.append((a, k))
 	out = env.capture.undo(STAFF, ["<m2@acme.example>"])
-	assert out == {"ok": True, "removed": 1, "stopped_watching": 0}
+	assert out == {"ok": True, "removed": 1, "stopped_watching": 0, "remaining_watches": None}
 	assert seen["captured_by"] == STAFF
 	assert seen["message_id"] == ["in", ["m2@acme.example"]]
 	(args, kwargs) = deleted[0]
@@ -1603,8 +1603,16 @@ def test_the_add_on_asks_only_for_the_open_thread():
 			"https://www.googleapis.com/auth/script.external_request",
 			"https://www.googleapis.com/auth/userinfo.email",
 			"openid",
+			# v1.929.0, the hourly check of kept-logged threads: read a thread with Gmail closed, and
+			# keep the one trigger that does it. Google-side gmail.readonly reads the whole mailbox;
+			# the code reads only threads on the person's own list (pinned below).
+			"https://www.googleapis.com/auth/gmail.readonly",
+			"https://www.googleapis.com/auth/script.scriptapp",
 		]
 	)
+	assert manifest["dependencies"] == {
+		"enabledAdvancedServices": [{"userSymbol": "Gmail", "serviceId": "gmail", "version": "v1"}]
+	}
 	assert manifest["urlFetchWhitelist"] == [
 		"https://erp.sapphirefountains.com/",
 		"https://beta.erp.sapphirefountains.com/",
@@ -1616,9 +1624,10 @@ def test_the_add_on_asks_only_for_the_open_thread():
 	assert gmail["composeTrigger"]["selectActions"] == [
 		{"text": "Insert a template", "runFunction": "onComposeTemplates"}
 	]
-	# No scope that could send mail or read the mailbox beyond the open message.
+	# No scope that could send, change or delete mail.
 	for scope in manifest["oauthScopes"]:
 		assert "gmail.send" not in scope and "gmail.modify" not in scope and "mail.google.com" not in scope
+		assert "gmail.compose" not in scope and "gmail.insert" not in scope and "gmail.labels" not in scope
 
 
 def test_the_add_on_holds_no_secret_and_sends_the_token_in_the_body():
@@ -1628,7 +1637,9 @@ def test_the_add_on_holds_no_secret_and_sends_the_token_in_the_body():
 	bare = re.sub(r"^\s*//.*$", "", bare, flags=re.MULTILINE)
 	assert "ScriptApp.getIdentityToken()" in bare
 	assert "id_token: token" in bare
-	assert "Authorization" not in bare and "headers" not in bare
+	# No request carries a header. (The hourly check reads a Gmail message's own ``payload.headers``,
+	# v1.929.0, so the word alone is no longer the test: a ``headers:`` option on a fetch would be.)
+	assert "Authorization" not in bare and not re.search(r"\bheaders\s*:", bare)
 	assert not re.search(r"api[_-]?(key|secret)|password|client_secret|\bsid\b", bare, re.IGNORECASE)
 	assert "erpnext_enhancements.api.email_capture.addon" in code
 	# ERPNext answers with Message-IDs as it stores them; the add-on must key its messages the same way.
@@ -1685,6 +1696,8 @@ def test_settings_defaults_are_the_picks():
 	assert fields["internal_domains"]["default"] == "sapphirefountains.com"
 	assert fields["max_file_mb"]["default"] == "10"
 	assert fields["max_message_mb"]["default"] == "25"
+	# v1.929.0: off until the hourly check is proven on TEST. A site with no row for it reads 0 too.
+	assert fields["watch_hourly"]["fieldtype"] == "Check" and fields["watch_hourly"]["default"] == "0"
 
 
 def test_captured_email_is_made_by_code_and_read_by_its_owner():
@@ -2707,6 +2720,7 @@ def kept(env, world, monkeypatch):
 			logged_count=0,
 			last_logged=None,
 			last_checked=None,
+			last_hourly_check=None,
 		)
 		row.update(over)
 		state.watches[row.name] = row
@@ -2714,7 +2728,7 @@ def kept(env, world, monkeypatch):
 
 	state.add_watch = add_watch
 
-	def get_all(doctype, filters=None, fields=None, pluck=None, limit=None, **k):
+	def get_all(doctype, filters=None, fields=None, pluck=None, limit=None, order_by=None, **k):
 		if doctype == "Captured Email":
 			rows = [r for r in state.captures if _matches(r, filters)]
 		elif doctype == "Watched Email Thread":
@@ -2723,6 +2737,14 @@ def kept(env, world, monkeypatch):
 			rows = [r for r in state.withdrawn.values() if _matches(r, filters)]
 		else:
 			return []
+		if order_by:
+			# As MariaDB sorts: a NULL comes first ascending. Rows without the field keep their order.
+			field, _, direction = order_by.partition(" ")
+			rows = sorted(
+				rows,
+				key=lambda r: (r.get(field) is not None, r.get(field) or 0),
+				reverse=direction.strip().lower() == "desc",
+			)
 		rows = rows[:limit] if limit else rows
 		return [r[pluck] for r in rows] if pluck else rows
 
@@ -2743,9 +2765,9 @@ def kept(env, world, monkeypatch):
 		for row in [r for r in state.watches.values() if _matches(r, filters)]:
 			del state.watches[row.name]
 
-	def set_value(doctype, name, values, update_modified=True):
+	def set_value(doctype, name, field, value=None, update_modified=True):
 		assert doctype == "Watched Email Thread" and update_modified is False
-		state.watches[name].update(values)
+		state.watches[name].update(field if isinstance(field, dict) else {field: value})
 
 	frappe.get_all = get_all
 	frappe.db.get_value = get_value
@@ -2859,11 +2881,13 @@ def test_watch_caps_the_threads_one_person_keeps_logged(env, kept):
 def test_unwatch_finds_only_the_persons_own_rows(env, kept):
 	mine = kept.add_watch(STAFF, "t1")
 	theirs = kept.add_watch(COLLEAGUE, "t1")
-	assert env.capture.unwatch(STAFF, name=theirs.name) == {"ok": True, "stopped": 0}
-	assert env.capture.unwatch(STAFF, thread_id="t1") == {"ok": True, "stopped": 1}
+	# The add-on deletes its hourly trigger when the person has none left (v1.929.0).
+	assert env.capture.unwatch(STAFF, name=theirs.name) == {"ok": True, "stopped": 0, "remaining_watches": 1}
+	assert env.capture.unwatch(STAFF, thread_id="t1") == {"ok": True, "stopped": 1, "remaining_watches": 0}
 	assert list(kept.watches) == [theirs.name]
 	kept.add_watch(STAFF, "t1")
-	assert env.capture.unwatch(STAFF, name=mine.name) == {"ok": True, "stopped": 1}
+	kept.add_watch(STAFF, "t2")
+	assert env.capture.unwatch(STAFF, name=mine.name) == {"ok": True, "stopped": 1, "remaining_watches": 1}
 	for bad in ({}, {"thread_id": ""}, {"name": ["x"]}):
 		with pytest.raises(env.capture.CaptureRefused) as caught:
 			env.capture.unwatch(STAFF, **bad)
@@ -3010,12 +3034,12 @@ def test_undo_ends_the_watch_on_each_thread_it_undoes(env, kept):
 	kept.add_watch(COLLEAGUE, "t1")
 	kept.add_watch(STAFF, "t9")
 	out = env.capture.undo(STAFF, ["<m2@acme.example>"])
-	assert out == {"ok": True, "removed": 1, "stopped_watching": 1}
+	assert out == {"ok": True, "removed": 1, "stopped_watching": 1, "remaining_watches": 1}
 	assert sorted(r.gmail_thread_id + r.user for r in kept.watches.values()) == sorted(
 		["t1" + COLLEAGUE, "t9" + STAFF]
 	)
 	out = env.capture.undo(STAFF, ["nothing@acme.example"])
-	assert out == {"ok": True, "removed": 0, "stopped_watching": 0}
+	assert out == {"ok": True, "removed": 0, "stopped_watching": 0, "remaining_watches": None}
 
 
 def test_deleting_a_captured_email_ends_its_loggers_watch(env, monkeypatch):
@@ -3074,6 +3098,7 @@ def test_the_home_card_lists_the_threads_kept_logged(env, kept):
 	assert env.capture.mine(STAFF)["watching"] == [
 		{
 			"name": env.rules.watch_name(STAFF, "t1"),
+			"thread_id": "t1",
 			"subject": "Pump quote",
 			"last_logged": "2026-12-15 09:00:00",
 			"logged_count": 3,
@@ -3088,7 +3113,9 @@ def test_the_endpoint_routes_keep_logging(env, monkeypatch):
 	monkeypatch.setattr(env.capture, "watch", lambda *a: asked.append(("watch", *a)) or {"ok": True})
 	monkeypatch.setattr(env.capture, "unwatch", lambda *a: asked.append(("unwatch", *a)) or {"ok": True})
 	monkeypatch.setattr(
-		env.capture, "log_watched", lambda user, cfg, t, m: asked.append(("log_watched", user, t, m)) or {}
+		env.capture,
+		"log_watched",
+		lambda user, cfg, t, m, hourly: asked.append(("log_watched", user, t, m, hourly)) or {},
 	)
 	monkeypatch.setattr(env.capture, "log_thread", lambda *a: asked.append(("log_thread", *a[2:])) or {})
 	assert {"watch", "unwatch"} <= set(env.api.ACTIONS)
@@ -3104,7 +3131,7 @@ def test_the_endpoint_routes_keep_logging(env, monkeypatch):
 	assert asked == [
 		("watch", STAFF, "t1", "Pump quote"),
 		("unwatch", STAFF, None, "WET-1"),
-		("log_watched", STAFF, "t1", ["m"]),
+		("log_watched", STAFF, "t1", ["m"], False),
 		("log_thread", "t1", ["m"], "ACME", None),
 	]
 
@@ -3115,7 +3142,8 @@ def test_the_add_on_catches_up_only_where_it_should():
 		assert f"function {name}(" in code
 	# The open trigger and Refresh catch up; nothing else passes the flag.
 	assert code.count(", null, true)") == 2
-	assert 'call_("log", { thread_id: thread.id, messages: thread.messages, watched: 1 })' in code
+	assert "var payload = { thread_id: thread.id, messages: thread.messages, watched: 1 };" in code
+	assert "if (opts.hourly) payload.hourly = 1;" in code
 
 
 # ------------------------------------------- what review asked of keep logging (v1.928.0, review)
@@ -3248,3 +3276,358 @@ def test_the_catch_up_sends_bodies_only_for_what_erpnext_marks_new():
 	assert "addBodies_(thread.messages, thread.gmail, fresh)" in body
 	assert 'r.status === "skip"' in body and 'call_("unwatch"' in body
 	assert 's.state === "new" && !s.withdrawn' in code
+
+
+# ---------------------------------------------- the hourly check of kept-logged threads (v1.929.0)
+
+
+def test_load_config_reads_the_hourly_switch_off_unless_ticked(env):
+	for stored, expected in ((None, False), (0, False), ("0", False), ("", False), (1, True), ("1", True)):
+		env.frappe.get_cached_doc = lambda doctype, stored=stored: _Dict(watch_hourly=stored)
+		assert env.capture.load_config().watch_hourly is expected, stored
+
+
+def test_watched_email_thread_records_when_the_hourly_check_last_asked():
+	fields = {f["fieldname"]: f for f in _doctype("watched_email_thread")["fields"]}
+	assert fields["last_hourly_check"]["fieldtype"] == "Datetime"
+	assert fields["last_hourly_check"]["read_only"] == 1
+
+
+def _hex(i):
+	"""A Gmail thread ID: sixteen hex digits."""
+	return f"18c2f0a1b2c3{i:04x}"
+
+
+def test_the_hourly_list_keeps_only_gmail_thread_ids(rules):
+	a, b = _hex(1), _hex(2)
+	assert rules.hourly_thread_ids([a, b, a, "t1", "../me", a.upper(), 7, None, a + "0"]) == [a, b]
+	# The whole string, not a prefix: a regex "$" also matches before a final newline.
+	assert rules.hourly_thread_ids([a + "\n", "\n" + a, a + " "]) == []
+	assert rules.hourly_thread_ids(None) == [] and rules.hourly_thread_ids(a) == [], "a list or nothing"
+	assert len(rules.hourly_thread_ids([_hex(i) for i in range(80)])) == rules.MAX_WATCHES
+
+
+def test_watched_threads_hands_out_nothing_while_the_hourly_check_is_off(env, kept):
+	kept.add_watch(STAFF, _hex(1))
+	for cfg in (_settings_cfg(env), _settings_cfg(env, watch_hourly=False)):
+		assert env.capture.watched_threads(STAFF, cfg, [_hex(1)]) == {
+			"ok": True,
+			"hourly": False,
+			"opted_in": None,
+			"threads": [],
+			"total": 0,
+			"unknown": [],
+		}
+
+
+def test_watched_threads_hands_out_nothing_to_a_person_with_capture_off(env, kept):
+	kept.add_watch(STAFF, _hex(1))
+	kept.opted_in = False
+	out = env.capture.watched_threads(STAFF, _settings_cfg(env, watch_hourly=True), [_hex(1)])
+	assert out == {"ok": True, "hourly": True, "opted_in": False, "threads": [], "total": 0, "unknown": []}
+
+
+def test_watched_threads_hands_out_only_threads_on_the_persons_own_list(env, kept):
+	"""ERPNext can only narrow the add-on's list: a watch the person never allowed hourly, a
+	colleague's thread, or anything that is not a Gmail thread ID is never handed out."""
+	on = _settings_cfg(env, watch_hourly=True)
+	for i in range(1, 5):
+		kept.add_watch(STAFF, _hex(i))
+	kept.add_watch(COLLEAGUE, _hex(9))
+	out = env.capture.watched_threads(STAFF, on, [_hex(1), _hex(3), _hex(9), _hex(7), "t1"])
+	assert sorted(t["thread_id"] for t in out["threads"]) == [_hex(1), _hex(3)]
+	assert out["total"] == 2
+	assert out["unknown"] == [_hex(9), _hex(7)], "a colleague's thread is not this person's watch"
+	for t in out["threads"]:
+		assert t["name"] == env.rules.watch_name(STAFF, t["thread_id"])
+	empty = {"ok": True, "hourly": True, "opted_in": True, "threads": [], "total": 0, "unknown": []}
+	assert env.capture.watched_threads(STAFF, on, []) == empty
+	assert env.capture.watched_threads(STAFF, on, None) == empty, "no list, nothing to read"
+	assert env.capture.watched_threads(STAFF, on, ["t1", "../me"]) == empty
+
+
+def test_watched_threads_hands_out_the_least_recently_checked_and_stamps_nothing(env, kept):
+	"""The hand-out stamps nothing: the trigger's lookup of each thread does, so a run cut short by
+	its time budget does not cost the threads it never reached their turn."""
+	cap = env.rules.WATCH_RUN_CAP
+	assert cap == 20
+	day = datetime.datetime(2026, 12, 14, 8, 0)
+	ids = []
+	for i in range(cap + 5):
+		# Five never checked, then the rest checked from oldest to newest, entered newest first.
+		checked = None if i < 5 else day - datetime.timedelta(minutes=i)
+		kept.add_watch(STAFF, _hex(i), last_hourly_check=checked)
+		ids.append(_hex(i))
+	env.frappe.db.set_value = lambda *a, **k: pytest.fail("stamped a thread at hand-out")
+	out = env.capture.watched_threads(STAFF, _settings_cfg(env, watch_hourly=True), ids)
+	assert out["ok"] is True and out["hourly"] is True and out["opted_in"] is True
+	assert out["total"] == cap + 5, "the run cap limits the hand-out, not the count"
+	handed = [t["thread_id"] for t in out["threads"]]
+	assert len(handed) == cap
+	assert handed[:5] == ids[:5], "never checked comes first"
+	assert handed[5:] == [_hex(i) for i in range(cap + 4, 9, -1)], "then the oldest check"
+
+
+def test_the_hourly_lookup_stamps_the_thread_it_checks(env, kept):
+	kept.add_watch(STAFF, _hex(1))
+	kept.add_watch(COLLEAGUE, _hex(1))
+	env.capture.mark_hourly_check(STAFF, _settings_cfg(env), _hex(1))
+	assert all(r.last_hourly_check is None for r in kept.watches.values()), "the switch is off"
+	env.capture.mark_hourly_check(STAFF, _settings_cfg(env, watch_hourly=True), _hex(1))
+	now = datetime.datetime(2026, 12, 14, 12, 0)
+	stamped = {(r.user, r.gmail_thread_id) for r in kept.watches.values() if r.last_hourly_check == now}
+	assert stamped == {(STAFF, _hex(1))}, "the person's own watch, and only that"
+	env.capture.mark_hourly_check(STAFF, _settings_cfg(env, watch_hourly=True), _hex(2))  # none: no error
+
+
+def test_an_hourly_log_is_refused_while_the_switch_is_off_and_the_watch_stays(env, kept):
+	kept.add_watch(STAFF, "t1")
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread(), hourly=True)
+	assert caught.value.reason == "hourly_off"
+	assert len(kept.watches) == 1 and _inserts(kept) == []
+	# A catch-up on open is not the hourly check: the switch does not touch it.
+	out = env.capture.log_watched(STAFF, _settings_cfg(env), "t1", _thread())
+	assert out["landed_on"] == {"doctype": "Project", "name": "PRJ-00001"}
+
+
+def test_an_hourly_log_with_the_switch_on_is_a_watched_log_like_any_other(env, kept):
+	kept.add_watch(STAFF, "t1")
+	cfg = _settings_cfg(env, watch_hourly=True)
+	out = env.capture.log_watched(STAFF, cfg, "t1", _thread(), hourly=True)
+	assert out["landed_on"] == {"doctype": "Project", "name": "PRJ-00001"}
+	assert len(_inserts(kept, "Communication")) == 2
+	# The same skip rules: a thread that now touches a blocked domain ends the watch.
+	thread = _thread()
+	thread[1]["cc"] = "payroll@notification.intuit.com"
+	out = env.capture.log_watched(STAFF, cfg, "t1", thread, hourly=True)
+	assert out["stopped"] == "blocked" and kept.watches == {}
+	with pytest.raises(env.capture.CaptureRefused) as caught:
+		env.capture.log_watched(STAFF, cfg, "t1", _thread(), hourly=True)
+	assert caught.value.reason == "not_watching"
+
+
+def test_an_hourly_log_skips_a_closed_record_and_the_watch_stays(env, kept):
+	"""The hourly run never logs to a closed record (the operations manager, 2026-12-15): nobody is
+	looking. Nothing lands and nothing is marked logged; the watch stays, in an ``ok`` answer, because
+	the add-on counts a refusal as a failed thread. A record that reopens is logged hourly again."""
+	row = kept.add_watch(STAFF, "t1")
+	cfg = _settings_cfg(env, watch_hourly=True)
+	for status in ("Completed", "Cancelled"):
+		kept.statuses["PRJ-00001"] = status
+		out = env.capture.log_watched(STAFF, cfg, "t1", _thread(), hourly=True)
+		assert out == {"ok": True, "skipped": "closed", "results": [], "logged": 0, "landed_on": None}, status
+	assert _inserts(kept, "Communication") == []
+	assert list(kept.watches) == [row.name]
+	assert kept.watches[row.name].logged_count == 0 and kept.watches[row.name].last_logged is None
+	# Reopened: the next hourly log lands there.
+	kept.statuses["PRJ-00001"] = "Active"
+	out = env.capture.log_watched(STAFF, cfg, "t1", _thread(), hourly=True)
+	assert out["landed_on"] == {"doctype": "Project", "name": "PRJ-00001"}
+	assert len(_inserts(kept, "Communication")) == 2
+
+
+def test_opening_a_thread_still_logs_to_a_closed_record(env, kept):
+	"""Only the unattended hourly run skips a closed record. On open the card says it is closed and
+	the person decides (W1, unchanged)."""
+	kept.add_watch(STAFF, "t1")
+	kept.statuses["PRJ-00001"] = "Completed"
+	out = env.capture.log_watched(STAFF, _settings_cfg(env, watch_hourly=True), "t1", _thread())
+	assert out["landed_on"] == {"doctype": "Project", "name": "PRJ-00001"}
+	assert len(_inserts(kept, "Communication")) == 2
+
+
+def test_a_closed_record_the_person_cannot_open_is_refused_hourly_as_on_open(env, kept):
+	"""The closed test runs only on a record the person may read, so the answer says nothing about one
+	they cannot: log_thread refuses it and the watch ends, as a catch-up on open would."""
+	kept.add_watch(STAFF, "t1")
+	kept.statuses["PRJ-00001"] = "Completed"
+	kept.denied.add(("Project", "PRJ-00001"))
+	out = env.capture.log_watched(STAFF, _settings_cfg(env, watch_hourly=True), "t1", _thread(), hourly=True)
+	assert "skipped" not in out and out["stopped"] and kept.watches == {}
+	assert _inserts(kept, "Communication") == []
+
+
+def test_a_closed_record_now_another_accounts_is_refused_hourly_as_on_open(env, kept):
+	"""Ownership is checked before closed: a closed record that moved to another Account is not a
+	quiet skip that keeps the watch for ever, but the refusal a catch-up on open gives, and the watch
+	ends (third review of #1636)."""
+	kept.add_watch(STAFF, "t1")
+	kept.statuses["PRJ-00001"] = "Completed"
+	kept.belongs["PRJ-00001"] = "GLOBEX"
+	out = env.capture.log_watched(STAFF, _settings_cfg(env, watch_hourly=True), "t1", _thread(), hourly=True)
+	assert "skipped" not in out and out["stopped"] == "wrong_account" and kept.watches == {}
+	assert _inserts(kept, "Communication") == []
+
+
+def test_the_cards_say_whether_the_hourly_check_is_on(env, kept):
+	kept.add_watch(STAFF, "t1")
+	assert env.capture.describe(STAFF, _settings_cfg(env), "t1", _thread())["hourly"] is False
+	on = _settings_cfg(env, watch_hourly=True)
+	assert env.capture.describe(STAFF, on, "t1", _thread())["hourly"] is True
+	assert env.capture.mine(STAFF)["hourly"] is False
+	assert env.capture.mine(STAFF, 25, _settings_cfg(env))["hourly"] is False
+	assert env.capture.mine(STAFF, 25, on)["hourly"] is True
+
+
+def test_the_endpoint_routes_the_hourly_check(env, monkeypatch):
+	asked = []
+	cfg = _settings_cfg(env, watch_hourly=True)
+	monkeypatch.setattr(env.capture, "load_config", lambda: cfg)
+	monkeypatch.setattr(env.capture, "identify", lambda token, c: STAFF)
+	monkeypatch.setattr(
+		env.capture,
+		"watched_threads",
+		lambda user, c, ids: asked.append(("watched", user, c is cfg, ids)) or {},
+	)
+	monkeypatch.setattr(env.capture, "describe", lambda user, c, t, m, a: asked.append(("lookup", t)) or {})
+	monkeypatch.setattr(
+		env.capture, "mark_hourly_check", lambda user, c, t: asked.append(("stamp", user, t)) or None
+	)
+	monkeypatch.setattr(
+		env.capture,
+		"log_watched",
+		lambda user, c, t, m, hourly: asked.append(("log_watched", t, hourly)) or {},
+	)
+	monkeypatch.setattr(env.capture, "mine", lambda user, limit, c: asked.append(("mine", c is cfg)) or {})
+	assert "watched" in env.api.ACTIONS
+	env.api.addon("watched", "tok", {"thread_ids": ["18c2f0a1b2c3d4e5"]})
+	env.api.addon("lookup", "tok", {"thread_id": "t1", "messages": [], "hourly": 1})
+	env.api.addon("lookup", "tok", {"thread_id": "t2", "messages": []})
+	env.api.addon("log", "tok", {"watched": 1, "hourly": 1, "thread_id": "t1", "messages": []})
+	env.api.addon("log", "tok", {"watched": "1", "hourly": "0", "thread_id": "t1", "messages": []})
+	env.api.addon("mine", "tok", {})
+	assert asked == [
+		("watched", STAFF, True, ["18c2f0a1b2c3d4e5"]),
+		("lookup", "t1"),
+		("stamp", STAFF, "t1"),
+		("lookup", "t2"),
+		("log_watched", "t1", True),
+		("log_watched", "t1", False),
+		("mine", True),
+	]
+
+
+def test_a_refused_or_failed_hourly_lookup_still_stamps_its_thread(env, monkeypatch):
+	"""A thread ERPNext refuses every hour (more than 100 emails, say) or fails on would keep its old
+	stamp and hold the first place of every run. The stamp is written after the rollback, so it stays;
+	and a stamp that fails changes nothing about the answer."""
+	cfg = _settings_cfg(env, watch_hourly=True)
+	monkeypatch.setattr(env.capture, "load_config", lambda: cfg)
+	monkeypatch.setattr(env.capture, "identify", lambda token, c: STAFF)
+	order = []
+	env.frappe.db.rollback = lambda *a, **k: order.append("rollback")
+	env.frappe.log_error = lambda *a, **k: order.append("log")
+	monkeypatch.setattr(
+		env.capture, "mark_hourly_check", lambda user, c, t: order.append(("stamp", user, c is cfg, t))
+	)
+	hourly = {"thread_id": _hex(1), "messages": [], "hourly": 1}
+	for exc, code, before in [
+		(env.capture.CaptureRefused("too_many", "This thread has more than 100 emails."), "too_many", []),
+		(KeyError("subject"), "failed", ["log"]),
+		(env.frappe.ValidationError("bad"), "invalid", ["log"]),
+	]:
+
+		def boom(*a, _exc=exc, **k):
+			raise _exc
+
+		monkeypatch.setattr(env.capture, "describe", boom)
+		order.clear()
+		assert env.api.addon("lookup", "tok", hourly)["error"] == code
+		assert order == ["rollback", *before, ("stamp", STAFF, True, _hex(1))], code
+	# Not the hourly trigger's lookup: nothing is stamped.
+	order.clear()
+	env.api.addon("lookup", "tok", {"thread_id": _hex(1), "messages": []})
+	assert order == ["rollback", "log"]
+
+	# Nobody signed in, or over the person's rate: nothing is stamped either.
+	def unverified(*a, **k):
+		raise env.rules.IdentityRefused("unverified", "Your Google sign-in could not be checked.")
+
+	def too_fast(*a, **k):
+		raise env.frappe.RateLimitExceededError("slow down")
+
+	for target, name, refuse in [
+		(env.capture, "identify", unverified),
+		(env.api, "enforce_user_rate", too_fast),
+	]:
+		with monkeypatch.context() as m:
+			m.setattr(target, name, refuse)
+			order.clear()
+			assert env.api.addon("lookup", "tok", hourly)["ok"] is False
+			assert order == ["rollback"], name
+	# A stamp that fails is swallowed: the lookup's own answer goes back.
+	monkeypatch.setattr(env.capture, "describe", lambda *a, **k: {"ok": True, "new_count": 0})
+
+	def stamp_fails(*a, **k):
+		raise env.frappe.ValidationError("row gone")
+
+	monkeypatch.setattr(env.capture, "mark_hourly_check", stamp_fails)
+	assert env.api.addon("lookup", "tok", hourly) == {"ok": True, "new_count": 0}
+
+
+def test_the_add_on_without_the_hourly_check_is_the_same_manifest_minus_its_scopes():
+	"""``appsscript.before-hourly.json`` is what the Apps Script project runs until the admin has
+	accepted the two new scopes (docs section 7): deploying the full manifest before that would ask
+	every person for gmail.readonly. It must stay the full manifest minus exactly those."""
+	full = json.loads((ADDON / "appsscript.json").read_text(encoding="utf-8"))
+	before = json.loads((ADDON / "appsscript.before-hourly.json").read_text(encoding="utf-8"))
+	hourly = {
+		"https://www.googleapis.com/auth/gmail.readonly",
+		"https://www.googleapis.com/auth/script.scriptapp",
+	}
+	assert hourly <= set(full["oauthScopes"]) and not hourly & set(before["oauthScopes"])
+	assert "dependencies" not in before
+	expected = dict(full, oauthScopes=[s for s in full["oauthScopes"] if s not in hourly])
+	del expected["dependencies"]
+	assert before == expected
+
+
+def test_the_hourly_list_is_the_persons_own():
+	"""Only the person's own clicks put a thread on the list the hourly check may read: Keep logging
+	(by Log or on its own) and Check it every hour too, each on the thread open in Gmail. A run reads
+	only IDs on that list, whatever ERPNext answers."""
+	code = (ADDON / "Code.gs").read_text(encoding="utf-8")
+	bare = re.sub(r"/\*.*?\*/", "", code, flags=re.DOTALL)
+	bare = re.sub(r"^\s*//.*$", "", bare, flags=re.MULTILINE)
+	callers = set()
+	for fn, body in re.findall(r"\nfunction (\w+)\([^)]*\) \{(.*?)\n\}", bare, flags=re.DOTALL):
+		if "allowHourly_(" in body:
+			callers.add(fn)
+	assert callers == {"onLog", "onWatch", "onHourly"}
+	assert re.findall(r"(?<!function )allowHourly_\(([^)]*)\)", bare) == ["thread.id"] * 3
+	assert bare.count("setHourlyThreads_(") == 3, "the definition, allowHourly_ and forgetHourly_"
+	assert "var HOURLY_THREAD_ID = /^[0-9a-f]{16}$/;" in bare
+	tick = bare.split("function watchTick_(", 1)[1].split("\nfunction ", 1)[0]
+	assert 'call_("watched", { thread_ids: allowed })' in tick
+	assert "allowed.indexOf(x.thread_id) >= 0" in tick and "HOURLY_THREAD_ID.test(" in tick
+	fatal = bare.split("var TICK_FATAL", 1)[1].split("\n", 1)[0]
+	assert '"unverified"' in fatal
+	# A token Google's certificates or a deploy's cache flush refused once is one strike, not the end.
+	assert '"invalid_token"' not in fatal
+	# Spam is never read into a log: a spoofed reply must not land on a record.
+	api_thread = bare.split("function apiThread_(", 1)[1].split("\nfunction ", 1)[0]
+	assert "!m.isDraft() && !m.isInTrash() && !m.isSpam()" in api_thread
+
+
+def test_the_hourly_check_reads_only_threads_on_the_persons_list():
+	"""Google-side, gmail.readonly reads the whole mailbox. The code reads one thread at a time, by
+	an ID on the person's own list, and the attachments of its messages: no list, search or history."""
+	code = (ADDON / "Code.gs").read_text(encoding="utf-8")
+	bare = re.sub(r"/\*.*?\*/", "", code, flags=re.DOTALL)
+	bare = re.sub(r"^\s*//.*$", "", bare, flags=re.MULTILINE)
+	assert set(re.findall(r"\bGmail\.Users\.[A-Za-z.]+\(", bare)) == {
+		"Gmail.Users.Threads.get(",
+		"Gmail.Users.Messages.Attachments.get(",
+	}
+	assert bare.count("Gmail.Users.Threads.get(") == 1
+	assert 'Gmail.Users.Threads.get("me", threadId, { format: "full" })' in bare
+	# GmailApp still reads only the message Gmail opened, through the add-on's own access token.
+	assert re.findall(r"GmailApp\.getMessageById\(([^)]*)\)", bare) == ["e.gmail.messageId"] * 2
+	for reach in ("getThreadById", "GmailApp.search", "getInboxThreads", "getUserLabel", "getDraft"):
+		assert reach not in bare, reach
+	# One trigger, hourly, for one handler; it is removed by the person's own Stop, Undo and opt-out.
+	assert bare.count("ScriptApp.newTrigger(") == 1
+	assert 'ScriptApp.newTrigger("onWatchTick").timeBased().everyHours(1).create()' in bare
+	assert "function onWatchTick(" in code
+	assert bare.count("remaining_watches === 0") == 3

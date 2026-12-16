@@ -16,7 +16,9 @@
   "limits_section",
   "max_file_mb",
   "column_break_limits",
-  "max_message_mb"
+  "max_message_mb",
+  "keep_logging_section",
+  "watch_hourly"
  ],
  "fields": [
   {
@@ -96,12 +98,24 @@
    "fieldname": "max_message_mb",
    "fieldtype": "Int",
    "label": "Largest Total per Message (MB)"
+  },
+  {
+   "fieldname": "keep_logging_section",
+   "fieldtype": "Section Break",
+   "label": "Keep Logging"
+  },
+  {
+   "default": "0",
+   "description": "Off until the hourly check has passed on TEST and the Google steps are done (docs/customer-email-capture.md, section 7). When on, each person's add-on checks the threads they keep logged about once an hour, also while Gmail is closed, and logs new emails the same way as opening the thread does. Untick it to stop that at once: ERPNext refuses the hourly logs, and each person's hourly trigger deletes itself at its next run.",
+   "fieldname": "watch_hourly",
+   "fieldtype": "Check",
+   "label": "Check Kept-Logged Threads Every Hour"
   }
  ],
  "grid_page_length": 50,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-14 12:00:00.000000",
+ "modified": "2026-12-15 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "CRM Enhancements",
  "name": "Email Capture Settings",
