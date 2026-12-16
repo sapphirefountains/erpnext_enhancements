@@ -47,7 +47,7 @@ A template is changed only by the person's own save, and never in a way they did
 
 | Refused | Why |
 |---|---|
-| Opening for editing without write permission, or a campaign that is Sending, Sent or Stopped | The record's own rules. It opens read-only and says why |
+| Opening for editing without write permission, or a campaign that has started sending (Sending, Paused, approved again to resume, Sent or Stopped) | The record's own rules (`rules.started`). It opens read-only and says why |
 | A placeholder between a table's rows, inside a tag's name or attribute list, or in a style block | A browser moves those when it reads the HTML, so the template would come back changed. It opens read-only, to be edited in the form |
 | A template the browser would change at all | When a template opens, the page sends the browser's version straight back (`check`); if it would not turn into the stored template, it opens read-only |
 | A Markdown campaign | Switch it to Rich Text or HTML in the form first |

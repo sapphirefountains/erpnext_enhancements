@@ -364,7 +364,8 @@ it, so a page that was never saved still sends at the declared pace. At the defa
 From v1.929.0 a campaign can be written and changed in the email editor (`/desk/email-editor`, or
 **Edit in the email editor** on the Newsletter form): inside its shell, with pictures uploaded as public,
 re-encoded files and a preview that is *Send a test to me*'s render without the send. A campaign that
-is Sending, Sent or Stopped opens read-only, and a change to an approved one takes its approval back.
+that has started sending (Sending, Paused, approved again to resume, Sent or Stopped) opens read-only,
+and a change to an approved one takes its approval back.
 See [`email-editor.md`](email-editor.md).
 
 ## Before the first real campaign (the operations manager's steps)

@@ -48,8 +48,6 @@ from erpnext_enhancements import email_style
 from erpnext_enhancements.marketing.email_campaigns import rules
 
 EDITABLE = ("Email Template", "Newsletter")
-#: A campaign in one of these is going out or has gone; its content is fixed (``rules.edit_problem``).
-FIXED_CAMPAIGN = ("Sending", "Sent", "Stopped")
 #: Field types frappe's save never cleans (``BaseDocument._sanitize_content``, frappe 16.63.2).
 UNCLEANED_TYPES = ("Attach", "Attach Image", "Barcode", "Code", "JSON")
 #: Record fields a personal template can be given from the editor's Insert menu.
@@ -133,8 +131,15 @@ def _locked(doc):
 	"""Why ``doc`` opens read-only, or ``None``."""
 	if not doc.has_permission("write"):
 		return _("You can read this template but not change it. Ask the operations manager for access.")
-	status = doc.get("custom_campaign_status") if doc.doctype == "Newsletter" else None
-	if status in FIXED_CAMPAIGN:
+	# A campaign that has started sending has fixed content (``rules.edit_problem``): Sending, Sent and
+	# Stopped, and from v1.928.0 also Paused for a new approval, or approved again to resume.
+	if doc.doctype == "Newsletter" and rules.started(doc):
+		status = rules.status_of(doc)
+		if status == rules.APPROVED:
+			return _(
+				"This campaign has started sending, so its content can no longer change. Duplicate it in the "
+				"form to send a changed copy."
+			)
 		return _(
 			"This campaign is {0}, so its content can no longer change. Duplicate it in the form to send a "
 			"changed copy."
@@ -144,7 +149,7 @@ def _locked(doc):
 
 def _notes(doc):
 	notes = []
-	if doc.doctype == "Newsletter" and doc.get("custom_campaign_status") == "Approved":
+	if doc.doctype == "Newsletter" and rules.status_of(doc) == rules.APPROVED and not rules.started(doc):
 		notes.append(_("This campaign is approved. Saving a change takes the approval back."))
 	return notes
 

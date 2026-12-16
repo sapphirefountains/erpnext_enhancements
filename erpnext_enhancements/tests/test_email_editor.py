@@ -240,6 +240,11 @@ def fake_campaign_modules(state):
 	rules = types.ModuleType("erpnext_enhancements.marketing.email_campaigns.rules")
 	rules.looks_like_a_file_name = real.looks_like_a_file_name
 	rules.FILE_NAME_PROBLEM = real.FILE_NAME_PROBLEM
+	# Whether a campaign has started sending, and so has fixed content, is the real rule too (v1.928.0:
+	# Paused, and Approved again to resume, count as started).
+	rules.APPROVED = real.APPROVED
+	rules.status_of = real.status_of
+	rules.started = real.started
 	rules.pillar_key = lambda pillar: (pillar or "").lower() or None
 	rules.ad_notice = lambda notice, consent: notice or "You are getting this because you work with us."
 	rules.normalize_email = lambda email: (email or "").strip().lower()
@@ -716,9 +721,13 @@ def test_a_template_opens_read_only_without_write_or_once_a_campaign_is_going_ou
 	env.state.doc_perms = {"read"}
 	assert env.api.load("Email Template", "Sales - Your quote")["locked"]
 	env.state.doc_perms = {"read", "write"}
-	for status in ("Sending", "Sent", "Stopped"):
+	for status in ("Sending", "Paused", "Sent", "Stopped"):
 		campaign(env, custom_campaign_status=status)
 		assert status.lower() in env.api.load("Newsletter", "Spring 2027")["locked"]
+	# Approved again after a pause, waiting for Resume sending: some people already have it (v1.928.0).
+	campaign(env, custom_campaign_status="Approved", email_sent=1)
+	out = env.api.load("Newsletter", "Spring 2027")
+	assert "started sending" in out["locked"] and out["notes"] == []
 	campaign(env, custom_campaign_status="Approved")
 	out = env.api.load("Newsletter", "Spring 2027")
 	assert out["locked"] is None and "approval" in out["notes"][0]
@@ -810,9 +819,12 @@ def test_a_save_is_refused_without_write_or_while_a_campaign_is_going_out(env):
 	env.state.doctype_perms.discard(("Email Template", "write"))
 	with pytest.raises(PermissionError_):
 		env.api.save("Email Template", doc.name, edited(env, doc), None, OPENED)
-	doc = campaign(env, custom_campaign_status="Sending")
-	with pytest.raises(ValidationError):
-		env.api.save("Newsletter", doc.name, edited(env, doc, "message", "<p>Hi", "<p>Hello"), None, OPENED)
+	for values in ({"custom_campaign_status": "Sending"}, {"custom_campaign_status": "Paused"}):
+		doc = campaign(env, **values)
+		with pytest.raises(ValidationError):
+			env.api.save(
+				"Newsletter", doc.name, edited(env, doc, "message", "<p>Hi", "<p>Hello"), None, OPENED
+			)
 	assert not [c for c in env.state.calls if c[0] == "save"]
 
 

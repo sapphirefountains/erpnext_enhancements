@@ -151,6 +151,17 @@ template's or a campaign's words and pictures without touching HTML, as the oper
   step installed. It now finds the one step that runs `test_email_editor.py` and reads that step's
   single pin; with that pin changed to 13.1.0 it fails.
 
+### Re-approval (sixth round, from #1630)
+- **A campaign paused for a new approval, or approved again to resume, opens read-only.** 1.928.0 added
+  the Paused status: a sending campaign whose approval no longer holds stops queueing until it is
+  approved again and resumed, and its content stays fixed because some people already have it. The
+  editor locked by a list of statuses (`FIXED_CAMPAIGN`: Sending, Sent, Stopped), which would have opened
+  both for editing and then failed at the save with the Newsletter's own refusal. It now asks the
+  campaign rule itself (`rules.started`), and says "has started sending" for an approved one waiting to
+  resume. The "saving takes the approval back" note shows only for an approval not yet started.
+- **The Newsletter toolbar pair**: Approve shows in Draft or Paused, and Stop sending is a loose button
+  only while Sending (under *Send* when Paused), so the two still never show loose together.
+
 ### Notes
 - **Who can save is the record's permission.** The page is open to every Desk user. On prod, an Email
   Template is written by System Manager, Agent and Agent Manager, and a Newsletter by Newsletter
