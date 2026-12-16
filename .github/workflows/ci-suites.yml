@@ -79,7 +79,9 @@ jobs:
     name: Standalone unit tests (part 2)
     needs: merge-tested
     if: ${{ !cancelled() && needs.merge-tested.outputs.tested != 'true' }}
-    runs-on: ubuntu-latest
+    # ubuntu-latest until the repository is private and CI_RUNNER_LABEL names a label; ci.yml's
+    # `unit-tests` says why the `private` test is the guard. tests/test_ci_runner_switch.py.
+    runs-on: ${{ (github.event.repository.private && vars.CI_RUNNER_LABEL) || 'ubuntu-latest' }}
     # 20, for the reason ci.yml's job gives: GitHub's lag in closing a job counts against it.
     timeout-minutes: 20
     steps:
@@ -2817,3 +2819,10 @@ jobs:
       # thread card and the home card; a destination out of reach, or a thread in Spam, sends nothing.
       - name: Gmail add-on keep logging (executed, not grepped)
         run: node scripts/test_gmail_addon_keep_logging.mjs
+      # Our own runners (v1.928.1): the unit tests and the secret scan move to the organization's own
+      # runners only when the repository is private AND the CI_RUNNER_LABEL variable names a label.
+      # Evaluates the three jobs' runs-on with GitHub's &&/|| rules (public, unset, no repository in
+      # the event: GitHub-hosted), keeps every other job on a GitHub-hosted runner, and keeps the
+      # variable out of any workflow that can write or runs on pull_request_target or workflow_run.
+      - name: CI runner switch (private-only guard)
+        run: python -m unittest erpnext_enhancements.tests.test_ci_runner_switch -v

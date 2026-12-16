@@ -213,7 +213,16 @@ jobs:
     name: Standalone unit tests
     needs: merge-tested
     if: ${{ !cancelled() && github.event_name != 'schedule' && needs.merge-tested.outputs.tested != 'true' }}
-    runs-on: ubuntu-latest
+    # GitHub's ubuntu-latest, until the repository is private AND the CI_RUNNER_LABEL repository
+    # variable names a label; then the organization's own ephemeral runners in Google Cloud
+    # (infra/docs/private-repo.md, "Our own runners"). The `private` test is the guard, not the
+    # variable: GitHub says self-hosted runners "should almost never be used for public
+    # repositories", where anyone can open a pull request, so a variable set before the flip still
+    # changes nothing. An unset variable reads as '', and an event with no repository in its payload
+    # reads `private` as null; both fall back to ubuntu-latest. The same expression picks the runner
+    # for ci-suites.yml's part 2 and for the secret scan below. tests/test_ci_runner_switch.py
+    # evaluates it, holds all three jobs to it, and keeps it out of release.yml, which can write.
+    runs-on: ${{ (github.event.repository.private && vars.CI_RUNNER_LABEL) || 'ubuntu-latest' }}
     # 20, not 10, and not because the tests got slow. On 2026-11-02 GitHub took 2.5 to 8
     # minutes to close this job after its last step had finished, on every branch, and the
     # timeout counts that closing lag. With the steps themselves at 6.5-7.5 minutes (and the
@@ -3363,7 +3372,12 @@ jobs:
     # The PR range job takes two to three minutes on ubuntu-slim (125 to 189 seconds on v1.880.0's
     # runs), well inside that runner's 15-minute cap; the full walk does not fit it. The 60 minutes
     # below are for the full walk alone: on ubuntu-slim the runner's own cap ends a job first.
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-slim' || 'ubuntu-latest' }}
+    # Once the repository is private and CI_RUNNER_LABEL names a label, both scopes run on the
+    # organization's own runners, under the guard `unit-tests` explains. This is the biggest of the
+    # jobs that stay on GitHub's free $12 otherwise: about $3.50 of the roughly $11.40 the small
+    # jobs cost in a busy month, and the $12 is shared by every private repository in the
+    # organization. The nightly run's event may carry no repository, which falls back as before.
+    runs-on: ${{ (github.event.repository.private && vars.CI_RUNNER_LABEL) || (github.event_name == 'pull_request' && 'ubuntu-slim') || 'ubuntu-latest' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5

@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.928.1] - 2026-12-15
+
+The switch that moves CI's heavy jobs to the organization's own runners once the repository is
+private. The owner picked those runners on 2026-12-15: ephemeral runners in a separate Google Cloud
+project. Deploys stay on Cloud Build with the approval gate. Nothing changes today: with the
+repository public, or the new variable unset, every job runs where it runs now. PATCH: CI wiring,
+a runbook section and a test. The runners themselves come in their own release.
+
+### Changed
+
+- **Three jobs read their runner from the `CI_RUNNER_LABEL` repository variable, and only on a
+  private repository.** They are `ci.yml`'s "Standalone unit tests", `ci-suites.yml`'s "part 2"
+  and the secret scan. Each says
+  `runs-on: ${{ (github.event.repository.private && vars.CI_RUNNER_LABEL) || ... }}`.
+  - The `private` test is the guard. GitHub's hardening guide says self-hosted runners "should
+    almost never be used for public repositories", where anyone can open a pull request and run
+    code on the machine. So a variable set before the flip still changes nothing.
+  - An unset variable reads as `''`. An event with no repository in its payload reads `private` as
+    null. Both fall back to the runner each job used before: `ubuntu-latest`, or `ubuntu-slim` for
+    the secret scan's PR range.
+  - **Why the secret scan moves too.** Its PR range is the biggest of the small jobs: about $3.50 of
+    the roughly $11.40 they cost in a busy month. That is close to Free's $12, and every private
+    repository in the organization shares the $12.
+- **`infra/docs/private-repo.md`.** It has a new "Our own runners" section: how the switch works,
+  when to set the variable (after the flip, once the runners are proven), and how to turn it off.
+  - A new "If the runners are not ready at the flip" section covers the gap. From a flip on
+    December 17, the $12 lasts about 6 days at December 8-14's pace (about $1.90 a day) and about
+    8½ at the weeks 47-50 average. Then every check stops until the billing cycle turns.
+  - It gives the three ways through that gap, in order: switch the runners on; add a card with a
+    budget for the gap; or merge only what was tested locally.
+
+### Fixed
+
+- **The runbook said draft pull requests need Team on a private repository.** They have worked in
+  every repository, Free included, since 2025-05-01. So `gh pr create --draft` keeps working after
+  the flip, and the `[DRAFT] ` title prefix the page asked for is not needed. A title that still
+  starts with `[DRAFT]` is still never merged.
+
+### Tests
+
+- **`tests/test_ci_runner_switch.py`**, a new bench-free suite (a step at the end of
+  `ci-suites.yml`'s part 2).
+  - It holds the three jobs to the guarded expression.
+  - It **evaluates** that expression with a small evaluator for GitHub's `&&`/`||` rules. The
+    evaluator raises on anything outside the subset.
+  - It proves the expression gives a GitHub-hosted runner for a public repository, an unset or
+    empty variable, or an event with no repository, and the label only for a private repository
+    with the variable set.
+  - It keeps every other job in every workflow on a GitHub-hosted label.
+  - It keeps the variable out of any workflow that can write (Release), and out of any workflow
+    that runs on `pull_request_target` or `workflow_run`.
+  - It checks that the runbook names the same variable and has the section the workflow comment
+    points to.
+
 ## [1.928.0] - 2026-12-15
 
 "Keep logging" in the Gmail add-on: new emails on a thread already logged follow it into ERPNext
