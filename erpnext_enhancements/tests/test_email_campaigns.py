@@ -32,6 +32,7 @@ import html
 import importlib
 import json
 import re
+import sqlite3
 import sys
 import types
 from email.mime.multipart import MIMEMultipart
@@ -613,19 +614,7 @@ class FakeDB:
 			}
 			return [_Dict(email_group=g, owner=o, modified_by=m) for g, o, m in sorted(seen, key=str)]
 		if q.startswith("select distinct n.name from `tabNewsletter` n join `tabNewsletter Email Group` g"):
-			# Sending marks the campaign email_sent as it starts, so Sending counts whatever that says.
-			assert "= %(sending)s or (ifnull(n.email_sent, 0) = 0" in q, q
-			unsent = ("", values["draft"], values["approved"])
-			return sorted(
-				name
-				for name, doc in self.docs.items()
-				if doc.doctype == "Newsletter"
-				and (
-					(doc.get("custom_campaign_status") or "") == values["sending"]
-					or (not doc.get("email_sent") and (doc.get("custom_campaign_status") or "") in unsent)
-				)
-				and any(row.get("email_group") == values["group"] for row in doc.get("email_group") or [])
-			)
+			return self._campaign_sql(q, values)
 		if "from `tabDynamic Link` dl" in q:
 			names = set(values["names"])
 			customers = {c["name"]: c for c in self.tables["Customer"]}
@@ -653,6 +642,29 @@ class FakeDB:
 				keep = lambda row: any(_matches(where, f, row.get(f), wanted) for f in fields)  # noqa: E731
 			return [_Dict({c: row.get(c) for c in columns}) for row in self.tables[doctype] if keep(row)]
 		raise AssertionError(f"unexpected query: {q}")
+
+	def _campaign_sql(self, q, values):
+		"""A query over campaigns and their Email Groups, run for real in SQLite over the Newsletters in
+		``docs``. Its grouping, ``ifnull`` and ``coalesce`` then mean what they say; a hand-written copy of
+		the condition passed whatever the SQL said, parentheses dropped included."""
+		db = sqlite3.connect(":memory:")
+		db.execute("create table `tabNewsletter` (name text, email_sent int, custom_campaign_status text)")
+		db.execute(
+			"create table `tabNewsletter Email Group` (parent text, parenttype text, email_group text)"
+		)
+		for name, doc in self.docs.items():
+			if doc.doctype != "Newsletter":
+				continue
+			db.execute(
+				"insert into `tabNewsletter` values (?, ?, ?)",
+				(name, doc.get("email_sent"), doc.get("custom_campaign_status")),
+			)
+			for row in doc.get("email_group") or []:
+				db.execute(
+					"insert into `tabNewsletter Email Group` values (?, 'Newsletter', ?)",
+					(name, row.get("email_group")),
+				)
+		return [row[0] for row in db.execute(re.sub(r"%\((\w+)\)s", r":\1", q), values)]
 
 	def set_value(self, doctype, name, field, value=None, *a, **k):
 		values = field if isinstance(field, dict) else {field: value}
@@ -2161,6 +2173,7 @@ def test_the_hooks_wire_every_piece():
 	for doctype in ("Contact", "Lead"):
 		assert f"{PKG}.consent.on_validate" in hooks["doc_events"][doctype]["validate"]
 	assert hooks["doc_events"]["Email Group Member"]["validate"] == f"{PKG}.audiences.keep_member_owner"
+	assert hooks["doc_events"]["Email Group"]["before_rename"] == f"{PKG}.audiences.keep_campaign_groups"
 	# The campaign form's own script, and (v1.929.0) the email editor's "Edit in the email editor" button.
 	scripts = hooks["doctype_js"]["Newsletter"]
 	assert scripts == ["public/js/email_campaigns/newsletter_campaign.js", "public/js/email_editor_link.js"]
@@ -2861,7 +2874,9 @@ def test_a_campaign_refills_its_audiences_when_it_starts(env, monkeypatch):
 	doc = _approved(env, email_group=[{"email_group": "Maintenance customers"}])
 	order = []
 	real_refill = env.audiences.refill_for
-	monkeypatch.setattr(env.audiences, "refill_for", lambda d: order.append("refill") or real_refill(d))
+	monkeypatch.setattr(
+		env.audiences, "refill_for", lambda d, **k: order.append("refill") or real_refill(d, **k)
+	)
 	real_outstanding = env.sending.outstanding
 	monkeypatch.setattr(env.sending, "outstanding", lambda d: order.append("count") or real_outstanding(d))
 	env.sending.start(doc)
@@ -3048,7 +3063,12 @@ def test_an_approver_who_adds_people_after_approving_cannot_start_it(env):
 	_member(env, "pat@example.com", "author@example.com")
 	_member(env, "new@example.com", "approver@example.com")
 	env.frappe.session.user = "approver@example.com"
+	calls = []
+	write = doc.db_set
+	doc.db_set = lambda field, value=None, *a, **k: calls.append(k) or write(field, value, *a, **k)
 	assert env.sending.start(doc) is doc
+	# Pressing Start is not a change: a third Marketing Manager who pressed it may still approve.
+	assert calls == [{"update_modified": False}]
 	assert doc.custom_campaign_status == "Draft", "back for someone else to approve"
 	assert (doc.custom_approved_by, doc.custom_approval_hash) == (None, None) and not doc.get("email_sent")
 	reason = "its approver, approver@example.com, added or changed people in its Email Group Commercial"
@@ -3088,6 +3108,7 @@ def test_the_refill_at_start_names_the_recipe_not_whoever_pressed_start(env, mon
 	env.frappe.session.user = "approver@example.com"
 	env.sending.start(doc)
 	assert doc.custom_campaign_status == "Sending"
+	assert "Refilled from its audiences: 1 added and 1 removed since their last fill." in doc.comments[-1]
 	group = [
 		r for r in env.db.tables["Email Group Member"] if r.get("email_group") == "Maintenance customers"
 	]
@@ -3096,7 +3117,8 @@ def test_the_refill_at_start_names_the_recipe_not_whoever_pressed_start(env, mon
 	]
 	assert env.sending.run_one("NEWS-1", env.sending.settings(), budget=10) > 0
 	assert doc.custom_campaign_status == "Sending"
-	# A fill by hand still names the person who pressed it.
+	# A fill by hand still names the person who pressed it (once nothing is sending to the group).
+	doc.custom_campaign_status = "Sent"
 	audience.relationship = "Any Account"
 	_recipe_finds(env, monkeypatch, ["pat@example.com", "lee@example.com"])
 	env.audiences.fill(audience.name)
@@ -3106,6 +3128,68 @@ def test_the_refill_at_start_names_the_recipe_not_whoever_pressed_start(env, mon
 		if r.get("email_group") == "Maintenance customers" and r["email"] == "lee@example.com"
 	]
 	assert [(r["owner"], r["modified_by"]) for r in added] == [("approver@example.com",) * 2]
+
+
+def test_a_group_in_use_is_never_renamed_or_merged(env, monkeypatch):
+	# A merge moves every member into the other group with no validate, keeping who added each: a sign-up
+	# list merged into a sending campaign's group would go out with the next run, seen by nobody.
+	_audience_campaign(env, monkeypatch, status="Sending")
+	env.frappe.docs["NEWS-1"].email_sent = 1
+	signups = FakeDoc(doctype="Email Group", name="Website sign-ups")
+	with pytest.raises(ValidationError) as refused:
+		env.audiences.keep_campaign_groups(
+			signups, "before_rename", "Website sign-ups", "Maintenance customers", True
+		)
+	assert "NEWS-1 has not finished sending to it" in str(refused.value)
+	assert "The audience Maintenance customers fills it" in str(refused.value)
+	# Renamed away: the same.
+	group = FakeDoc(doctype="Email Group", name="Maintenance customers")
+	with pytest.raises(ValidationError, match="cannot be renamed or merged"):
+		env.audiences.keep_campaign_groups(
+			group, "before_rename", "Maintenance customers", "Customers", False
+		)
+	# A group only a campaign uses is free once that campaign has gone out.
+	env.frappe.docs["NEWS-2"] = FakeDoc(
+		name="NEWS-2", custom_campaign_status="Draft", email_group=[{"email_group": "Commercial"}]
+	)
+	commercial = FakeDoc(doctype="Email Group", name="Commercial")
+	with pytest.raises(ValidationError, match="NEWS-2 has not finished sending") as refused:
+		env.audiences.keep_campaign_groups(commercial, "before_rename", "Commercial", "Trade", False)
+	assert "audience" not in str(refused.value)
+	env.frappe.docs["NEWS-2"].__dict__.update(custom_campaign_status="Sent", email_sent=1)
+	env.audiences.keep_campaign_groups(commercial, "before_rename", "Commercial", "Trade", False)
+	env.audiences.keep_campaign_groups(signups, "before_rename", "Website sign-ups", "Commercial", True)
+
+
+def test_the_campaign_queries_read_only_the_group_asked_about(env, monkeypatch):
+	# Run in SQLite (FakeDB._campaign_sql): a Draft or a Sending campaign on another group is never
+	# counted, which the query's parentheses decide.
+	_audience_campaign(env, monkeypatch, status="Sent")
+	env.frappe.docs["NEWS-1"].email_sent = 1
+	for name, status, sent in (("NEWS-2", "Sending", 1), ("NEWS-3", "Draft", 0), ("NEWS-4", None, 0)):
+		env.frappe.docs[name] = FakeDoc(
+			name=name,
+			custom_campaign_status=status,
+			email_sent=sent,
+			email_group=[{"email_group": "Commercial"}],
+		)
+	assert env.audiences.unsent_campaigns("Maintenance customers") == []
+	assert env.audiences.sending_campaigns("Maintenance customers") == []
+	assert env.audiences.unsent_campaigns("Commercial") == ["NEWS-2", "NEWS-3", "NEWS-4"]
+	assert env.audiences.sending_campaigns("Commercial") == ["NEWS-2"]
+
+
+def test_a_hand_fill_waits_while_a_campaign_sends_to_the_group(env, monkeypatch):
+	# The people a fill adds carry whoever pressed it, and go out with the next run: a fill by the
+	# approver mid-send would stop the campaign for good.
+	audience, doc = _audience_campaign(env, monkeypatch, status="Sending")
+	with pytest.raises(ValidationError, match="NEWS-1 is sending to this audience's Email Group now"):
+		env.audiences.fill(audience.name)
+	assert not audience.get("last_filled_on")
+	assert env.audiences.check(audience.name)["count"] == 1, "Check list still answers"
+	doc.custom_campaign_status = "Stopped"
+	env.audiences.fill(audience.name)
+	assert audience.last_filled_on
 
 
 def test_who_added_a_member_or_created_an_audience_cannot_change(env):

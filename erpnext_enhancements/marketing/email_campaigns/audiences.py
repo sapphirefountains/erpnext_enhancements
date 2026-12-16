@@ -309,8 +309,22 @@ def check(name):
 
 @frappe.whitelist(methods=["POST"])
 def fill(name):
-	"""Run the recipe and the list check, and make the audience's Email Group hold the result."""
+	"""Run the recipe and the list check, and make the audience's Email Group hold the result.
+
+	Refused while a campaign is sending to the group: the people a fill adds go out with the next run,
+	and they carry whoever pressed Fill (``sync_group``), so a fill by that campaign's approver would
+	stop it for good (``sending.approver_conflicts``). The refill at *Start sending* is not a hand fill
+	and is not refused."""
 	doc = _editable(name)
+	sending = sending_campaigns(doc.get("email_group"))
+	if sending:
+		frappe.throw(
+			_(
+				"{0} is sending to this audience's Email Group now. Fill it again once that campaign has been "
+				"sent or stopped; Check list shows who the recipe finds meanwhile."
+			).format(", ".join(frappe.utils.escape_html(c) for c in sending)),
+			title=_("Not filled"),
+		)
 	result = _build_for(doc)
 	added, removed = sync_group(doc, result["keep"])
 	_record(doc, result, filled=True)
@@ -398,6 +412,58 @@ def unsent_campaigns(group):
 	)
 
 
+def sending_campaigns(group):
+	"""The campaigns sending to the Email Group ``group`` right now."""
+	if not group:
+		return []
+	return frappe.db.sql(
+		"select distinct n.name from `tabNewsletter` n join `tabNewsletter Email Group` g "
+		"on g.parent = n.name and g.parenttype = 'Newsletter' "
+		"where g.email_group = %(group)s and n.custom_campaign_status = %(sending)s "
+		"order by n.name",
+		{"group": group, "sending": rules.SENDING},
+		pluck=True,
+	)
+
+
+def keep_campaign_groups(doc, method=None, old=None, new=None, merge=False):
+	"""``before_rename`` of every Email Group (hooks.py): a group that a campaign not yet finished sends to,
+	or that an audience fills, keeps its name and is never merged.
+
+	A merge moves every member of one group into the other with ``frappe.db.set_value`` and no
+	validate (frappe 16.63.2 ``rename_doc``), keeping each row's ``owner`` and ``modified_by``. So a
+	website sign-up list merged into a sending campaign's group would go out with its next run, with
+	nothing in the approval, the fingerprint or ``member_editors`` to show it. A plain rename moves the
+	campaign's own link and the audience's ``email_group`` with it, and a fill then refuses a group
+	not named after its audience (``_group_for``). Both names are checked: the group renamed or merged
+	away, and the one it becomes or joins."""
+	names = [name for name in dict.fromkeys((old or doc.name, new)) if name]
+	campaigns = sorted({campaign for name in names for campaign in unsent_campaigns(name)})
+	filled_by = (
+		sorted(frappe.get_all(DOCTYPE, filters={"email_group": ("in", names)}, pluck="name"))
+		if available()
+		else []
+	)
+	problems = []
+	if campaigns:
+		problems.append(
+			_("{0} has not finished sending to it.").format(
+				", ".join(frappe.utils.escape_html(c) for c in campaigns)
+			)
+		)
+	if filled_by:
+		problems.append(
+			_("The audience {0} fills it, and an audience's group keeps the audience's name.").format(
+				", ".join(frappe.utils.escape_html(a) for a in filled_by)
+			)
+		)
+	if problems:
+		frappe.throw(
+			_("This Email Group cannot be renamed or merged.") + " " + " ".join(problems),
+			title=_("Not renamed"),
+		)
+
+
 def reviewed(newsletter):
 	"""The campaign as its approval covers it, for ``rules.approval_hash``: its own fields plus the
 	recipe of each audience that fills one of its Email Groups.
@@ -412,14 +478,17 @@ def reviewed(newsletter):
 	return values
 
 
-def refill_for(newsletter):
+def refill_for(newsletter, tally=None):
 	"""Before a campaign starts: fill again every audience whose Email Group it sends to.
 
 	The members this adds carry the audience's creator and last editor, not the person who pressed
 	*Start sending*: the approved recipe chose them (the fingerprint was checked before this runs), and
 	the approver is usually the one who presses it. Stamped with the presser, every campaign they
 	started would stop at its first run (``sending.approver_conflicts``), and they could never approve
-	another campaign to the same group."""
+	another campaign to the same group.
+
+	``tally``, when given, collects how many people the refill added and removed, for the note
+	*Start sending* leaves on the campaign's timeline."""
 	names = _audiences_of(newsletter)
 	if not names:
 		return []
@@ -428,7 +497,12 @@ def refill_for(newsletter):
 	for name in names:
 		doc = frappe.get_doc(DOCTYPE, name)
 		result = _build_for(doc, deadline=max(0.0, end - time.monotonic()))
-		sync_group(doc, result["keep"], by=(doc.get("owner") or user, doc.get("modified_by") or user))
+		added, removed = sync_group(
+			doc, result["keep"], by=(doc.get("owner") or user, doc.get("modified_by") or user)
+		)
+		if tally is not None:
+			tally["added"] = tally.get("added", 0) + added
+			tally["removed"] = tally.get("removed", 0) + removed
 		_record(doc, result, filled=True)
 	return names
 

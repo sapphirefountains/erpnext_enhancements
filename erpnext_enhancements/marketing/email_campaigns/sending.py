@@ -294,14 +294,19 @@ def _take_back_approval(doc, conflicts):
 	"""Return an approved campaign to Draft because ``conflicts`` hold, saying so on its timeline and to
 	the person pressing *Start sending*. Not a raise: that would roll the Draft back too, and the
 	campaign would stay Approved by someone who may no longer approve it, with no way to ask for another
-	approval."""
+	approval.
+
+	``modified_by`` is left alone: whoever made the latest change may not approve, and pressing *Start
+	sending* is not a change to the campaign. Written as the press, a third Marketing Manager who
+	happened to press it could no longer approve the campaign it sent back."""
 	doc.db_set(
 		{
 			"custom_campaign_status": rules.DRAFT,
 			"custom_approved_by": None,
 			"custom_approved_on": None,
 			"custom_approval_hash": None,
-		}
+		},
+		update_modified=False,
 	)
 	text = (
 		f"Not started, and the approval was taken back: {'; '.join(conflicts)}. Someone else must approve it."
@@ -339,7 +344,8 @@ def start(doc):
 	if problems:
 		frappe.throw("<br>".join(frappe.utils.escape_html(p) for p in problems), title=_("Not sent"))
 	# Checked first, so a campaign that cannot start never pays for a fill.
-	audiences.refill_for(doc)
+	refill = {}
+	audiences.refill_for(doc, tally=refill)
 	conflicts = approver_conflicts(doc)
 	if conflicts:
 		_take_back_approval(doc, conflicts)
@@ -356,7 +362,15 @@ def start(doc):
 			"schedule_sending": 0,
 		}
 	)
-	_note(doc, f"Sending started for {len(todo)} recipients by {frappe.session.user}.")
+	note = f"Sending started for {len(todo)} recipients by {frappe.session.user}."
+	if refill:
+		# The approval covers the recipes, not the Contacts, Leads and Accounts they read, so the
+		# timeline says how far the list moved between the approval and the start.
+		note += (
+			f" Refilled from its audiences: {refill.get('added', 0)} added and "
+			f"{refill.get('removed', 0)} removed since their last fill."
+		)
+	_note(doc, note)
 	return doc
 
 

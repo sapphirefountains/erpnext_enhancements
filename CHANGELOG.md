@@ -311,6 +311,22 @@ new Python package. Not run on a bench, and no email of any kind was sent while 
     colleague, let someone else save it once, and leave neither of them on it.
   - **A Sending campaign blocks deleting its audience whatever `email_sent` says.** *Start sending* marks
     it sent as it starts, so the deletion check missed every campaign that was actually sending.
+- **Fifth re-review fixes before merge.**
+  - **An Email Group a campaign not yet finished sends to, or an audience fills, cannot be renamed or
+    merged** (`audiences.keep_campaign_groups`, a `before_rename` doc_event on Email Group). frappe
+    16.63.2's merge moves every member into the other group with `frappe.db.set_value` and no validate,
+    keeping each row's `owner` and `modified_by`, so a sign-up list merged into a sending campaign's group
+    went out with its next run, unseen by the approval, the fingerprint and `member_editors`.
+  - **A hand *Fill Email Group* is refused while a campaign is sending to the group**
+    (`audiences.sending_campaigns`). The people it adds go out with the next run, and a fill by that
+    campaign's approver would stop it for good.
+  - **Sending a campaign back to Draft at *Start sending* no longer changes its `modified_by`**, so a third
+    Marketing Manager who pressed *Start sending* can still approve it.
+  - **The *Start sending* note counts what the refill added and removed.** The approval covers a recipe,
+    not the Contacts, Leads and Accounts it reads; the guide and the module README now say so plainly,
+    and why a re-approval on every addition was not built.
+  - **The campaign queries run in SQLite in the bench-free suite**, so a test now fails when their
+    grouping changes; a hand-written copy of the condition had passed with the parentheses dropped.
 
 ## [1.927.0] - 2026-12-15
 

@@ -276,6 +276,15 @@ connected.
 
 ## Not here on purpose
 
+- **Who made a Contact or Lead match a campaign audience.** A campaign's approval covers its content
+  and its audiences' recipes, and refuses anyone who wrote or saved an audience or added people to its
+  Email Groups, at approval, at *Start sending* and on every run. It does not cover the CRM records a
+  recipe reads, which many people edit: an approver who creates a Lead, or changes a matching Contact's
+  address, before *Start sending* gets that person into the send, recorded as added by the audience's
+  authors. The start note counts what the refill added and removed. A re-approval on every addition
+  would not stop it, because the same approver could give it. See "The approval covers a recipe, not
+  the records it reads" in [`docs/email-campaigns.md`](../../docs/email-campaigns.md).
+
 - **`Marketing Spend` stays in `kpi_dashboards`.** It is retained for *offline* spend — trade
   shows, print, sponsorship — and is not superseded by `Ad Daily Metric`. Both roll into one
   report. It also remains the fallback if LinkedIn's Marketing Developer Platform access
