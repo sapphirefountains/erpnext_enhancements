@@ -206,6 +206,16 @@ what it will do), and it never replaces the ordinary results: those are on scree
   Purchase Order list with `status`, `grand_total` and `supplier` filters set. The person sees the
   filters as the Desk's own chips, can correct them, and the results are the framework's own list,
   permissions included. No new results screen to build, test or trust.
+- **A cheaper option for the routing half: a decision model.** Google released Gemini Decision 2 on
+  2026-12-15. It answers choice, yes/no and score questions in one pass and returns calibrated
+  probabilities instead of text. Google quotes $0.10 per million input tokens, nothing for output,
+  and about 120–170 ms end to end. It could decide "which list is this sentence about?" and "lookup
+  or question?", with a probability to set a threshold on, at a fraction of the router's latency.
+  It cannot produce filter values, because it generates no text. The shape would be: the decision
+  model picks the intent, rules and aliases fill the values, and the generative router runs only
+  when the values are not literal in the text. It is a Preview on Google Cloud, and its
+  availability and price in this app's GCP project are not yet confirmed, so verify both before
+  building. The phase 1 miss log is the labeled traffic its thresholds would be calibrated on.
 
 ### 3.3 The quick answer ("fast model")
 
@@ -279,8 +289,9 @@ the per-person cap is a guard against a runaway loop, not a budget control.
 
 | Tier | Recommendation | Why |
 |---|---|---|
-| Router ("decision model") | **Gemini 3.8 Flash**, thinking LOW, JSON response schema | Already this app's pinned model (`api/gemini.MODEL_ID`) and already doing the same kind of job in the supplier finder (text in, bounded JSON out). On a 12-month lifecycle (to 2027-09-02 or later), so the pin does not churn. It refuses MINIMAL thinking, so LOW is its floor. |
-| Answer ("fast model") | **Gemini 3.5 Flash-Lite**, thinking MINIMAL, or no model (template) | It only phrases numbers the database computed, which needs no reasoning. MINIMAL keeps it fast. 12-month lifecycle (to 2027-07-21 or later). Triton's model catalog lists it as the low-cost tier; confirm its price before building. |
+| Router ("decision model") | **Gemini 3.8 Flash**, thinking LOW, JSON response schema | Already this app's pinned model (`api/gemini.MODEL_ID`) and already doing the same kind of job in the supplier finder (text in, bounded JSON out). On a 12-month lifecycle (to 2027-09-02 or later), so the pin does not churn. It refuses MINIMAL thinking, so LOW is its floor. Pass `model_id` explicitly: the shared client's default may move to a newer model. |
+| Intent only (optional) | **Gemini Decision 2** through the Decisions API | Choice and yes/no answers with probabilities in about 150 ms (section 3.2). Preview; confirm availability and price in this app's GCP project first. |
+| Answer ("fast model") | **Gemini 3.5 Flash-Lite**, thinking MINIMAL, or no model (template) | It only phrases numbers the database computed, which needs no reasoning. MINIMAL keeps it fast. 12-month lifecycle (to 2027-07-21 or later). Triton's model catalog lists it as the low-cost tier; confirm its price before building. If the shared client stops accepting MINIMAL, use LOW or the template. |
 | Not recommended | Gemini 4 Neon or Argon | Deep models: several times the price and the latency, for a task that is mostly extraction. |
 | | Gemini 4 Hydrogen | Same price as 3.8 Flash from 2027, but a short-term lifecycle with no retirement date, so the pin would have to move again. Worth a retest if 3.8 Flash's routing accuracy disappoints. |
 | | Claude through Vertex | A second transport in this app (Triton has one; this app does not). Not worth adding for this. |
