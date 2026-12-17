@@ -3369,6 +3369,8 @@ after_install = [
 	# raise, so they are safe to run again on the migrate that follows.
 	"erpnext_enhancements.patches.grant_project_revenue_visibility.execute",
 	"erpnext_enhancements.patches.grant_labor_forecast_visibility.execute",
+	# Bank Reconciliation Tool for the Finance Team (v1.934.0): the same shape and the same reason.
+	"erpnext_enhancements.patches.grant_bank_reconciliation_to_finance_team.execute",
 	# estimating B6: the three pay application print formats, for the reason at the top of this
 	# list (install-app runs no after_migrate). The same idempotent, never-raising upsert.
 	"erpnext_enhancements.estimating.setup_pay_application_print_formats.ensure_pay_application_print_formats",
@@ -4880,7 +4882,7 @@ assistant_skills = [
 # Connect's docs/TIMECLOCK.md, protocol "1". See kremio_actions/README.md.
 kremio_time_clock = ["erpnext_enhancements.kremio_actions.time_clock.SapphireTimeClock"]
 
-# Triton in the Kremio app's chat (v1.934.0). Read ONLY by Kremio Connect 0.16.0 and later (its
+# Triton in the Kremio app's chat (v1.935.0). Read ONLY by Kremio Connect 0.16.0 and later (its
 # assistant contract, docs/ASSISTANT.md, protocol "1"); an older Kremio Connect ignores it, and so
 # does a site without one. The provider is an adapter over triton_chat.py, the Desk widget's own
 # bridge: the same people (user_has_widget_access), the same conversations, one hourly budget shared

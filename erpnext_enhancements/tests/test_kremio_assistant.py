@@ -1,4 +1,4 @@
-"""Triton in the Kremio app's chat (v1.934.0): ``kremio_actions/assistant.py`` over ``triton_chat.py``.
+"""Triton in the Kremio app's chat (v1.935.0): ``kremio_actions/assistant.py`` over ``triton_chat.py``.
 
 What must hold, and why each is worth a test:
 

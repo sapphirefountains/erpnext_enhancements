@@ -685,6 +685,13 @@ def _events_blocks(doc):
 			],
 		)
 	)
+	# v1.934.0: the client's dress and conduct rules for the crew, from the Events Scope.
+	blocks.append(
+		_fields_block(
+			"Dress and Attire",
+			[_row("Dress and Attire", doc.get("custom_dress_and_attire"))],
+		)
+	)
 	blocks.append(
 		_fields_block(
 			"Rental Terms",
