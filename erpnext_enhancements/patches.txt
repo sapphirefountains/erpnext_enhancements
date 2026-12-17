@@ -1846,3 +1846,7 @@ erpnext_enhancements.patches.seed_lodging_supplier_group
 # four "Personal - ..." templates that read as a note from the sender and sign off with their own name, title and
 # phone. Each ONLY when no template of that name exists. Nothing is sent by seeding them. Cannot raise, safe twice.
 erpnext_enhancements.patches.seed_personal_email_templates
+# v1.934.0 -- the Finance Team may open ERPNext's Bank Reconciliation Tool, which ships for System Manager only
+# (operations review 2026-12-17; the operations manager chose the role). setup_custom_perms first, so the System
+# Manager row is kept. Insert-only or widen, skipped without the role, cannot raise, safe twice.
+erpnext_enhancements.patches.grant_bank_reconciliation_to_finance_team

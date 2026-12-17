@@ -203,9 +203,9 @@ class TheFixtures(unittest.TestCase):
 					with self.subTest(name=row["name"], key=key):
 						self.assertIsNone(DEPENDS_ON_PATTERN.match(value))
 
-	def test_they_sit_right_after_the_events_schedule_in_its_tab(self):
+	def test_they_sit_right_after_the_events_scope_in_its_tab(self):
 		"""Placed by ``field_order``, not by a Section Break's ``insert_after``, which v16 walks past
-		the Budget Tab Break that follows the Events Schedule on Opportunity."""
+		the Schedule Tab Break that follows the Events Scope."""
 		expected = [event_site.SECTION, event_site.FIELDS[0], event_site.COLUMN, event_site.FIELDS[1]]
 		for doctype in ("Opportunity", "Project"):
 			with self.subTest(doctype=doctype):
@@ -214,14 +214,18 @@ class TheFixtures(unittest.TestCase):
 				self.assertEqual(order[start : start + 4], expected)
 				self.assertEqual(self.field(doctype, event_site.SECTION)["insert_after"], event_site.AFTER)
 				self.assertEqual(self.field(doctype, event_site.COLUMN)["fieldtype"], "Column Break")
-		opportunity = self.order("Opportunity")
-		self.assertEqual(opportunity[opportunity.index(event_site.FIELDS[1]) + 1], "custom_budget")
+				# the last section of the Scope tab: the Schedule tab starts right after it
+				self.assertEqual(order[order.index(event_site.FIELDS[1]) + 1], "custom_schedule")
 
-	def test_the_opportunity_section_is_the_one_the_form_hides(self):
-		"""The Events Schedule is a Section Break the form script shows for Events; the new section is
-		after it and before the Budget tab, so it is the last section of the Schedule tab."""
-		order = self.order("Opportunity")
-		self.assertLess(order.index("custom_rent"), order.index(event_site.SECTION))
+	def test_the_section_is_on_the_scope_tab_after_the_events_scope(self):
+		"""Moved from the Schedule tab at the operations review of 2026-12-17: where the crew fills up
+		and plugs in is part of the scope sold, and the Scope tab is where the event is described."""
+		for doctype in ("Opportunity", "Project"):
+			with self.subTest(doctype=doctype):
+				order = self.order(doctype)
+				self.assertLess(order.index("custom_scope"), order.index("custom_rent_scope"))
+				self.assertLess(order.index("custom_rent_scope"), order.index(event_site.SECTION))
+				self.assertLess(order.index(event_site.SECTION), order.index("custom_schedule"))
 
 
 class TheRule(unittest.TestCase):

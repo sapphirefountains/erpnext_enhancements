@@ -67,10 +67,12 @@ POWER = "custom_electricity_source"
 FIELDS = (WATER, POWER)
 LABELS = {WATER: "Water Source", POWER: "Electricity Source"}
 
-#: Their section and column break, placed right after the Events Schedule on both doctypes.
+#: Their section and column break, placed right after the Events Scope on both doctypes: the
+#: Scope tab, since where the crew fills up and plugs in is part of what was sold. They sat at the
+#: end of the Events Schedule on the Schedule tab until the operations review of 2026-12-17.
 SECTION = "custom_event_site_section"
 COLUMN = "custom_event_site_column"
-AFTER = "custom_take_down_date_time_notes"
+AFTER = "custom_rent_deliverables"
 
 _EVENT_JS = "(doc.custom_value_stream || []).some((row) => row.value_stream === 'Events')"
 

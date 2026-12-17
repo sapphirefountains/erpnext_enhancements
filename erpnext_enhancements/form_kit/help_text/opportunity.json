@@ -151,6 +151,10 @@
    "hint": "Where the crew plugs in: the outlet or panel, its amps, and how much cord to bring",
    "help": "The event crew reads this on the project to know where to plug in the pump and lights. Name the outlet or panel, its amps if you know them, where it is and how much cord to bring. If the venue has not said yet, write who to ask. Required on an event opportunity until it is lost or has a project, and copied to the project."
   },
+  "custom_dress_and_attire": {
+   "hint": "What the client requires of the crew's look and conduct on site, if anything",
+   "help": "Write down anything the client's contract or contact asks of the crew: shirt color or style, covered tattoos or piercings, no smoking on the property. Leave it blank when the client has no rules. Copied to the project, where the crew reads it before the event."
+  },
   "opportunity_amount": {
    "hint": "What we expect to charge the customer for this job",
    "help": "The sell price, not the cost. It becomes the Project Dollar Amount, sets the dollar figure for the first invoice, and totals on the Sales Pipeline board. The checklist wants it above zero from Proposal/Price Quote on."
