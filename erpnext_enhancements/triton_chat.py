@@ -46,7 +46,7 @@ from frappe import _
 from frappe.utils import cint
 from werkzeug.wrappers import Response
 
-from erpnext_enhancements.utils.sse_filter import filter_sse_stream, scrub_sse_frame
+from erpnext_enhancements.utils.sse_filter import filter_sse_stream, iter_sse_events, scrub_sse_frame
 from erpnext_enhancements.utils.user_rate_limit import user_rate_limit
 from erpnext_enhancements.utils.url_safety import scrub_urls
 
@@ -312,8 +312,42 @@ def _auth_headers() -> dict:
     return {"Authorization": f"Bearer {mint_user_token()}"}
 
 
-def _request(method: str, path: str, payload: dict | None = None):
-    """Make an authed JSON call to Triton, retrying once on 401 (stale token)."""
+class TritonHTTPError(Exception):
+    """Triton answered with an HTTP error status (v1.934.0).
+
+    Raised by :func:`call_triton` and :func:`stream_events` for a caller that acts on the status:
+    the Kremio app's chat (``kremio_actions/assistant.py``) tells "that conversation is gone"
+    (404) from "already decided" (400) from "approve this in Triton itself" (403). The widget's
+    endpoints go through :func:`_request`, which turns it into the message they always showed.
+    ``detail`` is Triton's own ``detail`` string when it sent one; ``body`` is the start of the
+    response, for the debug log only.
+    """
+
+    def __init__(self, status_code: int, detail: str | None = None, body: str = ""):
+        super().__init__(f"Triton returned {status_code}.")
+        self.status_code = status_code
+        self.detail = detail
+        self.body = body
+
+
+def _http_error(resp) -> TritonHTTPError:
+    detail = None
+    try:
+        data = resp.json()
+        if isinstance(data, dict) and isinstance(data.get("detail"), str):
+            detail = data["detail"]
+    except Exception:
+        pass
+    return TritonHTTPError(resp.status_code, detail, (resp.text or "")[:500])
+
+
+def call_triton(method: str, path: str, payload: dict | None = None):
+    """Make an authed JSON call to Triton, retrying once on 401 (stale token).
+
+    Returns the response's JSON, URL values scrubbed, or ``{}`` for an empty body. An HTTP error
+    raises :class:`TritonHTTPError`; a disabled assistant, a missing setting, a refused token or
+    an unreachable Triton raise as :func:`_request` always has (``frappe.throw``).
+    """
     settings = get_settings()
     if not settings["enabled"]:
         frappe.throw(_("Triton Assistant is disabled."))
@@ -332,11 +366,7 @@ def _request(method: str, path: str, payload: dict | None = None):
             continue
 
         if resp.status_code >= 400:
-            if settings["debug"]:
-                frappe.log_error(
-                    title="Triton Chat", message=f"{method} {path} -> {resp.status_code}: {resp.text[:500]}"
-                )
-            frappe.throw(_("Triton error ({0}).").format(resp.status_code))
+            raise _http_error(resp)
 
         if not resp.content:
             return {}
@@ -353,6 +383,19 @@ def _request(method: str, path: str, payload: dict | None = None):
         # URL-valued field comes back identical.
         scrubbed, _blanked = scrub_urls(resp.json())
         return scrubbed
+
+
+def _request(method: str, path: str, payload: dict | None = None):
+    """Make an authed JSON call to Triton, retrying once on 401 (stale token).
+
+    :func:`call_triton`, with an HTTP error turned into the message the widget has always shown.
+    """
+    try:
+        return call_triton(method, path, payload)
+    except TritonHTTPError as e:
+        if get_settings()["debug"]:
+            frappe.log_error(title="Triton Chat", message=f"{method} {path} -> {e.status_code}: {e.body}")
+        frappe.throw(_("Triton error ({0}).").format(e.status_code))
 
 
 # ---------------------------------------------------------------------------
@@ -815,6 +858,76 @@ def cancel_action(action_id: str, session_id: str | None = None) -> dict:
     })
 
 
+def _stream_payload(session_id, prompt: str | None, context: str | None, hidden=0, model: str | None = None,
+                    persona_key: str | None = None, use_search=0) -> dict:
+    """The body of one streamed turn, shared by the widget's relay and the Kremio app's chat, so
+    both ask Triton the same way. Hidden is the "please proceed" sent after an approved action."""
+    payload: dict = {
+        "prompt": _build_prompt(prompt, context, cint(session_id)),
+        "hidden": cint(hidden) == 1,
+    }
+    if model:
+        payload["model_name"] = model
+    # Sent even when empty: "" explicitly means the plain Triton voice for this
+    # turn, which Triton distinguishes from omitting the field (inherit the
+    # session's sticky persona, then the account default).
+    if persona_key is not None:
+        payload["persona_key"] = persona_key
+    # Google Search grounding for this turn. Sent only when on — Triton's
+    # `ChatQuery.use_search` defaults to False, so an omitted field and an
+    # explicit False are the same turn — and never on a hidden continuation
+    # (the "please proceed" the widget sends after an approved action), which
+    # mirrors the Triton SPA. On Triton's side a grounded turn runs in-process
+    # rather than on the deployed agent, whose tool set is frozen at deploy;
+    # that is Triton's routing rule, not something this relay decides.
+    if cint(use_search) == 1 and cint(hidden) != 1:
+        payload["use_search"] = True
+    return payload
+
+
+def _stream_url(base_url: str, session_id) -> str:
+    return f"{base_url}/api/v1/assistant/sessions/{cint(session_id)}/query/stream"
+
+
+def stream_events(session_id, prompt: str, context: str | None = None, hidden: bool = False):
+    """One turn of a Triton chat, read here rather than relayed (v1.934.0).
+
+    For a caller that is not a browser: the Kremio app's chat, whose answers are read in a
+    background job (``kremio_actions/assistant.py``). Sends what :func:`stream_query` sends for
+    the same turn (Auto model, the session's persona, no web search) and yields Triton's events
+    one at a time as dicts, URL values scrubbed (``utils/sse_filter.iter_sse_events``).
+
+    Runs as the session user, like every call here: the token is theirs, and
+    :func:`mint_user_token` refuses anyone the widget would refuse. A 401 before anything was
+    read re-mints the token and tries once more; any other error status raises
+    :class:`TritonHTTPError`. A network failure raises ``requests``' own exception.
+    """
+    settings = get_settings()
+    if not settings["enabled"]:
+        frappe.throw(_("Triton Assistant is disabled."))
+    payload = _stream_payload(session_id, prompt, context, hidden=1 if hidden else 0)
+    url = _stream_url(settings["base_url"], session_id)
+
+    for attempt in range(2):
+        with requests.post(
+            url,
+            json=payload,
+            headers={
+                "Authorization": f"Bearer {mint_user_token(force_refresh=attempt > 0)}",
+                "Accept": "text/event-stream",
+                "Content-Type": "application/json",
+            },
+            stream=True,
+            timeout=(15, settings["timeout"]),
+        ) as r:
+            if r.status_code == 401 and attempt == 0:
+                continue
+            if r.status_code != 200:
+                raise _http_error(r)
+            yield from iter_sse_events(chunk for chunk in r.iter_content(chunk_size=None) if chunk)
+            return
+
+
 def _sse_error(message: str) -> bytes:
     return f"data: {json.dumps({'type': 'error', 'content': message})}\n\n".encode()
 
@@ -850,31 +963,13 @@ def stream_query(session_id: str, prompt: str | None = None, context: str | None
     timeout = settings["timeout"]
     debug = settings["debug"]
 
-    # `_build_prompt` also resolves and STAMPS any attachments this turn carries, so it must
-    # run here, in the request half — before the `Response` below. The generator underneath
-    # runs after Frappe's request teardown and has no site context to read or write with.
-    payload: dict = {
-        "prompt": _build_prompt(prompt, context, cint(session_id)),
-        "hidden": cint(hidden) == 1,
-    }
-    if model:
-        payload["model_name"] = model
-    # Sent even when empty: "" explicitly means the plain Triton voice for this
-    # turn, which Triton distinguishes from omitting the field (inherit the
-    # session's sticky persona, then the account default).
-    if persona_key is not None:
-        payload["persona_key"] = persona_key
-    # Google Search grounding for this turn. Sent only when on — Triton's
-    # `ChatQuery.use_search` defaults to False, so an omitted field and an
-    # explicit False are the same turn — and never on a hidden continuation
-    # (the "please proceed" the widget sends after an approved action), which
-    # mirrors the Triton SPA. On Triton's side a grounded turn runs in-process
-    # rather than on the deployed agent, whose tool set is frozen at deploy;
-    # that is Triton's routing rule, not something this relay decides.
-    if cint(use_search) == 1 and cint(hidden) != 1:
-        payload["use_search"] = True
+    # `_build_prompt` (inside `_stream_payload`) also resolves and STAMPS any attachments this
+    # turn carries, so it must run here, in the request half — before the `Response` below. The
+    # generator underneath runs after Frappe's request teardown and has no site context to read
+    # or write with.
+    payload = _stream_payload(session_id, prompt, context, hidden, model, persona_key, use_search)
 
-    url = f"{base_url}/api/v1/assistant/sessions/{cint(session_id)}/query/stream"
+    url = _stream_url(base_url, session_id)
 
     def generate():
         try:

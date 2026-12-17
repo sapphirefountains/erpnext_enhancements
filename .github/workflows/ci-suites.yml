@@ -2856,6 +2856,14 @@ jobs:
       # its state bucket, a reconciler role that cannot hand a VM an identity, no ingress, no secret value.
       - name: CI runners (reconciler, startup script, Terraform)
         run: python -m unittest erpnext_enhancements.tests.test_ci_runners -v
+      # Triton in the Kremio app's chat (v1.934.0, kremio_actions/assistant.py over triton_chat.py): the
+      # widget's access rule, turn, budget and Approve/Decline, word for word; text, status and proposed
+      # actions (never their arguments) read from real SSE bytes cut at any offset; failures as Kremio's,
+      # with nothing about Triton on the phone; a stale token re-minted once; the widget's _request
+      # unchanged; Kremio Connect optional. Its own frappe stub, fake kremio_connect and fake Triton, so
+      # a pytest step of its own. Before the email editor, which stays the last step (its Pillow upgrade).
+      - name: Triton in Kremio's chat (bench-free pytest suite)
+        run: python -m pytest erpnext_enhancements/tests/test_kremio_assistant.py -q
       # The email editor (v1.933.0, api/email_editor.py, email_markup.py and the email-editor Desk page):
       # every starter and personal template survives the editor byte for byte (through a recorded run of
       # a real browser and a stand-in for one); a placeholder the browser would move opens read-only; a

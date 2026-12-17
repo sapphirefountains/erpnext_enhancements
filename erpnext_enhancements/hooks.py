@@ -4880,6 +4880,15 @@ assistant_skills = [
 # Connect's docs/TIMECLOCK.md, protocol "1". See kremio_actions/README.md.
 kremio_time_clock = ["erpnext_enhancements.kremio_actions.time_clock.SapphireTimeClock"]
 
+# Triton in the Kremio app's chat (v1.934.0). Read ONLY by Kremio Connect 0.16.0 and later (its
+# assistant contract, docs/ASSISTANT.md, protocol "1"); an older Kremio Connect ignores it, and so
+# does a site without one. The provider is an adapter over triton_chat.py, the Desk widget's own
+# bridge: the same people (user_has_widget_access), the same conversations, one hourly budget shared
+# with the widget, and Approve/Decline through the widget's own confirm and cancel calls. Kremio's
+# MCP stays off on this site (mcp_guard above); the chat is mobile-only on Kremio's side.
+# kremio_actions/assistant.py guards its own import of kremio_connect. See kremio_actions/README.md.
+kremio_assistant = ["erpnext_enhancements.kremio_actions.assistant.SapphireTriton"]
+
 # The Time Kiosk in the Kremio app's Apps section (v1.912.0). Read by Kremio Connect's web-apps
 # list and by nothing else, so it is inert until a Kremio Connect that reads it is installed.
 # Deliberately NOT add_to_apps_screen, the hook of the same shape that Frappe reads itself, all at

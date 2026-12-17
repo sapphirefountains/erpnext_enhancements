@@ -148,3 +148,50 @@ def scrub_sse_frame(frame: bytes) -> bytes:
 	if not blanked:
 		return frame
 	return b"data: " + json.dumps(scrubbed).encode()
+
+
+def iter_sse_events(chunks, *, max_buffer: int = MAX_BUFFER):
+	"""Yield each ``data:`` frame of an SSE byte stream as a parsed JSON value, URL values blanked.
+
+	For a reader rather than a relay (v1.934.0): the Kremio app's chat reads Triton's stream in a
+	background job and keeps only what it needs (``triton_chat.stream_events``). Frames are cut on
+	the same separator as :func:`filter_sse_stream`, and joined the way the widget joins them
+	(several ``data:`` lines with a newline). A frame that is not JSON, a comment and an
+	``event:``/``id:`` line are skipped, as the widget skips them. More than ``max_buffer`` bytes
+	with no separator ends the stream: nothing after that point can be read as a frame.
+
+	Every value goes through ``scrub_urls`` here, so a reader gets the same boundary the relay
+	applies, whatever it later does with the event.
+	"""
+	carry = bytearray()
+	for chunk in chunks:
+		if not chunk:
+			continue
+		carry += chunk
+		while True:
+			cut = carry.find(FRAME_SEP)
+			if cut < 0:
+				break
+			frame = bytes(carry[:cut])
+			del carry[: cut + len(FRAME_SEP)]
+			event = _parse_frame(frame)
+			if event is not None:
+				yield event
+		if len(carry) > max_buffer:
+			return
+	if carry:
+		event = _parse_frame(bytes(carry))
+		if event is not None:
+			yield event
+
+
+def _parse_frame(frame: bytes):
+	data = [line[len(b"data:") :].strip() for line in frame.split(b"\n") if line.startswith(b"data:")]
+	if not data:
+		return None
+	try:
+		payload = json.loads(b"\n".join(data))
+	except Exception:
+		return None
+	scrubbed, _blanked = scrub_urls(payload)
+	return scrubbed

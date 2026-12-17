@@ -7,6 +7,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.934.0] - 2026-12-17
+
+Triton in the Kremio app's chat. Kremio Connect 0.16.0 adds an assistant contract: the app's chat
+screen talks to whichever assistant a site names in the `kremio_assistant` hook, as its time clock
+does through `kremio_time_clock`. This release names Triton, through `triton_chat.py`, the Desk
+widget's own bridge, so staff can ask Triton from the phone in a native screen. The operations
+manager's picks: the name "Triton", the Desk widget's access rule, and Approve and Decline on the
+phone in the first version. **Inert until Kremio Connect 0.16.0 is installed here and the app has a
+build with the new chat**: only Kremio Connect reads the hook, and an older one ignores it.
+
+### Added
+- **`kremio_actions/assistant.py`, `SapphireTriton`**, the provider. An adapter: no rule of its own.
+  - **Who:** `status` is usable only where the Desk widget is: Triton Assistant Settings enabled, the
+    Triton Settings gateway URL and secret set, and `triton_chat.user_has_widget_access` (a System
+    User, and only those on the allow list while it is on). Every call mints the person's own Triton
+    token through `mint_user_token`, which refuses anyone else.
+  - **Conversations** are the person's Triton sessions, the same list the widget shows. A reopened one
+    leaves out hidden continuations and Triton's decision notes, as the widget does, and shows the
+    person's message without the page-context preamble `_build_prompt` put before it.
+  - **Answers** are the widget's turn (`_stream_payload`, now shared with `stream_query`): Auto, the
+    conversation's persona, no web search. A document the person asks about goes as the widget's
+    page-context reference; Kremio Connect checks they may read it first. Read in Kremio Connect's
+    background job: the text as it arrives, Triton's tool status as a note, proposed actions as
+    approvals (summary and description only, never the action's arguments).
+  - **Approve and Decline** are the widget's: `confirm`/`cancel` on Triton's action route with the
+    session. After an approval, `resume` sends the widget's hidden "The proposed action was approved.
+    Please proceed." word for word, so Triton carries the action out and reports back. Already decided
+    or expired is `approval_closed`. Triton refuses, from any session ERPNext vouched for, an action
+    outside ERPNext (mail, files, the books); the app then says to approve it in Triton itself. A write
+    Triton makes to ERPNext still goes through ERPNext's own approval cards wherever those apply.
+  - **One budget:** each answer and each "please proceed" counts in `stream_query`'s own bucket, 300
+    an hour per person, phone and desk together.
+  - **Failures:** a conversation that isn't the person's is `not_found`; Triton unreachable,
+    misconfigured or failing is `unreachable`, with nothing about Triton's address or its error on the
+    phone; a refusal written the Frappe way (no access, the budget spent) reaches the app with its
+    message.
+  - **Not on the phone yet:** sources and citations, thinking, charts, attachments, the model and
+    persona pickers and web search.
+- **`kremio_assistant` in `hooks.py`**, annotated. Kremio's MCP stays off (`mcp_guard.py`); the chat is
+  mobile-only on Kremio Connect's side, never over MCP, never a delegate or an agent.
+- **`triton_chat.call_triton`** and **`TritonHTTPError`**: the authed JSON call `_request` always made,
+  raising the HTTP status and Triton's `detail` instead of a message, for a caller that acts on the
+  status. `_request` is `call_triton` with the same "Triton error (N)." it always showed.
+- **`triton_chat.stream_events`**: one streamed turn read in-process rather than relayed, as dicts, URL
+  values scrubbed. A 401 before anything was read re-mints the token once.
+- **`utils/sse_filter.iter_sse_events`**: the frames of an SSE byte stream as parsed, scrubbed values,
+  cut on the relay's own separator, at most 4 MiB without one.
+- **`utils/user_rate_limit.count_user_rate`**: `enforce_user_rate` inside a background job too.
+  `enforce_user_rate` and the decorator still count nothing outside a request.
+
+### Tests
+- `tests/test_kremio_assistant.py` (34, bench-free pytest, its own step in `ci-suites.yml`, before
+  the email editor's, which stays last): who may use it; the widget's turn, budget, Approve/Decline and
+  continuation, the last checked against `triton_widget.js`; text, status and proposed actions read
+  from real SSE bytes cut at odd offsets, with no argument reaching the phone; a reopened conversation;
+  each failure as Kremio's, with nothing about Triton in the message; a stale token re-minted once;
+  `_request` unchanged; the stream reader at every cut; Kremio Connect optional, the hook, and nothing
+  else importing the module.
+
 ## [1.933.0] - 2026-12-16
 
 The email editor: a Desk page where the person who maintains the email templates changes a personal

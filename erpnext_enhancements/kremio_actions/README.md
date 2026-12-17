@@ -26,6 +26,7 @@ run. Kremio's MCP stays off on Sapphire, and `mcp_guard.py` enforces that (v1.91
 
 | Path | Purpose |
 |---|---|
+| `assistant.py` | `SapphireTriton(AssistantProvider)`: Triton in the Kremio app's chat (v1.934.0). An adapter over [`triton_chat.py`](../triton_chat.py), the Desk widget's bridge. See *Triton in Kremio's chat* below |
 | `mcp_guard.py` | Keeps Kremio Connect's MCP server off: the Kremio Settings refusal (`doc_events` before_validate and validate) and a 404 for any request into `kremio_connect.mcp` (`before_request`). See *Kremio's MCP stays off* below |
 | `time_clock.py` | `SapphireTimeClock(TimeClockProvider)`: the adapter. Turns Kremio's models into plain values, calls the function of the same name in [`workforce/time_clock.py`](../workforce/time_clock.py), and turns its `Refusal` into Kremio's `refuse(reason, ...)` (a `conflict` with `details.reason`) and its `BadInput` into `invalid_input`. No rule lives here |
 
@@ -88,6 +89,38 @@ v16.63.2):
 Its `has_permission`, `workforce.time_clock.kiosk_in_kremio_apps`, stays as a second guard. It is
 True only during a request to Kremio Connect's API and only for a user with an Employee.
 
+## Triton in Kremio's chat
+
+Kremio Connect 0.16.0 adds an assistant contract (its `docs/ASSISTANT.md`, protocol "1"): the
+app's chat screen talks to whichever assistant the site names in the `kremio_assistant` hook.
+Kremio Connect owns the actions (mobile only, never over MCP, never a delegate or agent), the input
+checks, its own rate limits (10 messages a minute), the background job that waits for an answer
+and what is logged (nothing the person wrote). `assistant.py` is Sapphire's provider: Triton, under
+the name "Triton". It adds no rule of its own; every call goes through `triton_chat.py`, so the
+phone gets the widget's behaviour:
+
+| Method | Calls | Notes |
+|---|---|---|
+| `status` | `triton_chat.get_settings`, `user_has_widget_access` | Usable when Triton Assistant Settings is enabled, Triton Settings has its gateway URL and secret, and the person may use the Desk widget (a System User, on the allow list while it is on). Reasons: `disabled`, `not_configured`, `no_access` |
+| `new_thread` | `triton_chat.start_session` | A new Triton conversation, titled with the start of the first message |
+| `threads` | `GET /api/v1/assistant/sessions` | The person's Triton conversations, newest first: the widget's history list |
+| `history` | `GET .../sessions/{id}/messages?limit=100` | Hidden continuations and Triton's decision notes left out, as the widget leaves them out; the page-context preamble cut from the person's own messages; each proposed action with its current state |
+| `answer` | `triton_chat.stream_events` | The widget's turn (`_stream_payload`, shared with `stream_query`): Auto, the conversation's persona, no web search. A document the person asked about goes as the widget's page-context reference. Read in Kremio's job: the text as it arrives, Triton's tool status as the note, proposed actions as approvals |
+| `decide` | `confirm_action` / `cancel_action`'s routes | The widget's Approve and Decline. Already decided or expired: `approval_closed`. Triton refuses, from any session ERPNext vouched for, an action outside ERPNext (mail, files, the books): the app says to approve it in Triton |
+| `resume` | `triton_chat.stream_events` | After an approval, the widget's hidden "please proceed", so Triton carries the action out and reports |
+
+- **One hourly budget with the widget.** Each answer and each "please proceed" counts in
+  `stream_query`'s own bucket (300 an hour per person) through `utils/user_rate_limit.count_user_rate`,
+  which counts inside a job as well.
+- **Errors.** A conversation that isn't the person's is `not_found`; Triton unreachable,
+  misconfigured or failing is `unreachable`, with nothing about Triton's address or error on the
+  phone. A refusal written the Frappe way (no access, the budget spent) reaches the app with its
+  message.
+- **What the phone doesn't show yet:** sources and citations, thinking, charts, attachments, the
+  model and persona pickers and web search.
+- **Approvals here are Triton's.** A write Triton makes to ERPNext after an approval still goes
+  through ERPNext's own approval cards wherever those apply.
+
 ## Kremio's MCP stays off
 
 The operations manager's standing rule: Frappe Assistant Core (FAC) is this site's MCP server, and
@@ -134,5 +167,6 @@ refusing.
 ## Tests
 
 `tests/test_kremio_time_clock.py` is bench-free, with its own `frappe` stub and a fake
-`kremio_connect`, and runs in its own CI step. `tests/test_kremio_mcp_guard.py` is bench-free too,
+`kremio_connect`, and runs in its own CI step. `tests/test_kremio_assistant.py` is bench-free (pytest), with
+its own `frappe` stub, a fake `kremio_connect` and a fake Triton, in its own CI step. `tests/test_kremio_mcp_guard.py` is bench-free too,
 with its own `frappe` stub and no `kremio_connect` at all, in its own CI step.
