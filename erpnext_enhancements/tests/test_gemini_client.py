@@ -47,6 +47,8 @@ def _reset():
 			"logged": [],
 			"service_account": {"client_email": "drive@other-project.iam.gserviceaccount.com"},
 			"response": None,
+			# When set, each POST takes the next one of these instead of "response".
+			"responses": [],
 			"post_raises": None,
 			"usage_tracking": 1,
 		}
@@ -83,6 +85,8 @@ def _post(url, headers=None, json=None, timeout=None):
 	STATE["posts"].append({"url": url, "headers": dict(headers or {}), "json": json, "timeout": timeout})
 	if STATE["post_raises"]:
 		raise STATE["post_raises"]
+	if STATE["responses"]:
+		return STATE["responses"].pop(0)
 	return STATE["response"]
 
 
@@ -176,7 +180,7 @@ class EndpointTests(unittest.TestCase):
 		self.assertEqual(
 			gemini.build_endpoint(),
 			"https://aiplatform.googleapis.com/v1/projects/sapphire-fountains-poseidon"
-			"/locations/global/publishers/google/models/gemini-3.8-flash:generateContent",
+			"/locations/global/publishers/google/models/gemini-4-hydrogen:generateContent",
 		)
 
 	def test_global_has_no_region_prefix_on_the_host(self):
@@ -189,10 +193,144 @@ class EndpointTests(unittest.TestCase):
 		self.assertIn("/locations/us-central1/", url)
 
 	def test_the_model_is_a_current_generation_id(self):
-		"""The 2.5 family retires on 2026-10-20 and MINIMAL/thinking rules differ
+		"""The 2.5 family retired on 2026-10-20 and MINIMAL/thinking rules differ
 		by generation. A downgrade here should be a deliberate edit of this test."""
-		self.assertTrue(gemini.MODEL_ID.startswith("gemini-3."), gemini.MODEL_ID)
-		self.assertIn(gemini.THINKING_LEVEL, ("LOW", "MEDIUM", "HIGH"))
+		self.assertTrue(gemini.MODEL_ID.startswith("gemini-4-"), gemini.MODEL_ID)
+		self.assertIn(gemini.THINKING_LEVEL, gemini.THINKING_LEVELS)
+
+
+class FallbackModelTests(unittest.TestCase):
+	"""Hydrogen is a short-term model (it stays only until Google names a replacement
+	and posts a date 45 days out), so it is never sent without a 12-month model one
+	step behind it — the rule Triton keeps for its own short-term defaults."""
+
+	#: Google's 12-month models, from the lifecycle table read 2026-12-17.
+	TWELVE_MONTH = ("gemini-4-argon", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash")
+
+	def setUp(self):
+		_reset()
+
+	def test_the_default_model_has_a_12_month_fallback(self):
+		self.assertEqual(gemini.MODEL_ID, "gemini-4-hydrogen")
+		self.assertEqual(gemini.FALLBACK_MODEL_IDS[gemini.MODEL_ID], "gemini-3.8-flash")
+
+	def test_every_fallback_is_a_12_month_model_with_no_fallback_of_its_own(self):
+		"""One retry, never a chain: a fallback that could itself fall back would
+		hide two retirements behind one green tile."""
+		for model, fallback in gemini.FALLBACK_MODEL_IDS.items():
+			with self.subTest(model=model):
+				self.assertIn(fallback, self.TWELVE_MONTH)
+				self.assertNotIn(fallback, gemini.FALLBACK_MODEL_IDS)
+
+	def test_a_404_is_retried_once_on_the_fallback_with_the_same_request(self):
+		STATE["responses"] = [
+			_Response(404, text='{"error": {"code": 404, "message": "Publisher model ... was not found"}}'),
+			_ok_response(text="From the fallback."),
+		]
+		text, _thoughts = gemini.generate_content_with_vertex_ai(
+			"p", "s", None, feature="morning_briefing", thinking_level="MEDIUM"
+		)
+		self.assertEqual(text, "From the fallback.")
+		self.assertEqual(len(STATE["posts"]), 2)
+		first, second = STATE["posts"]
+		self.assertIn("/models/gemini-4-hydrogen:generateContent", first["url"])
+		self.assertIn("/models/gemini-3.8-flash:generateContent", second["url"])
+		self.assertEqual(first["json"], second["json"])
+		self.assertEqual(first["timeout"], second["timeout"])
+
+	def test_the_usage_row_names_the_model_that_answered(self):
+		"""The only trace of a fallback: an AI Model Usage list filtered to the
+		fallback id is the sign MODEL_ID needs changing."""
+		STATE["responses"] = [_Response(404, text="not found"), _ok_response()]
+		gemini.generate_content_with_vertex_ai("p", "s", None, feature="morning_briefing")
+		self.assertEqual(len(STATE["inserted"]), 1)
+		self.assertEqual(STATE["inserted"][0]["model"], "gemini-3.8-flash")
+
+	def test_a_404_on_the_fallback_too_raises_with_the_lifecycle_note(self):
+		STATE["response"] = _Response(404, text='{"error": {"message": "was not found"}}')
+		with self.assertRaises(Exception) as ctx:
+			gemini.generate_content_with_vertex_ai("p", "s", None)
+		self.assertEqual(len(STATE["posts"]), 2)
+		self.assertIn("lifecycle", str(ctx.exception))
+		self.assertEqual(STATE["inserted"], [])
+
+	def test_only_a_404_falls_back(self):
+		"""A 401/403 is the service account's grant, the same for every model; a
+		429 or 5xx is a real failure the caller already handles."""
+		for status in (400, 401, 403, 429, 500, 503):
+			with self.subTest(status=status):
+				STATE["posts"].clear()
+				STATE["response"] = _Response(status, text='{"error": {"message": "no"}}')
+				with self.assertRaises(Exception):
+					gemini.generate_content_with_vertex_ai("p", "s", None)
+				self.assertEqual(len(STATE["posts"]), 1)
+
+	def test_a_pinned_model_without_a_fallback_is_not_retried(self):
+		STATE["response"] = _Response(404, text="not found")
+		with self.assertRaises(Exception):
+			gemini.generate_content_with_vertex_ai("p", "s", None, model_id="gemini-3.1-pro-preview")
+		self.assertEqual(len(STATE["posts"]), 1)
+
+	def test_a_pinned_short_term_model_falls_back_too(self):
+		STATE["responses"] = [_Response(404, text="not found"), _ok_response()]
+		gemini.generate_content_with_vertex_ai("p", "s", None, model_id="gemini-4-hydrogen")
+		self.assertIn("/models/gemini-3.8-flash:generateContent", STATE["posts"][1]["url"])
+
+	def test_a_thinking_level_a_fallback_cannot_take_is_refused_before_any_request(self):
+		"""MINIMAL is a 400 on Hydrogen and 3.8 Flash; XHIGH is a 400 on 3.8 Flash."""
+		for level in ("MINIMAL", "XHIGH", "low", "max"):
+			with self.subTest(level=level):
+				with self.assertRaises(Exception) as ctx:
+					gemini.generate_content_with_vertex_ai("p", "s", None, thinking_level=level)
+				self.assertIn("LOW, MEDIUM, HIGH", str(ctx.exception))
+		self.assertEqual(STATE["posts"], [])
+
+	def test_every_caller_s_thinking_level_is_one_every_model_accepts(self):
+		"""The callers that pass a level pin it in a module constant or a literal;
+		read them from source so a new caller with XHIGH fails here, not at Google."""
+		import re
+
+		pkg = REPO_ROOT / "erpnext_enhancements"
+		found = {}
+		for path in pkg.rglob("*.py"):
+			if "tests" in path.parts:
+				continue
+			source = path.read_text(encoding="utf-8")
+			if "generate_content_with_vertex_ai" not in source:
+				continue
+			for level in re.findall(r'THINKING_LEVEL\s*=\s*"([A-Z]+)"', source):
+				found.setdefault(level, []).append(path.name)
+			for level in re.findall(r'thinking_level\s*=\s*"([A-Za-z]+)"', source):
+				found.setdefault(level, []).append(path.name)
+		self.assertTrue(found, "expected at least one caller that sets a thinking level")
+		for level, files in found.items():
+			with self.subTest(level=level):
+				self.assertIn(level, gemini.THINKING_LEVELS, files)
+
+	def test_a_hydrogen_thought_summary_is_kept_out_of_the_answer(self):
+		"""Neon and Hydrogen return thought-summary parts on non-streaming calls
+		where 3.8 Flash returned none; joining every text part would put the
+		model's reasoning into a briefing or an email."""
+		STATE["response"] = _Response(
+			200,
+			{
+				"candidates": [
+					{
+						"content": {
+							"parts": [
+								{"thought": True, "text": "**Weighing the schedule** I should list the visits first."},
+								{"text": "You have three visits today."},
+							]
+						}
+					}
+				],
+				"usageMetadata": {"totalTokenCount": 10},
+			},
+		)
+		text, thoughts = gemini.generate_content_with_vertex_ai("p", "s", None)
+		self.assertEqual(text, "You have three visits today.")
+		self.assertNotIn("Weighing", text)
+		self.assertIn("Weighing the schedule", thoughts)
 
 
 class RequestShapeTests(unittest.TestCase):

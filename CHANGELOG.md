@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.934.2] - 2026-12-17
+
+The app's own Gemini drafting features move to Google's current fast model, Gemini 4 Hydrogen,
+with Gemini 3.8 Flash one step behind it. Prompted by Google Cloud's December 2026 newsletter;
+Google's lifecycle table and model pages were read again on 2026-12-17
+(docs.cloud.google.com/gemini/platform, where the "Gemini Enterprise Agent Platform" docs now live).
+
+### Changed
+- **`api/gemini.MODEL_ID` is `gemini-4-hydrogen`** (was `gemini-3.8-flash`). It serves the morning
+  briefing, email and SMS drafts, the training drafts and short-answer grading, the planner's task
+  draft, the item suggester, supplier search's query expansion, knowledge-source summaries and the
+  assistant's course draft. Hydrogen is GA (2026-11-12) on the global endpoint, not gated to
+  verified enterprise customers, and Google says it "runs 2.5x faster than 3.8 Flash". The reason
+  3.8 Flash stayed on 2026-11-23 was price: it was half Hydrogen's through 2026-12-31, and from
+  2027-01-01 both are $1.50 / $7.50 per million tokens in / out.
+- **A 404 for the model is retried once on its 12-month fallback** (`FALLBACK_MODEL_IDS`:
+  Hydrogen → 3.8 Flash, which retires 2027-09-02 or later). Hydrogen is a short-term model: it stays
+  until Google ships a replacement and posts a retirement date at least 45 days out. That date, or
+  Hydrogen simply not being enabled on `sapphire-fountains-poseidon` (only Triton's project has
+  been probed), would otherwise turn every draft into its fallback text. Only a 404 falls back: a
+  401/403 is the service account's grant, the same for every model, and a 429 or 5xx is a real
+  failure the callers already handle. The request is resent unchanged, and the AI Model Usage row
+  names the model that answered, so rows on `gemini-3.8-flash` are the sign `MODEL_ID` needs
+  changing. The Integrations Health tile now shows the fallback beside the model.
+- **Thinking levels other than LOW, MEDIUM and HIGH are refused before any request.** Hydrogen
+  400s on MINIMAL and 3.8 Flash 400s on MINIMAL and XHIGH, so a level that one of the two refuses
+  would fail on exactly the retry meant to save the call. No caller sends one today; a test reads
+  every caller's level from source.
+- **The Triton widget's fallback model list follows Triton's reordered catalog**: Hydrogen before
+  3.8 Flash, for the Triton change that makes Hydrogen its fast tier's default
+  (sapphirefountains/triton, branch `claude/fast-tier-hydrogen`). Same five ids; the order is what
+  the picker shows before the live list arrives. Merge this after that change, or accept the
+  picker reordering once the live list loads.
+
+### Not changed, and why
+- **Gemini 4 Neon is not used here.** It is the strongest model and Triton's default, but it is
+  gated to "verified enterprise customers in select regions" and has only been checked on
+  Triton's project. The one reasoning-heavy job in this app, the enhancement-request work
+  breakdown, already runs on Triton (on Neon).
+- **`Triton Settings.chat_model_id`, `email_model_id` and `voice_model_id` hold
+  `gemini-3.5-flash` and `gemini-live-2.5-flash-native-audio` on production, and nothing reads
+  them** (see 1.801.1: Triton never calls `get_gateway_config`). Not patched, for the reason
+  given then: they were typed by a person and change nothing. 3.5 Flash is still GA (12-month,
+  until 2027-05-19 or later), and Google moved the Live 2.5 retirement from 2026-12-13 to
+  2027-03-31. Clearing them on the settings form is tidy, not urgent.
+- `api/telephony.py` already defaults to `gemini-3.8-live`, still Google's newest Live model.
+  (`gemini-4-live-translate`, GA 2026-12-02, is a translation model, not a replacement.)
+
 ## [1.934.1] - 2026-12-17
 
 The operations manager asked for a smarter global search: AI that finds documents from vague queries

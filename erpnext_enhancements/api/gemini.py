@@ -5,8 +5,9 @@ briefing narrative), ``api/communication.py`` (email/SMS drafts),
 ``api/training_ai.py``, ``api/planner_ai_draft.py``, ``api/item_suggest.py`` (the
 only caller that sends a photo) and ``assistant_tools/draft_course_spec.py``. Posts a
 single ``generateContent`` request for ``MODEL_ID`` on the platform's **global**
-endpoint in the ``sapphire-fountains-poseidon`` GCP project and splits the
-response into final answer text vs. the model's "thoughts".
+endpoint in the ``sapphire-fountains-poseidon`` GCP project (and a second, to the
+model's 12-month fallback, only when the first is a 404) and splits the response
+into final answer text vs. the model's "thoughts".
 
 Google renamed Vertex AI to the Gemini Enterprise Agent Platform at Cloud Next
 2026. The host (``aiplatform.googleapis.com``), the REST shape and the IAM role
@@ -63,31 +64,48 @@ for a week was one nobody could exercise.
 The model, and when its id will need changing
 --------------------------------------------------------------------------
 
-``MODEL_ID`` is Gemini 3.8 Flash (GA 2026-09-02, global endpoint), the model
-Triton's own background work and post-call summaries run on. It launched in
-Google's short-term class, but Google has since moved it to the **12-month**
-lifecycle: it retires **2027-09-02 or later** (lifecycle table, read
-2026-11-23). A retired id is a 404 on every call — safe here, since every
-caller falls back and the Integrations Health tile reports the last
-narrative's source — so it is still a constant to look at when Google posts a
-retirement date, just not monthly any more.
+``MODEL_ID`` is **Gemini 4 Hydrogen** (GA 2026-11-12, served on ``global``),
+Google's current fast model and its named replacement for 3.6 and 3.7 Flash.
+Every caller here is a short draft — a briefing paragraph, an email, a quiz
+question, an item name, a list of search terms — and several have a person
+waiting on them (the item suggester, supplier search, the planner's task
+draft), so the fast model is the right one. Read 2026-12-17 from Google's
+lifecycle table and model page (docs.cloud.google.com/gemini/platform):
 
-Deliberately not a Gemini 4 model (checked 2026-11-23, when Triton moved its
-chat default to Gemini 4 Neon):
+* Google says Hydrogen "runs 2.5x faster than 3.8 Flash" (Google Cloud
+  newsletter, December 2026). It takes LOW, MEDIUM, HIGH (its default) and
+  XHIGH thinking; ``MINIMAL`` and ``thinking_budget`` are a 400. It is not
+  gated to verified enterprise customers, unlike Neon and Carbon.
+* Price per million tokens in / out: Hydrogen $1.50 / $7.50. 3.8 Flash was
+  half that through 2026-12-31 and costs the same from 2027-01-01, which is
+  why 3.8 Flash was kept here until now.
+* Hydrogen is a **short-term** model: it stays until Google ships a
+  replacement and posts a retirement date at least 45 days ahead. No date is
+  announced.
 
-* ``gemini-4-neon`` and ``gemini-4-hydrogen`` are short-term models (no
-  retirement date announced, at least 45 days' notice), and Google limits Neon
-  to "verified enterprise customers in select regions". Triton's project was
-  checked for Neon; ``PROJECT_ID`` here is a different project and was not.
-* Price, for one-shot drafts nobody waits on: per million tokens in / out,
-  3.8 Flash is $0.75 / $3.75 through 2026-12-31, then $1.50 / $7.50. Hydrogen
-  is $1.50 / $7.50 and Neon $3 / $15.
-* ``gemini-4-argon`` is the 12-month Gemini 4 model, at $4 / $20 from
-  2026-12-01.
+So a short-term model is never used here without a 12-month model one step
+behind it: ``FALLBACK_MODEL_IDS`` maps Hydrogen to **Gemini 3.8 Flash**
+(12-month lifecycle, retires 2027-09-02 or later), and a 404 for the model
+asked for — retired, or not enabled on ``PROJECT_ID`` — is retried once on its
+fallback with the same request. That is the rule Triton keeps for its own
+short-term defaults. A fallback is visible, not silent: the AI Model Usage row
+names the model that actually answered, so a list filtered to
+``gemini-3.8-flash`` is the sign that ``MODEL_ID`` needs changing. Only a 404
+falls back; a 401/403 is the service account's grant, which is the same for
+every model, and anything else is a real failure for the caller to handle.
 
-``gemini-3.1-pro-preview`` is still a preview, and Google's migration guide
-points it at Gemini 4 Neon. Any caller can pin a different id per call with
-``model_id``.
+Not used here, on purpose:
+
+* ``gemini-4-neon`` (the strongest model, Triton's chat default) is gated to
+  "verified enterprise customers in select regions" and was checked on
+  Triton's project, not on ``PROJECT_ID``. Reasoning-heavy work — the
+  enhancement-request work breakdown — goes to Triton, which runs Neon.
+* ``gemini-4-argon`` is the 12-month Gemini 4 model, $4 / $20.
+* ``gemini-3.1-pro-preview`` is still a preview, and Google's migration guide
+  points it at Gemini 4 Neon.
+
+Any caller can pin a different id per call with ``model_id``; a pinned id that
+has an entry in ``FALLBACK_MODEL_IDS`` falls back the same way.
 
 Errors raise plain ``Exception`` so callers can fall back gracefully, and are
 **not** logged here: all five callers already log, so every failure was
@@ -97,7 +115,12 @@ writing two Error Log rows carrying the same text.
 import frappe
 import requests
 
-MODEL_ID = "gemini-3.8-flash"
+MODEL_ID = "gemini-4-hydrogen"
+#: Short-term model -> the 12-month model a 404 for it is retried on, once.
+#: Every short-term id this module can send must have an entry (the tests hold it to that).
+FALLBACK_MODEL_IDS = {
+    "gemini-4-hydrogen": "gemini-3.8-flash",
+}
 PROJECT_ID = "sapphire-fountains-poseidon"
 # The global endpoint: no region prefix on the host, ``global`` in the path.
 LOCATION = "global"
@@ -105,10 +128,14 @@ LOCATION = "global"
 # aiplatform-specific scope to ask for.
 TOKEN_SCOPES = ["https://www.googleapis.com/auth/cloud-platform"]
 REQUEST_TIMEOUT = 120
-# 3.8 Flash takes LOW, MEDIUM (its default) and HIGH; MINIMAL is a validation
-# error on it. HIGH, as before: these are one-shot drafts where quality beats
-# latency and nobody is watching a spinner.
+# Hydrogen takes LOW, MEDIUM, HIGH (its default) and XHIGH; its fallback, 3.8
+# Flash, takes LOW, MEDIUM and HIGH. MINIMAL is a 400 on both, and so is XHIGH
+# on 3.8 Flash, so a level a fallback cannot take is never sent. HIGH, as
+# before, for the drafts nobody is waiting on; a caller with a person waiting
+# passes LOW or MEDIUM.
 THINKING_LEVEL = "HIGH"
+#: The levels every model in this module (MODEL_ID and each fallback) accepts.
+THINKING_LEVELS = ("LOW", "MEDIUM", "HIGH")
 
 IAM_HINT = (
     f"Grant roles/aiplatform.user on GCP project {PROJECT_ID} to the service account in "
@@ -117,7 +144,7 @@ IAM_HINT = (
 MODEL_HINT = (
     "The model was not found on the global endpoint. Google retires models on the dates in "
     "its lifecycle table (short-term models 45 days after a replacement ships): check that "
-    "table and update MODEL_ID in erpnext_enhancements/api/gemini.py."
+    "table and update MODEL_ID / FALLBACK_MODEL_IDS in erpnext_enhancements/api/gemini.py."
 )
 
 
@@ -223,8 +250,9 @@ def generate_content_with_vertex_ai(
         feature (str): Which app feature is calling (``email_draft``,
             ``sms_draft``, ``morning_briefing``, ...) — recorded on the
             AI Model Usage token-accounting row.
-        model_id (str): Override ``MODEL_ID`` for this one call, for a caller
-            that wants Pro. Recorded on the usage row as the model that answered.
+        model_id (str): Override ``MODEL_ID`` for this one call. Recorded on the
+            usage row as the model that answered; falls back like ``MODEL_ID``
+            when it has an entry in ``FALLBACK_MODEL_IDS``.
 
     Keyword-only, all optional, added for the item suggester (``api/item_suggest.py``,
     v1.694.0); a call without them sends exactly the request it always did:
@@ -237,7 +265,9 @@ def generate_content_with_vertex_ai(
             only (``generationConfig.responseMimeType``). The caller still parses
             and validates it: the model's answer is untrusted input.
         thinking_level (str): ``LOW``, ``MEDIUM`` or ``HIGH`` for this call, for a
-            caller with a person waiting. ``THINKING_LEVEL`` otherwise.
+            caller with a person waiting. ``THINKING_LEVEL`` otherwise. Anything
+            else is refused before a request: ``MINIMAL`` and ``XHIGH`` are each a
+            400 on at least one of the models a call can end up on.
         timeout (int): seconds, for this call. ``REQUEST_TIMEOUT`` otherwise.
 
     Returns:
@@ -248,13 +278,20 @@ def generate_content_with_vertex_ai(
     Raises:
         Exception: if the service account is missing or cannot mint a token, the
         HTTP request fails (non-2xx; full response body included, plus the IAM
-        grant on 401/403 and the lifecycle note on 404), or no candidates are
-        returned. Callers log and fall back.
+        grant on 401/403 and the lifecycle note on 404 — after the one retry on
+        the fallback model, when there is one), or no candidates are returned.
+        Callers log and fall back.
 
-    Side effects: outbound HTTPS POST to the platform (120s timeout).
+    Side effects: outbound HTTPS POST to the platform (120s timeout); a second
+    one, to the fallback model, only after a 404.
     """
     model = model_id or MODEL_ID
-    url = build_endpoint(model)
+    level = thinking_level or THINKING_LEVEL
+    if level not in THINKING_LEVELS:
+        raise Exception(
+            f"Thinking level {level!r} is not one every Gemini model here accepts: use "
+            + ", ".join(THINKING_LEVELS) + "."
+        )
 
     parts = []
     for image in images or ():
@@ -275,14 +312,22 @@ def generate_content_with_vertex_ai(
         "generationConfig": {
             "thinkingConfig": {
                 "includeThoughts": True,
-                "thinkingLevel": thinking_level or THINKING_LEVEL
+                "thinkingLevel": level
             }
         }
     }
     if response_mime_type:
         payload["generationConfig"]["responseMimeType"] = response_mime_type
 
-    response = _post(url, payload, timeout or REQUEST_TIMEOUT)
+    response = _post(build_endpoint(model), payload, timeout or REQUEST_TIMEOUT)
+
+    # A short-term model that is retired, or not enabled on this project, is a 404
+    # for the model id. Retry once, unchanged, on its 12-month fallback; the usage
+    # row below then names the model that answered. See the module docstring.
+    fallback = FALLBACK_MODEL_IDS.get(model)
+    if response.status_code == 404 and fallback:
+        model = fallback
+        response = _post(build_endpoint(model), payload, timeout or REQUEST_TIMEOUT)
 
     try:
         response.raise_for_status()
