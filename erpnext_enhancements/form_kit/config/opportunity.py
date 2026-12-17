@@ -368,7 +368,10 @@ CONFIG = {
 				"Event requests in the customer's own words, and the deliverables PM and Design break "
 				"them into."
 			),
-			"sections": ["custom_rent_scope"],
+			# custom_event_site_section holds Water Source and Electricity Source, which step 1 asks
+			# for (they are create fields), so on this step the section is empty and drops out. It
+			# sits after the Events Scope on the Scope tab (moved from the Schedule tab 2026-12-17).
+			"sections": ["custom_rent_scope", "custom_event_site_section"],
 			"applies": _stream("Events"),
 		},
 		{
@@ -386,9 +389,7 @@ CONFIG = {
 			"intro": (
 				"Delivery, setup, the event itself and take-down, in that order, each with its own " "notes."
 			),
-			# custom_event_site_section holds Water Source and Electricity Source, which step 1 asks
-			# for (they are create fields), so on this step the section is empty and drops out.
-			"sections": ["custom_rent", "custom_event_site_section"],
+			"sections": ["custom_rent"],
 			"applies": _stream("Events"),
 		},
 		{
