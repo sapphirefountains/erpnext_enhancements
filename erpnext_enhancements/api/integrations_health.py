@@ -256,7 +256,7 @@ def _check_gemini(key, label, route):
 	"""
 	from frappe.utils import cint
 
-	from erpnext_enhancements.api.gemini import MODEL_ID, PROJECT_ID
+	from erpnext_enhancements.api.gemini import FALLBACK_MODEL_IDS, MODEL_ID, PROJECT_ID
 
 	configured = bool(_single("Project Folder Google Drive Settings", "service_account_json"))
 	links = [
@@ -271,6 +271,9 @@ def _check_gemini(key, label, route):
 
 	tones = ["green"]
 	metrics = [_metric("Service account", "configured", "green"), _metric("Model", MODEL_ID)]
+	if FALLBACK_MODEL_IDS.get(MODEL_ID):
+		# A 404 for MODEL_ID is retried on this one; AI Model Usage names whichever answered.
+		metrics.append(_metric("Falls back to", FALLBACK_MODEL_IDS[MODEL_ID]))
 	notes = []
 
 	last = _last_briefing_narrative()
