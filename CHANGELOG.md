@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.933.1] - 2026-12-17
+## [1.934.2] - 2026-12-17
 
 The app's own Gemini drafting features move to Google's current fast model, Gemini 4 Hydrogen,
 with Gemini 3.8 Flash one step behind it. Prompted by Google Cloud's December 2026 newsletter;
@@ -54,6 +54,90 @@ Google's lifecycle table and model pages were read again on 2026-12-17
   2027-03-31. Clearing them on the settings form is tidy, not urgent.
 - `api/telephony.py` already defaults to `gemini-3.8-live`, still Google's newest Live model.
   (`gemini-4-live-translate`, GA 2026-12-02, is a translation model, not a replacement.)
+
+## [1.934.1] - 2026-12-17
+
+The operations manager asked for a smarter global search: AI that finds documents from vague queries
+and gives a quick answer to a question, plus other ways to make search better. This release is the
+research and a recommendation, not a build. PATCH: one new document and an index line. No code,
+schema or patch change.
+
+### Added
+
+- **`docs/smart-search-options.md`**: how the three Desk search paths behave on frappe `v16.63.2` and
+  erpnext `v16.62.0` (read from the tags), what this app already changed, where search fails real
+  users, cheap non-AI improvements with effort and payoff, a two-tier AI design (a router that turns
+  a sentence into list-view filters, and a quick answer whose numbers the database computes), its
+  latency, cost and fallback, how it keeps every result inside the asking person's permissions, what
+  would be sent to Vertex AI, ranked features, a small phase 1, and the questions to decide. Read
+  from prod (read-only). Findings worth keeping whatever is picked:
+  - The Ctrl+K desk search does not read Account or Supplier aliases, Item model numbers or
+    descriptions, or Project site addresses, and has no Purchase Orders. 391 Items carry a model
+    number nobody can search for, and only 2 Accounts and 0 Suppliers have an alias filled in.
+  - One word that matches nothing ("job", "last") empties every group, because every word must match.
+  - The supplier finder's opt-in "Let AI broaden" has recorded no calls since it shipped, with usage
+    tracking on. AI that people must remember to switch on goes unused.
+  - At this site's size (about 14k searchable records, 19 desk users) an AI layer would cost about a
+    cent per smart query. Latency and permission safety, not cost, are the constraints.
+  - Sales Invoices, Journal Entries and Payment Entries are readable by 8 of 19 desk users and the
+    Project money totals by 7, so any AI answer about money must be computed as the person asking.
+  - Neither frappe's SQLite search nor Flow's vector store applies per-person row permissions, and
+    Global Search cannot find two- or three-letter words, so none of them is a safe or useful base.
+
+## [1.934.0] - 2026-12-17
+
+Four small fixes asked for at the operations review and the project-accounting meeting of 2026-12-17.
+
+### Changed
+
+- **The Finance Team can open the Bank Reconciliation Tool.** ERPNext 16 ships it with one
+  permission row, System Manager, and production had no Custom DocPerm for it. So the Finance Hub's
+  "Bank Reconciliation Tool" shortcut opened only for System Managers, and failed for the chief
+  executive and every other finance user. The new patch `grant_bank_reconciliation_to_finance_team`
+  gives **Finance Team** read and write at level 0. The operations manager chose the role. Write is
+  needed because the tool is a Single used as a filter form: without it the bank account and date
+  fields are read-only.
+  - **What the grant opens.** Only the page. Every action on the page is a whitelisted method that
+    first checks the user's own rights on the Bank Transaction, voucher, Account or Bank Clearance it
+    touches. The Finance Team already holds those through Accounts User and Accounts Manager.
+  - **The System Manager row is kept.** `setup_custom_perms` copies the standard row first, because a
+    doctype's first Custom DocPerm row replaces all of its standard ones.
+  - **Why a patch and not a `custom_docperm.json` row.** Fixtures import in file-name order before
+    `role.json`, and a fresh site may have no Finance Team role yet, so a fixture row naming it could
+    abort `bench migrate`.
+  - **How it runs.** Also from `after_install`. Insert-only or widen, never narrows, skipped without
+    the role. It cannot raise and is safe twice. New bench-free suite
+    `tests/test_bank_reconciliation_access.py` has its own CI step.
+- **"Project Priority" on Project is now labeled "Value Stream Priority".** It ranks a project within
+  its own value stream (events, service, build). Company Priority ranks it against every project. The
+  Projects dashboard already used the new name; the form now agrees, and the field has a description
+  saying so. Only the label changes: the fieldname `custom_project_priority`, its options and its
+  values are untouched.
+- **"Water & Power at the Event" moved from the Schedule tab to the Scope tab**, right after the
+  Events Scope, on Opportunity and on Project. Where the crew fills up and plugs in is part of what was
+  sold. The move happens through both `field_order` Property Setters; `event_site.AFTER`, the Schedule
+  tab's `insert_after` and their tests follow. The guided Opportunity page shows the section on its "Events scope" step instead of
+  "Events schedule". It still drops out there, because step 1 asks for both fields. The fields, their
+  rules and the copy to the Project are unchanged.
+
+### Added
+
+- **Dress and Attire** (`custom_dress_and_attire`, Small Text) on Opportunity and Project, under the
+  Events customer requests in the Events Scope. It holds what a client requires of how the crew looks
+  or behaves on site: shirt color, covered tattoos, no smoking on the property. An event client's
+  contract asked for exactly that. It is copied from the deal to the Project at creation (`DIRECT`
+  and `INVENTORY` in `crm_enhancements/project_copy.py`) and printed in its own block on the project
+  brief. The guided page has help text for it. It is never required. On Project, the collapsible
+  Events Scope now opens on load when this field holds something, as it already did for the
+  requests and deliverables.
+
+### Not in this release
+
+- **Finance Hub still missing from some users' sidebars.** That is a per-user setting, not code. The
+  frappe 16.50 upgrade (2026-10-06) created a `Finance Hub` module for the hub's sidebar and added a
+  Block Module row for it to every user who could not see the hub that day. frappe 16.63's sidebar
+  honours each user's Block Module rows (`get_navigable_modules`), so users who were given finance
+  roles later still have it blocked. Ticking the module back on their User record fixes it.
 
 ## [1.933.0] - 2026-12-16
 

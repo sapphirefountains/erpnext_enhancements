@@ -2438,6 +2438,11 @@ jobs:
       # insert_after lands in the Budget tab. Runs the fixture's own eval strings under node. Own stub.
       - name: Event deal water and power fields (bench-free)
         run: python -m unittest erpnext_enhancements.tests.test_event_site_fields -v
+      # v1.934.0, the Finance Team may open ERPNext's Bank Reconciliation Tool (shipped for System
+      # Manager only). The patch must copy the standard rows first or the System Manager row is lost,
+      # only insert or widen, skip a site without the role, and never raise. Own frappe stub.
+      - name: Bank Reconciliation Tool for the Finance Team (bench-free)
+        run: python -m unittest erpnext_enhancements.tests.test_bank_reconciliation_access -v
       # v1.887.0, the Opportunity's comments and CRM notes copied to its Project's timeline
       # (crm_enhancements/comment_copy.py): by the same author at the same time, never twice, only
       # what a person wrote, and never a reason to refuse a Project. Since the v1.887.0 review also:

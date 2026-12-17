@@ -565,7 +565,8 @@ def test_insert_after_agrees_with_the_field_order():
 	assert fields["Project-custom_tasks_section"]["insert_after"] == "custom_scope"
 	assert fields["Project-custom_tasks_html"]["insert_after"] == "custom_tasks_section"
 	assert fields["Project-custom_section_break_w4acr"]["insert_after"] == "custom_tasks_html"
-	assert fields["Project-custom_schedule"]["insert_after"] == "custom_rent_deliverables"
+	# Water & Power at the Event sits between the Events Scope and the Schedule tab since v1.934.0.
+	assert fields["Project-custom_schedule"]["insert_after"] == "custom_electricity_source"
 	order = _field_order()
 	for name in (
 		"custom_tasks_section",

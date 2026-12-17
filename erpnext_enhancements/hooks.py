@@ -3369,6 +3369,8 @@ after_install = [
 	# raise, so they are safe to run again on the migrate that follows.
 	"erpnext_enhancements.patches.grant_project_revenue_visibility.execute",
 	"erpnext_enhancements.patches.grant_labor_forecast_visibility.execute",
+	# Bank Reconciliation Tool for the Finance Team (v1.934.0): the same shape and the same reason.
+	"erpnext_enhancements.patches.grant_bank_reconciliation_to_finance_team.execute",
 	# estimating B6: the three pay application print formats, for the reason at the top of this
 	# list (install-app runs no after_migrate). The same idempotent, never-raising upsert.
 	"erpnext_enhancements.estimating.setup_pay_application_print_formats.ensure_pay_application_print_formats",
