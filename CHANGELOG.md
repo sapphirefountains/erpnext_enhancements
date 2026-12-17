@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.934.1] - 2026-12-17
+
+The operations manager asked for a smarter global search: AI that finds documents from vague queries
+and gives a quick answer to a question, plus other ways to make search better. This release is the
+research and a recommendation, not a build. PATCH: one new document and an index line. No code,
+schema or patch change.
+
+### Added
+
+- **`docs/smart-search-options.md`**: how the three Desk search paths behave on frappe `v16.63.2` and
+  erpnext `v16.62.0` (read from the tags), what this app already changed, where search fails real
+  users, cheap non-AI improvements with effort and payoff, a two-tier AI design (a router that turns
+  a sentence into list-view filters, and a quick answer whose numbers the database computes), its
+  latency, cost and fallback, how it keeps every result inside the asking person's permissions, what
+  would be sent to Vertex AI, ranked features, a small phase 1, and the questions to decide. Read
+  from prod (read-only). Findings worth keeping whatever is picked:
+  - The Ctrl+K desk search does not read Account or Supplier aliases, Item model numbers or
+    descriptions, or Project site addresses, and has no Purchase Orders. 391 Items carry a model
+    number nobody can search for, and only 2 Accounts and 0 Suppliers have an alias filled in.
+  - One word that matches nothing ("job", "last") empties every group, because every word must match.
+  - The supplier finder's opt-in "Let AI broaden" has recorded no calls since it shipped, with usage
+    tracking on. AI that people must remember to switch on goes unused.
+  - At this site's size (about 14k searchable records, 19 desk users) an AI layer would cost about a
+    cent per smart query. Latency and permission safety, not cost, are the constraints.
+  - Sales Invoices, Journal Entries and Payment Entries are readable by 8 of 19 desk users and the
+    Project money totals by 7, so any AI answer about money must be computed as the person asking.
+  - Neither frappe's SQLite search nor Flow's vector store applies per-person row permissions, and
+    Global Search cannot find two- or three-letter words, so none of them is a safe or useful base.
+
 ## [1.934.0] - 2026-12-17
 
 Four small fixes asked for at the operations review and the project-accounting meeting of 2026-12-17.
