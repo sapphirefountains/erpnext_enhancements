@@ -42,6 +42,9 @@ from erpnext_enhancements.tests.test_triton_personas import install_stubs
 #
 # Copied 2026-11-23 from Triton 0.93.0 (sapphirefountains/triton#386), which
 # made Gemini 4 Neon the default, kept Argon behind it and added Hydrogen.
+# Reordered 2026-12-17 for the Triton change that makes Hydrogen the fast
+# tier's default (branch claude/fast-tier-hydrogen): Hydrogen now sorts before
+# 3.8 Flash, its 12-month fallback. Same five ids.
 # When Triton's catalog changes, change this tuple and
 # `TRITON_FALLBACK_MODEL_IDS` in `triton_chat.py` together. Do not correct an
 # id here from memory: these names are newer than most memories.
@@ -49,8 +52,8 @@ from erpnext_enhancements.tests.test_triton_personas import install_stubs
 TRITON_GEMINI_CATALOG = (
 	"gemini-4-neon",
 	"gemini-4-argon",
-	"gemini-3.8-flash",
 	"gemini-4-hydrogen",
+	"gemini-3.8-flash",
 	"gemini-3.5-flash-lite",
 )
 
@@ -255,7 +258,7 @@ def test_fallback_labels_are_the_live_list_s_labels(monkeypatch):
 	live = triton_chat._models_from_ids(list(TRITON_GEMINI_CATALOG))
 	assert triton_chat.TRITON_MODELS == live
 	assert [m["label"] for m in live] == [
-		"Auto", "4 Neon", "4 Argon", "3.8 Flash", "4 Hydrogen", "3.5 Flash Lite",
+		"Auto", "4 Neon", "4 Argon", "4 Hydrogen", "3.8 Flash", "3.5 Flash Lite",
 	]
 
 

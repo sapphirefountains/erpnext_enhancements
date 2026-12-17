@@ -93,11 +93,16 @@ _DEFAULT_MODEL = ""
 # fallback, and added Gemini 4 Hydrogen as a pick. Offering Neon or Hydrogen
 # to a Triton older than 0.93.0 is harmless: Triton reads a Gemini id it does
 # not list as Auto rather than refusing the turn.
+#
+# Reordered 2026-12-17 to follow the Triton change that makes Hydrogen its fast
+# tier's default with 3.8 Flash behind it (branch claude/fast-tier-hydrogen).
+# Before that change lands the live list still has 3.8 Flash first; the picker
+# reorders once the fetch returns, and nothing else depends on the order.
 TRITON_FALLBACK_MODEL_IDS = (
     "gemini-4-neon",
     "gemini-4-argon",
-    "gemini-3.8-flash",
     "gemini-4-hydrogen",
+    "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
 )
 
