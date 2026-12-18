@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.934.3] - 2026-12-18
+
+Two work items for the CEO's proposal of 2026-12-18 to add a concept presentation step to the
+Opportunity, between qualifying a deal and building its quote. Docs only: no code, fixture or patch
+changes, and nothing changes on any site. Every claim the proposal made about what already exists was
+checked against the code and, read-only, against production (frappe 16.63.2, erpnext 16.62.0, this
+app 1.934.2) before writing.
+
+### Added
+- **`work-items/WI-083-concept-presentation-step.md`** covers Phases 1 and 2.
+  - **Phase 1:** a Process Document step, the first 09 Sales SOP, a Sales Templates folder, and two
+    subfolders in new Opportunity folders.
+  - **Phase 2:** a "Create Concept Deck" button with a due date and a daily reminder.
+  - **Four facts that changed the proposal's plan, each verified 2026-12-18:**
+    - Opportunity folders are created empty today; the only folder template is the Project one. So
+      the subfolders are a small code change, not config.
+    - The Process Step engine is Project-only. The deck's due date therefore copies the
+      hand-off-meeting step's Opportunity-side fields and daily reminder.
+    - Slides `batchUpdate` accepts the Drive scope the app already requests. The only Google Cloud
+      step is enabling the Slides API; no new scope is needed.
+    - Slides inserts images only from public URLs, so image insertion moves out of Phase 2.
+  - The nine questions put to the operations manager are tabled with their recommendations.
+- **`work-items/WI-084-concept-component-library.md`** is the separate, justified item for Phase 3, not
+  scheduled. It holds a Concept Component record whose levels link to Estimate Templates, a
+  chosen-concepts table that seeds a Class 4 Estimate, and image insertion by public link or Cloud
+  Storage. The concept image list and the portal page are kept only if something needs them inside
+  ERPNext.
+  - Its native-first check rejects modelling components as Items: Estimate lines carry no Item link,
+    and the Item master is being cleaned (WI-070).
+
 ## [1.934.2] - 2026-12-17
 
 The app's own Gemini drafting features move to Google's current fast model, Gemini 4 Hydrogen,
