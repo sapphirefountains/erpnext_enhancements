@@ -51,6 +51,11 @@ turnaround can be tracked and the next delivery planned. Until now `received_qty
 - The date is the receipt's posting date, which is the day it was entered unless changed. On prod,
   250 of 251 receipts were posted the day they were entered. A Purchase Invoice with *Update Stock*
   also receives against an order but is not listened to: prod had none against an order.
+- The Purchase Order's `field_order` Property Setter was regenerated from
+  `scripts/layout/specs/purchase_order.json` against erpnext v16.62.0, to place the two new header
+  fields (`tests/test_layout_field_order_coverage.py` requires it). That also lists ERPNext's
+  `remarks`, new since the array was last generated, at the end of More Info. Frappe already put
+  it there by its `insert_after`, so the form does not move.
 
 ## [1.934.2] - 2026-12-17
 
