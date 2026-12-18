@@ -1484,13 +1484,21 @@ doc_events = {
 		],
 		"before_submit": "erpnext_enhancements.inventory_enhancements.receipt_price.refuse_unpriced_stock_lines",
 		"before_cancel": "erpnext_enhancements.inventory_enhancements.maintain_stock.refuse_unstocked_receipt_cancel",
+		# v1.935.0 (ER-2026-1368785): po_received_dates stamps the order lines' Received Date, the
+		# order's Last Received and, once it is fully received, its Turnaround (Days). One function
+		# for submit and cancel: it works the dates out again from the receipts still submitted,
+		# returns left out, so a canceled receipt falls back to the other receipts' dates. Every way
+		# of receiving ends here (Receive Items, Create > Purchase Receipt, Document Intake drafts).
+		# Never raises.
 		"on_submit": [
 			"erpnext_enhancements.po_order_stage.advance_on_receipt",
 			"erpnext_enhancements.inventory_enhancements.supplier_returns.on_document_change",
+			"erpnext_enhancements.po_received_dates.on_receipt_change",
 		],
 		"on_cancel": [
 			"erpnext_enhancements.po_order_stage.revert_on_receipt_cancel",
 			"erpnext_enhancements.inventory_enhancements.supplier_returns.on_document_change",
+			"erpnext_enhancements.po_received_dates.on_receipt_change",
 		],
 		"on_trash": "erpnext_enhancements.inventory_enhancements.supplier_returns.on_document_change",
 	},

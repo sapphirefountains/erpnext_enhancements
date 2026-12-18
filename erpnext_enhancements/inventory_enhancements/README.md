@@ -2511,6 +2511,39 @@ in the 180 days before 2026-11-12 had a rate of 0.
 Left alone: returns, internal transfers, non-stock lines, and every document already submitted.
 Accounting's way past it in a console is `doc.flags.ignore_receipt_price_guard`.
 
+## When it arrived: received dates on the order (v1.935.0)
+
+ER-2026-1368785 asked for the order to "mark and remember" when its items arrived, so the
+purchasing role can see each supplier's turnaround and plan the next order from it.
+`received_qty` and `per_received` say how much is here, never when. `po_received_dates.py` (a
+top-level module beside `po_order_stage.py`) keeps three read-only dates on the order, written
+by the Purchase Receipt and never by a person:
+
+| Field | Where on the form | What it holds |
+|---|---|---|
+| *Received Date* (`Purchase Order Item.custom_received_date`) | the item row's own form, after *Received Qty* | The posting date of the latest submitted receipt for that line |
+| *Last Received* (`Purchase Order.custom_last_received_date`) | the first section, after *Expected Delivery Date* | The latest of those across the order |
+| *Turnaround (Days)* (`Purchase Order.custom_turnaround_days`) | under *Last Received*, shown at 100% received | Calendar days from the PO Date to *Last Received*, once the whole order is received |
+
+* **ERPNext's Procurement Tracker report already works out the line date** ("Actual Delivery
+  Date"), but only while it runs, and it never measured turnaround. The rule here is the report's,
+  copied on purpose: submitted receipts only, returns left out, latest posting date per line.
+* **The rules were the operations manager's picks of 2026-12-18:** turnaround starts at the PO Date
+  (the approval stamp fell on that day for 196 of 200 received orders); the latest receipt per line;
+  turnaround only once fully received; a return is not an arrival; a canceled receipt is undone by
+  working the dates out again from the receipts still submitted; calendar days.
+* **Every way of receiving reaches it**, because each ends in a submitted Purchase Receipt:
+  *Receive Items*, Create > Purchase Receipt, the intake drafts once submitted, and a Stock Scan
+  "+" on an order line. A Purchase Invoice with *Update Stock* is not listened to; prod had none
+  against an order. Store-run receipts have no order and are not touched.
+* **The date is the receipt's posting date**, which is the day it was entered unless someone
+  changed it. *Receive Items* has a date field for a late entry.
+* **The Int column cannot be blank**: frappe makes every Int column `NOT NULL DEFAULT 0`. So a
+  part-received order holds 0 and the form hides it. Anything that reads *Turnaround (Days)*
+  must check `per_received` too, because a same-day order is a real 0.
+* **Orders received before v1.935.0** were filled in by `patches/backfill_po_received_dates.py`
+  (223 orders, 539 lines on 2026-12-18), using the hook's own recompute.
+
 ## Tests
 
 Needs a bench (a `FrappeTestCase`; not in CI):

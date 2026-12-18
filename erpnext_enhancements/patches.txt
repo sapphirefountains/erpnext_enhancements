@@ -1850,3 +1850,7 @@ erpnext_enhancements.patches.seed_personal_email_templates
 # (operations review 2026-12-17; the operations manager chose the role). setup_custom_perms first, so the System
 # Manager row is kept. Insert-only or widen, skipped without the role, cannot raise, safe twice.
 erpnext_enhancements.patches.grant_bank_reconciliation_to_finance_team
+# v1.935.0 -- received dates and turnaround on Purchase Orders already received (ER-2026-1368785). Creates the three
+# Custom Fields first (patches run before fixture sync), then runs po_received_dates' own recompute over every submitted
+# order with a submitted, non-return receipt. Writes only what differs, update_modified=False, cannot abort the migrate.
+erpnext_enhancements.patches.backfill_po_received_dates
