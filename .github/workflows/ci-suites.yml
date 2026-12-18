@@ -2856,6 +2856,15 @@ jobs:
       # its state bucket, a reconciler role that cannot hand a VM an identity, no ingress, no secret value.
       - name: CI runners (reconciler, startup script, Terraform)
         run: python -m unittest erpnext_enhancements.tests.test_ci_runners -v
+      # Received dates on the Purchase Order (v1.935.0, po_received_dates.py, ER-2026-1368785): the latest
+      # receipt per line, turnaround from the PO Date in calendar days and only once the order is fully
+      # received, returns and unsubmitted receipts left out of the query, a canceled last receipt clearing
+      # the dates, nothing written when nothing changed and never with update_modified; the hook no-ops
+      # before the columns exist and cannot raise; the backfill patch creates the fields first, from the
+      # definitions the fixture file holds, and one bad order cannot abort the migrate. Before the email
+      # editor step, which stays last so its Pillow upgrade reaches no other suite.
+      - name: Purchase Order received dates
+        run: python -m unittest erpnext_enhancements.tests.test_po_received_dates -v
       # The email editor (v1.933.0, api/email_editor.py, email_markup.py and the email-editor Desk page):
       # every starter and personal template survives the editor byte for byte (through a recorded run of
       # a real browser and a stand-in for one); a placeholder the browser would move opens read-only; a
