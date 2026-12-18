@@ -16,6 +16,8 @@
   "transaction_time",
   "schedule_date",
   "custom_expected_delivery_date",
+  "custom_last_received_date",
+  "custom_turnaround_days",
   "project",
   "column_break1",
   "company",

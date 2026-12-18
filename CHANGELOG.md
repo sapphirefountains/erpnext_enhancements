@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.935.0] - 2026-12-17
+## [1.936.0] - 2026-12-18
 
 Triton in the Kremio app's chat. Kremio Connect 0.16.0 adds an assistant contract: the app's chat
 screen talks to whichever assistant a site names in the `kremio_assistant` hook, as its time clock
@@ -65,6 +65,56 @@ build with the new chat**: only Kremio Connect reads the hook, and an older one 
   each failure as Kremio's, with nothing about Triton in the message; a stale token re-minted once;
   `_request` unchanged; the stream reader at every cut; Kremio Connect optional, the hook, and nothing
   else importing the module.
+
+## [1.935.0] - 2026-12-18
+
+A Purchase Order now records when its goods arrived (ER-2026-1368785, TASK-2026-03590). The
+purchasing role asked for the order to "mark and remember" when items were received, so supplier
+turnaround can be tracked and the next delivery planned. Until now `received_qty` and
+`per_received` said how much was here, never when.
+
+### Added
+- **Three read-only fields, written by the Purchase Receipt** (`po_received_dates.py`):
+  *Received Date* on each order line (the latest submitted receipt's posting date), *Last
+  Received* on the order (the latest of those) and *Turnaround (Days)* (calendar days from the PO
+  Date, shown once the whole order is received). The header two sit after *Expected Delivery
+  Date* in the first section. The line date sits in the row's own form, not as a grid column,
+  because the grid's column units are already over-full.
+- **One `on_submit` / `on_cancel` hook on Purchase Receipt** works the dates out again from the
+  receipts still submitted. A canceled receipt falls back to the others' dates, and cancelling the
+  last clears them. Every way of receiving ends in a Purchase Receipt (Receive Items, Create >
+  Purchase Receipt, the intake drafts, a Stock Scan "+" on an order line), so one hook covers all
+  of them. Guarded on the columns existing, swallow-and-log, `update_modified=False`, like
+  `po_order_stage`.
+- **Backfill patch `backfill_po_received_dates`, which writes production data on migrate.** It runs
+  the hook's own recompute over every submitted order with a submitted, non-return receipt: on
+  2026-12-18, 223 orders and 539 lines from 251 receipts. It creates the three Custom Fields first,
+  because patches run before fixture sync, writes only what differs, logs and skips an order that
+  fails instead of aborting the migrate, and logs its counts.
+- `tests/test_po_received_dates.py` (bench-free, own step at the end of `unit-tests-2`).
+
+### Notes
+- **ERPNext already works out the line date**, in its Procurement Tracker report ("Actual Delivery
+  Date", read at erpnext v16.62.0, which prod runs), but only while the report runs. Its rule is
+  copied exactly so the two can never disagree: submitted receipts only, returns left out, latest
+  posting date per line.
+- **The rules are the operations manager's picks of 2026-12-18:** turnaround starts at the PO Date,
+  not approval (the approval stamp fell on the PO Date for 196 of 200 received orders, and the
+  supplier confirmation date was never filled in); the latest receipt per line (only 8 of 539 lines
+  had two); turnaround only once fully received, at the same 100% boundary as `po_order_stage`; a
+  return is not an arrival; calendar days.
+- **`custom_turnaround_days` is 0, not blank, on a part-received order.** Frappe creates every Int
+  column `NOT NULL DEFAULT 0`, so "not yet" cannot be stored as blank. The form hides the field
+  below 100%, and anything that reads it must check `per_received`, because a same-day order is a
+  real 0 (13 of 223 on prod).
+- The date is the receipt's posting date, which is the day it was entered unless changed. On prod,
+  250 of 251 receipts were posted the day they were entered. A Purchase Invoice with *Update Stock*
+  also receives against an order but is not listened to: prod had none against an order.
+- The Purchase Order's `field_order` Property Setter was regenerated from
+  `scripts/layout/specs/purchase_order.json` against erpnext v16.62.0, to place the two new header
+  fields (`tests/test_layout_field_order_coverage.py` requires it). That also lists ERPNext's
+  `remarks`, new since the array was last generated, at the end of More Info. Frappe already put
+  it there by its `insert_after`, so the form does not move.
 
 ## [1.934.2] - 2026-12-17
 

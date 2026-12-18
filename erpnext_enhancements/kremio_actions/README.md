@@ -26,7 +26,7 @@ run. Kremio's MCP stays off on Sapphire, and `mcp_guard.py` enforces that (v1.91
 
 | Path | Purpose |
 |---|---|
-| `assistant.py` | `SapphireTriton(AssistantProvider)`: Triton in the Kremio app's chat (v1.935.0). An adapter over [`triton_chat.py`](../triton_chat.py), the Desk widget's bridge. See *Triton in Kremio's chat* below |
+| `assistant.py` | `SapphireTriton(AssistantProvider)`: Triton in the Kremio app's chat (v1.936.0). An adapter over [`triton_chat.py`](../triton_chat.py), the Desk widget's bridge. See *Triton in Kremio's chat* below |
 | `mcp_guard.py` | Keeps Kremio Connect's MCP server off: the Kremio Settings refusal (`doc_events` before_validate and validate) and a 404 for any request into `kremio_connect.mcp` (`before_request`). See *Kremio's MCP stays off* below |
 | `time_clock.py` | `SapphireTimeClock(TimeClockProvider)`: the adapter. Turns Kremio's models into plain values, calls the function of the same name in [`workforce/time_clock.py`](../workforce/time_clock.py), and turns its `Refusal` into Kremio's `refuse(reason, ...)` (a `conflict` with `details.reason`) and its `BadInput` into `invalid_input`. No rule lives here |
 

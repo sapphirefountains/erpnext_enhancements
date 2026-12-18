@@ -2856,7 +2856,16 @@ jobs:
       # its state bucket, a reconciler role that cannot hand a VM an identity, no ingress, no secret value.
       - name: CI runners (reconciler, startup script, Terraform)
         run: python -m unittest erpnext_enhancements.tests.test_ci_runners -v
-      # Triton in the Kremio app's chat (v1.935.0, kremio_actions/assistant.py over triton_chat.py): the
+      # Received dates on the Purchase Order (v1.935.0, po_received_dates.py, ER-2026-1368785): the latest
+      # receipt per line, turnaround from the PO Date in calendar days and only once the order is fully
+      # received, returns and unsubmitted receipts left out of the query, a canceled last receipt clearing
+      # the dates, nothing written when nothing changed and never with update_modified; the hook no-ops
+      # before the columns exist and cannot raise; the backfill patch creates the fields first, from the
+      # definitions the fixture file holds, and one bad order cannot abort the migrate. Before the email
+      # editor step, which stays last so its Pillow upgrade reaches no other suite.
+      - name: Purchase Order received dates
+        run: python -m unittest erpnext_enhancements.tests.test_po_received_dates -v
+      # Triton in the Kremio app's chat (v1.936.0, kremio_actions/assistant.py over triton_chat.py): the
       # widget's access rule, turn, budget and Approve/Decline, word for word; text, status and proposed
       # actions (never their arguments) read from real SSE bytes cut at any offset; failures as Kremio's,
       # with nothing about Triton on the phone; a stale token re-minted once; the widget's _request

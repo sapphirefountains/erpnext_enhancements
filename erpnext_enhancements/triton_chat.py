@@ -318,7 +318,7 @@ def _auth_headers() -> dict:
 
 
 class TritonHTTPError(Exception):
-    """Triton answered with an HTTP error status (v1.935.0).
+    """Triton answered with an HTTP error status (v1.936.0).
 
     Raised by :func:`call_triton` and :func:`stream_events` for a caller that acts on the status:
     the Kremio app's chat (``kremio_actions/assistant.py``) tells "that conversation is gone"
@@ -895,7 +895,7 @@ def _stream_url(base_url: str, session_id) -> str:
 
 
 def stream_events(session_id, prompt: str, context: str | None = None, hidden: bool = False):
-    """One turn of a Triton chat, read here rather than relayed (v1.935.0).
+    """One turn of a Triton chat, read here rather than relayed (v1.936.0).
 
     For a caller that is not a browser: the Kremio app's chat, whose answers are read in a
     background job (``kremio_actions/assistant.py``). Sends what :func:`stream_query` sends for
