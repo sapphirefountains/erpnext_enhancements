@@ -239,6 +239,15 @@ only, so a return does not reduce it (only cancelling the issue does). The ledge
 hidden on this site's Project form and nothing here reads it. With neither a line
 nor `without_po`, `add` refuses to post: receiving stock that *is* on an order without the order
 double-counts it on the day the order's own receipt arrives.
+**At a job's site, a line bought for another job is refused** (v1.935.0,
+`_refuse_other_jobs_line`, `stock_scan_rules.site_receipt_clash`), before the order-price question
+and before anything is written: whatever is at a job's site is taken for that job
+(`job_site_rules.site_take_project`), so receiving another job's parts there would charge them to
+the wrong job on the first take. A line with no job, or the site's own job's, is received as
+before; anywhere that is not a job's site, any line is. `add` also takes **`note`** (v1.935.0): a
+one-line reason for stock added on no record, cleaned by `stock_scan_rules.add_reason` (tags
+dropped, one line, at most 140 characters) and written into the entry's remarks as "Reason given:
+…" for whoever reviews it. /stock-scan sends none, so nothing changes there.
 
 The page counts in the item's stock UOM; an order line may be a Box of 10.
 `to_order_uom` converts and **refuses** a quantity that is not whole in a whole-number UOM
@@ -1232,6 +1241,51 @@ A bin's items: each item's name is a link to its Item record where the person ma
 one, a quantity of at most what is here). Frappe builds no input for a hidden field, so a listener on the
 hidden "Make <bin> this item's bin" box is attached when the box is first shown, never at build time (that threw
 and made the Move button look dead until v1.728.0).
+
+**Add item here and Used on the job (v1.935.0).** ER-2026-1360795, from the purchasing and receiving
+lead: "I need an add item and add existing item to the Project Shelf, Bone Yard, and Job Site
+locations." Add existing item and New item put an item *on a bin* (a Putaway Rule), and nothing is
+assigned at those three places by design, so the ask is met by a different door: **Add item here**,
+the bin's primary button at the Project Shelf, the boneyard and a job site (`logic.here_actions`; never
+on a place an item may be put on, nor at a finished job's site). It asks what, then **where these
+came from**, because that decides the document, and saves through /stock-scan's own endpoints, so
+each save is the entry the phone page would post, on the Stock Scan Log, with Undo:
+
+| Where they came from | Endpoint | Document | Offered when |
+|---|---|---|---|
+| Moved here from another location | `move_here` | **Material Transfer** from the place picked | `can_move`, and the item is on hand elsewhere (`get_item`'s `elsewhere`; a place whose stock is all reserved is listed and refused) |
+| Delivered on a purchase order not yet received | `add` with `purchase_order_item` | **Purchase Receipt** on that line | `can_receive` (Purchase Receipt create and submit, from `manager_boot`), and the item has an open line (`open_orders`) |
+| Not on any record | `add` with `without_po: 1` and `note` | **Material Receipt** at the cost on record, flagged `needs_review` | `can_move`; the reason is required, one line for the reviewer |
+
+- **The quantity starts at what the source holds**: what is free to move there, or what is still to
+  come on the line, in the stock unit. The person changes it.
+- **The job is asked only where the ledger needs one.** Onto the Project Shelf, a move from a bin
+  asks "Which job are these being set aside for?" exactly as Move does (`shelf_move`), and there
+  stock on no record asks which job it is for. A receipt's job comes from its order line. At a job's site the site
+  names the job, so nothing is asked, and **a line bought for another job is listed and refused**
+  ("receive it in the shop or at that job's site"); the server refuses it too (Stock Scan above).
+- **The order-price question** (`needs_order_price`, from /stock-scan v1.809.0) and the unit-cost
+  question are asked in the same words as on the phone page, re-exported from `stock_scan/logic.js`.
+  Someone who may only mark the line free can do that or stop; someone who can do neither is told
+  so in /stock-scan's words, and nothing is received.
+- **`Job Site - SF`, the job site with no job**, does not take items any more: Add item here there
+  opens **Add items for a job**, which picks a job and opens its own site
+  (`api.stock_scan.job_site`, the same call Send to job site uses) and lands on it with a note on how
+  to bring across what is at the old one. The stock already there is left where it is: moving it is a
+  Move (or Add item here, *Moved here*) by someone who knows which job it is for.
+- **A brand-new item** is made by New item from inside the dialog (`create_dialog` with a `then`) and
+  comes back on no record only, since a new Item has no stock or order anywhere.
+- **Used on the job** (row action at the Project Shelf and at a job site, `take`) is the way stock
+  leaves those places for good: a **Material Issue** charged to the job. At the shelf it asks which
+  job, starting on the job the item is held for when there is only one (`shelf_jobs_exact`); at a
+  job's site the site's job is charged and nothing is asked. The boneyard has no Used on the job: what
+  leaves it goes back to a bin with Move.
+
+The page draws all of it only from a bundle at `BM_ADD_LEVEL` (7) or newer, and `controller.item_here`
+must exist, so a tab holding an older bundle shows the page as it was. The choices and refusals are
+`logic.add_sources`, `here_place`, `add_job_rule` and `take_rule`; tested by `scripts/test_bin_manager.mjs`,
+`tests/test_bin_manager.py` (`TestAddItemHereOnTheServer`) and `tests/test_stock_scan_rules.py`
+(`TestAddItemHere`).
 
 ### Reorder levels on both audit screens (v1.725.0; hidden until switched on, v1.728.0)
 

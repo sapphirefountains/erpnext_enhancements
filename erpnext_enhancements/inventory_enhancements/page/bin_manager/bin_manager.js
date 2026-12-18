@@ -105,8 +105,13 @@ const BM_SPLIT_LEVEL = 5;
 // New item from every screen, the bin optional (v1.894.0): the dialog saves through the controller's
 // create_item, which a copy of the bundle below this level does not have. Such a copy (a tab open across the
 // deploy) keeps the bin's own New item as it was, and every other screen says to reload instead of drawing a
-// button that would throw. scripts/test_bin_manager.mjs holds this equal to the bundle's VERSION.
+// button that would throw. scripts/test_bin_manager.mjs holds this at or below the bundle's VERSION.
 const BM_CREATE_LEVEL = 6;
+// Add item here and Used on the job (v1.935.0, ER-2026-1360795): the Project Shelf, the boneyard and a job site
+// get a door of their own, saved through /stock-scan's add, move_here and take. A copy of the bundle below this
+// level (a tab open across the deploy) draws neither button, and the bin works as it did.
+// scripts/test_bin_manager.mjs holds this equal to the bundle's VERSION.
+const BM_ADD_LEVEL = 7;
 
 class BinManagerPage {
 	constructor(page, wrapper) {
@@ -455,6 +460,7 @@ class BinManagerPage {
 			// "Show on map" on a bin: the map page asks the server which map and box show it.
 			else if (act === "show-on-map") frappe.set_route(BM_MAP_ROUTE, { w: this.ctl.state.target.warehouse });
 			else if (act === "add") this.add_dialog();
+			else if (act === "add_here") this.add_here_dialog();
 			else if (act === "create") this.create_dialog();
 			else if (row && act === "count") this.count_dialog(row);
 			else if (row && act === "whose") this.whose_dialog(row);
@@ -462,6 +468,7 @@ class BinManagerPage {
 			else if (row && act === "boneyard") this.boneyard_dialog(row);
 			else if (row && act === "unassign") this.unassign_dialog(row);
 			else if (row && act === "keep") this.keep(row, el);
+			else if (row && act === "take") this.take_dialog(row);
 		});
 		// A table redraw that waited for a reorder box (draw_items): run it once focus has left the boxes.
 		this.$root.on("focusout", ".ro-input", () => {
@@ -648,6 +655,8 @@ class BinManagerPage {
 		this.$root.find(".bm-name").text(loc ? loc.warehouse_name : warehouse);
 		this.$root.find(".bm-trail").text(loc ? loc.trail || "" : "");
 		const actions = st.boot ? this.bm.bin_actions(perms, warehouse) : [];
+		// Add item here (v1.935.0), where nothing is put on as an item's bin: from a bundle at BM_ADD_LEVEL.
+		if (st.boot && this.add_ready()) actions.push(...this.bm.here_actions(perms, warehouse, this.ctl.place(warehouse)));
 		const shown = this.reorder_shown();
 		const toggle = this.reorder
 			? ` <button type="button" class="btn btn-sm btn-default bm-reorder-toggle" data-act="reorder-toggle" aria-pressed="${shown}">${this.esc(
@@ -658,7 +667,7 @@ class BinManagerPage {
 			actions
 				.map(
 					(a) =>
-						`<button type="button" class="btn btn-sm ${a === "add" ? "btn-primary" : "btn-default"}" data-act="${a}">${this.esc(
+						`<button type="button" class="btn btn-sm ${a === "add" || a === "add_here" ? "btn-primary" : "btn-default"}" data-act="${a}">${this.esc(
 							__(this.bm.ACTION_LABELS[a])
 						)}</button>`
 				)
@@ -722,6 +731,8 @@ class BinManagerPage {
 		}
 		const perms = this.perms();
 		const warehouse = loc.warehouse;
+		// Used on the job (v1.935.0) is offered by the kind of place this is: from a bundle at BM_ADD_LEVEL.
+		const place = this.add_ready() ? this.ctl.place(warehouse) : undefined;
 		const notes = [];
 		if (perms.boneyard && perms.boneyard === warehouse) {
 			notes.push(__("This is the boneyard: stock here lists because it is on hand, and nothing is assigned to it."));
@@ -740,7 +751,7 @@ class BinManagerPage {
 					.join(" ");
 				const buttons = st.boot
 					? this.bm
-							.row_actions(r, perms, warehouse)
+							.row_actions(r, perms, warehouse, place)
 							.map(
 								(a) =>
 									`<button type="button" class="btn btn-xs btn-default" data-act="${a}" data-item="${this.esc(r.item_code)}">${this.esc(
@@ -846,6 +857,17 @@ class BinManagerPage {
 			this.create_ready()
 				? `<button type="button" class="btn btn-sm btn-primary bm-new-item" data-act="create">${this.esc(__("New item"))}</button>`
 				: `<span class="bm-muted">${this.esc(__("Reload this page to add new items from here."))}</span>`
+		);
+	}
+
+	// Whether the bundle this tab holds has Add item here and Used on the job (BM_ADD_LEVEL).
+	add_ready() {
+		return (
+			!!this.bm &&
+			!!this.ctl &&
+			Number(this.bm.version) >= BM_ADD_LEVEL &&
+			typeof this.bm.here_actions === "function" &&
+			typeof this.ctl.item_here === "function"
 		);
 	}
 
@@ -1358,6 +1380,8 @@ class BinManagerPage {
 	// get_values()/get_value() again then finds no quantity and says "Enter the quantity you counted,
 	// 0 or more." to a person who just typed 0. So the action uses `picked`, and puts a refused 0 back in
 	// its box (restore_zeros) so the person sees what they typed.
+	// `kind` is the save's kind, or (Add item here, v1.935.0) a function of the values that names it: the person's
+	// answer to "Where did these come from?" decides which save it is.
 	save_dialog({ kind, row, title, fields, primary_label, values, on_build, submit }) {
 		let ref = this.ctl.new_ref();
 		let busy = false;
@@ -1372,11 +1396,22 @@ class BinManagerPage {
 				const button = d.get_primary_btn();
 				button.prop("disabled", true);
 				const given = values ? values(d, picked) : picked || d.get_values(true) || {};
+				const act = typeof kind === "function" ? kind(given) : kind;
 				// `submit` is a save the controller makes another way (By project's moves): same promise.
-				(submit ? submit(given, ref) : this.ctl.submit(kind, row, given, ref)).then(
+				(submit ? submit(given, ref) : this.ctl.submit(act, row, given, ref)).then(
 					(out) => {
 						busy = false;
 						button.prop("disabled", false);
+						// Not a save: the order line being received has no price (v1.935.0, the question /stock-scan asks).
+						if (out && out.prompt && out.prompt.needs_order_price) {
+							if ("order_rate" in given || given.no_charge) {
+								this.dialog_message(d, __("The order still has no price for this item. Ask purchasing to put one on it."));
+								return;
+							}
+							d.hide();
+							this.order_price_dialog(act, row, given, out.prompt);
+							return;
+						}
 						// Not a save: the server asked what one unit costs (an item ERPNext has no cost for).
 						if (out && out.prompt) {
 							// Asked again after a price was sent: say so here, rather than closing and reopening.
@@ -1385,7 +1420,7 @@ class BinManagerPage {
 								return;
 							}
 							d.hide();
-							this.cost_dialog(kind, row, given, out.prompt);
+							this.cost_dialog(act, row, given, out.prompt);
 							return;
 						}
 						d.hide();
@@ -1414,7 +1449,8 @@ class BinManagerPage {
 	// save_dialog), and logic.check_values refuses a blank, a zero, a negative and a cost above the cap in
 	// words, inside the dialog.
 	cost_dialog(kind, row, given, prompt) {
-		const copy = this.bm.costPromptText(prompt, given.qty, "count in");
+		// A count is "count in"; stock added with no record (Add item here, v1.935.0) is an add, which is reviewed.
+		const copy = this.bm.costPromptText(prompt, given.qty, kind === "count" ? "count in" : "add");
 		this.save_dialog({
 			kind,
 			row,
@@ -1695,9 +1731,19 @@ class BinManagerPage {
 	// Drawn into an HTML field, whose wrapper always exists (a Data field that starts hidden has no
 	// input to listen on: see move_dialog). The search box is drawn once per question and only the
 	// results under it are replaced, so typing is never interrupted.
-	job_picker(d, row) {
+	// `opts` (v1.935.0, Add item here and Used on the job): `why`, the line under the question; `holders`, whether a
+	// take lists the jobs that hold the item on the shelf; `sites_only`, a search of the jobs that keep a site only.
+	job_picker(d, row, opts) {
+		const o = opts || {};
 		const wrap = d.fields_dict.bm_job.$wrapper;
 		const state = { rule: null, chosen: null, jobs: [], loaded: false, loading: false };
+		// The rules that start from the jobs holding the item on the shelf: a move off it, and a take there.
+		const holders = (rule) => rule === "off" || (rule === "take" && !!o.holders);
+		const chosen_label = () => {
+			const words = this.bm.JOB_CHOSEN && this.bm.JOB_CHOSEN[state.rule];
+			if (words) return __(words);
+			return state.rule === "off" ? __("Bought for") : __("Set aside for");
+		};
 		const names = {};
 		let timer = null;
 		let seq = 0;
@@ -1713,30 +1759,33 @@ class BinManagerPage {
 			}
 			if (state.chosen) {
 				wrap.html(
-					`<div class="bm-chosen">${this.esc(state.rule === "off" ? __("Bought for") : __("Set aside for"))} <b>${this.esc(
+					`<div class="bm-chosen">${this.esc(chosen_label())} <b>${this.esc(
 						names[state.chosen] || state.chosen
 					)}</b> <button type="button" class="btn btn-xs btn-default" data-bm-job-change="1">${this.esc(__("Change"))}</button></div>`
 				);
 				return;
 			}
 			let held = "";
-			if (state.rule === "off") {
+			if (holders(state.rule)) {
 				if (state.loading) held = `<p class="bm-muted">${this.esc(__("Finding the jobs that hold it…"))}</p>`;
 				else if (state.jobs.length) held = list(state.jobs, (j) => this.bm.job_label(j, row.stock_uom));
 				else held = `<p class="bm-muted">${this.esc(__("No job is on record for this item on the shelf. Find the job by name."))}</p>`;
 			}
 			wrap.html(
 				`<div class="bm-jobpick"><p class="bm-preview-head">${this.esc(__(this.bm.JOB_QUESTIONS[state.rule]))}</p>
-				<p class="bm-muted">${this.esc(__("Everything on the Project Shelf belongs to a job, so this move names it."))}</p>
+				<p class="bm-muted">${this.esc(o.why || __("Everything on the Project Shelf belongs to a job, so this move names it."))}</p>
 				${held}
 				<input type="search" class="form-control bm-job-search" autocomplete="off"
 					placeholder="${this.esc(__("Find a job: type part of its name"))}" aria-label="${this.esc(__("Find a job"))}">
 				<div class="bm-job-results"></div></div>`
 			);
 		};
+		let load_seq = 0;
 		const load = () => {
 			state.loading = true;
+			const mine = ++load_seq;
 			this.ctl.shelf_jobs(row.item_code).then((answer) => {
+				if (mine !== load_seq) return;
 				state.loading = false;
 				state.loaded = true;
 				state.jobs = answer.jobs || [];
@@ -1753,7 +1802,7 @@ class BinManagerPage {
 				return;
 			}
 			results.html(`<p class="bm-muted">${this.esc(__("Searching…"))}</p>`);
-			this.ctl.search_jobs(query).then(
+			this.ctl.search_jobs(query, !!o.sites_only).then(
 				(rows) => {
 					if (mine !== seq) return;
 					rows = rows || [];
@@ -1786,11 +1835,21 @@ class BinManagerPage {
 			set_rule: (rule) => {
 				if (rule === state.rule) return;
 				state.rule = rule || null;
-				if (state.rule === "off" && !state.loaded && !state.loading) load();
+				if (holders(state.rule) && !state.loaded && !state.loading) load();
 				draw();
 			},
 			rule: () => state.rule,
 			project: () => (state.rule && state.chosen ? state.chosen : ""),
+			// Another item was picked (Add item here): the jobs that held the last one are not this one's.
+			reset: () => {
+				load_seq += 1;
+				state.rule = null;
+				state.chosen = null;
+				state.jobs = [];
+				state.loaded = false;
+				state.loading = false;
+				draw();
+			},
 		};
 	}
 
@@ -1992,6 +2051,421 @@ class BinManagerPage {
 		d.show();
 	}
 
+	// ------------------------------------------------------------------ Add item here (v1.935.0, ER-2026-1360795)
+
+	// The Project Shelf, the boneyard and a job site take no item as its bin, so Add existing item and New item (an
+	// assign) are not offered there. This is their door. Step one finds the item, or makes it with New item; step
+	// two asks where these came from, and the answer decides the document (logic.add_sources): a transfer from
+	// where it is recorded, a receipt on its purchase order, or a Material Receipt at the cost on record for stock
+	// on no record, which a stock manager reviews and which needs a one-line reason. Then how many, and a job where
+	// the place needs one (logic.add_job_rule). One dialog whose steps are drawn in place, so it adds no history
+	// entry. `start` is { item_code, fresh } when New item has just made the item: it is on no record anywhere.
+	add_here_dialog(start) {
+		const here = this.here();
+		if (!here) return null;
+		const place = this.ctl.place(here);
+		if (this.bm.needs_job_site(place)) return this.site_dialog();
+		const perms = this.perms();
+		const state = { item: null, fresh: false, loading: false, error: "", sources: [], source: null, choice: null };
+		// What the job picker reads: the item picked, once there is one.
+		const row = { item_code: "", stock_uom: "" };
+		let picker = null;
+		let timer = null;
+		let seq = 0;
+		let item_seq = 0;
+		const source = () => state.sources.find((s) => s.key === state.source) || null;
+		const choice = () => {
+			const s = source();
+			return s && state.choice ? s.choices.find((c) => c.value === state.choice) || null : null;
+		};
+		const usable = () => !!state.item && !state.loading && !state.error;
+		// Whether the person has said enough to be asked how many.
+		const answered = () => {
+			const s = source();
+			return usable() && !!s && (s.key === "found" || !!choice());
+		};
+		const job_rule = () =>
+			this.bm.add_job_rule(state.source, place, state.source === "move_here" && state.choice ? this.ctl.job_rule(state.choice, here) : null);
+		const sync = (d) => {
+			const ready = answered();
+			d.set_df_property("qty", "hidden", ready ? 0 : 1);
+			d.set_df_property("note", "hidden", ready && state.source === "found" ? 0 : 1);
+			if (state.item && state.item.stock_uom) d.set_df_property("qty", "label", __("How many ({0})", [this.safe(state.item.stock_uom)]));
+			picker.set_rule(ready ? job_rule() : null);
+			const s = source();
+			d.get_primary_btn().text(__(s ? s.button : "Add"));
+		};
+		const search = (d, query) => {
+			const results = d.fields_dict.bm_item.$wrapper.find(".bm-add-results");
+			const mine = ++seq;
+			if (!query) {
+				results.html("");
+				return;
+			}
+			results.html(`<p class="bm-muted">${this.esc(__("Searching…"))}</p>`);
+			this.ctl.search_items(query).then(
+				(rows) => {
+					if (mine !== seq) return;
+					rows = rows || [];
+					const create = perms.can_manage && perms.can_create_items && this.create_ready()
+						? ` <button type="button" class="btn btn-xs btn-default" data-bm-add-new="1">${this.esc(__("Create it as a new item"))}</button>`
+						: "";
+					if (!rows.length) {
+						results.html(`<p class="bm-muted">${this.esc(__("No item matches."))}${create}</p>`);
+						return;
+					}
+					results.html(
+						`<ul class="bm-pick-list">${rows
+							.map((r) => {
+								const stocked = !!r.is_stock_item;
+								const there = r.on_hand_here ? __("{0} here", [this.bm.plain(r.on_hand_here)]) : "";
+								return `<li><button type="button" class="bm-pick" data-bm-item="${this.esc(r.item_code)}" ${stocked ? "" : "disabled"}>
+									${this.esc(r.item_name)} <span class="bm-muted">${this.esc(r.item_code)}${
+									stocked ? (there ? ` · ${this.esc(there)}` : "") : ` · ${this.esc(__("not kept in stock"))}`
+								}</span></button></li>`;
+							})
+							.join("")}</ul>`
+					);
+				},
+				(err) => {
+					if (mine === seq) results.html(`<p class="bm-dialog-msg">${this.esc((err && err.message) || "")}</p>`);
+				}
+			);
+		};
+		const draw_item = (d) => {
+			const wrap = d.fields_dict.bm_item.$wrapper;
+			if (!state.item) {
+				const create = perms.can_manage && perms.can_create_items && this.create_ready()
+					? `<p class="bm-muted">${this.esc(__("Not in ERPNext yet?"))} <button type="button" class="btn btn-xs btn-default" data-bm-add-new="1">${this.esc(__("New item"))}</button></p>`
+					: "";
+				wrap.html(
+					`<p class="bm-preview-head">${this.esc(__("Which item?"))}</p>
+					<input type="search" class="form-control bm-add-search" autocomplete="off"
+						placeholder="${this.esc(__("Part number, name or barcode"))}" aria-label="${this.esc(__("Find the item"))}">
+					<div class="bm-add-results"></div>${create}`
+				);
+				return;
+			}
+			const it = state.item;
+			let status = "";
+			if (state.loading) status = `<p class="bm-muted">${this.esc(__("Reading where it is…"))}</p>`;
+			else if (state.error) status = `<p class="bm-dialog-msg" role="alert">${this.esc(state.error)}</p>`;
+			wrap.html(
+				`<div class="bm-chosen">${this.esc(__("Adding"))} <b>${this.esc(it.item_name || it.item_code)}</b>
+				<span class="bm-muted">${this.esc(it.item_code)}</span>
+				<button type="button" class="btn btn-xs btn-default" data-bm-item-change="1">${this.esc(__("Change"))}</button></div>${status}`
+			);
+		};
+		const draw_sources = (d) => {
+			const wrap = d.fields_dict.bm_source.$wrapper;
+			if (!usable()) {
+				wrap.html("");
+				return;
+			}
+			const s = source();
+			if (!s) {
+				wrap.html(
+					`<p class="bm-preview-head">${this.esc(__("Where did these come from?"))}</p><ul class="bm-pick-list">${state.sources
+						.map(
+							(x) => `<li><button type="button" class="bm-pick" data-bm-source="${this.esc(x.key)}" ${x.enabled ? "" : "disabled"}>${this.esc(
+								__(x.label)
+							)}${x.why ? ` <span class="bm-muted">${this.esc(__(x.why))}</span>` : ""}</button></li>`
+						)
+						.join("")}</ul>`
+				);
+				return;
+			}
+			// A source with no other open answer (a new item's "Not on any record") cannot be changed.
+			const others = state.sources.filter((x) => x.enabled && x.key !== s.key).length;
+			const change = others
+				? ` <button type="button" class="btn btn-xs btn-default" data-bm-source-change="1">${this.esc(__("Change"))}</button>`
+				: "";
+			let html = `<div class="bm-chosen">${this.esc(__(s.label))}${change}</div>`;
+			if (s.key !== "found") {
+				const c = choice();
+				const question = s.key === "move_here" ? __("Moved from where?") : __("Which order?");
+				if (c) {
+					html += `<div class="bm-chosen">${this.esc(c.label)} <button type="button" class="btn btn-xs btn-default" data-bm-choice-change="1">${this.esc(
+						__("Change")
+					)}</button></div>`;
+				} else {
+					html += `<p class="bm-preview-head">${this.esc(question)}</p><ul class="bm-pick-list">${s.choices
+						.map(
+							(x) => `<li><button type="button" class="bm-pick" data-bm-choice="${this.esc(x.value)}" ${x.enabled ? "" : "disabled"}>${this.esc(
+								x.label
+							)}${x.why ? ` <span class="bm-muted">${this.esc(__(x.why))}</span>` : ""}</button></li>`
+						)
+						.join("")}</ul>`;
+				}
+			} else {
+				html += `<p class="bm-muted">${this.esc(
+					__("Added at the cost on record, and flagged for a stock manager to review. If it was bought on a purchase order, receive it on the order instead.")
+				)}</p>`;
+			}
+			wrap.html(html);
+		};
+		const redraw = (d) => {
+			draw_item(d);
+			draw_sources(d);
+			sync(d);
+		};
+		const pick_item = (d, code, fresh) => {
+			state.item = { item_code: code, item_name: code, stock_uom: "" };
+			state.fresh = !!fresh;
+			state.loading = true;
+			state.error = "";
+			state.sources = [];
+			state.source = null;
+			state.choice = null;
+			row.item_code = code;
+			row.stock_uom = "";
+			picker.reset();
+			d.set_value("qty", null);
+			const mine = ++item_seq;
+			redraw(d);
+			this.ctl.item_here(code).then(
+				(it) => {
+					if (mine !== item_seq) return;
+					state.loading = false;
+					if (!it) state.error = __("There is no item {0}.", [code]);
+					else if (it.blocked) state.error = it.blocked;
+					else if (!Number(it.is_stock_item)) state.error = __("{0} is not kept in stock, so it can't be added to a place.", [it.item_name || code]);
+					if (it) state.item = it;
+					if (!state.error) {
+						row.stock_uom = it.stock_uom;
+						state.sources = this.bm.add_sources(it, perms, place, state.fresh);
+						// The one open answer is chosen for them: a new item is on no record anywhere.
+						const open = state.sources.filter((x) => x.enabled);
+						if (state.fresh && open.length === 1) state.source = open[0].key;
+						if (!open.length) state.error = __("Nothing can be added here for it: {0}", [state.sources.map((x) => __(x.why)).join(" ")]);
+					}
+					redraw(d);
+				},
+				(err) => {
+					if (mine !== item_seq) return;
+					state.loading = false;
+					state.error = (err && err.message) || __("Could not read the item.");
+					redraw(d);
+				}
+			);
+		};
+		const name = place ? (this.ctl.bin(here) || {}).warehouse_name || here : here;
+		const d = this.save_dialog({
+			kind: (given) => given.kind,
+			row: null,
+			title: __("Add an item to {0}", [this.safe(name)]),
+			primary_label: __("Add"),
+			fields: [
+				{ fieldtype: "HTML", fieldname: "bm_item" },
+				{ fieldtype: "HTML", fieldname: "bm_source" },
+				{ fieldtype: "HTML", fieldname: "bm_job" },
+				{ fieldtype: "Float", fieldname: "qty", label: __("How many"), hidden: 1 },
+				{
+					fieldtype: "Data",
+					fieldname: "note",
+					label: __("Why are these here?"),
+					hidden: 1,
+					description: __("One line for the stock manager who reviews it, for example: left over from the job, found in the van."),
+				},
+			],
+			values: (dialog, picked) => {
+				const s = source();
+				const c = choice();
+				const out = {
+					kind: s ? s.key : "add_here",
+					item_code: usable() ? state.item.item_code : "",
+					stock_uom: state.item ? state.item.stock_uom : "",
+					qty: picked && picked.qty !== undefined ? picked.qty : dialog.get_value("qty"),
+					job_rule: picker.rule(),
+					project: picker.project(),
+				};
+				if (s && s.key === "move_here") Object.assign(out, { source: c ? c.value : "", max: c ? c.qty : null });
+				if (s && s.key === "receive") out.purchase_order_item = c ? c.value : "";
+				if (s && s.key === "found") out.note = (picked && picked.note) || dialog.get_value("note") || "";
+				return out;
+			},
+			on_build: (dialog) => {
+				picker = this.job_picker(dialog, row, { holders: false });
+				const item = dialog.fields_dict.bm_item.$wrapper;
+				item.on("input", ".bm-add-search", (e) => {
+					const query = String(e.currentTarget.value || "").trim();
+					clearTimeout(timer);
+					timer = setTimeout(() => search(dialog, query), BM_SEARCH_DELAY_MS);
+				});
+				item.on("click", "[data-bm-item]", (e) => pick_item(dialog, e.currentTarget.getAttribute("data-bm-item"), false));
+				item.on("click", "[data-bm-item-change]", () => {
+					item_seq += 1;
+					state.item = null;
+					state.loading = false;
+					state.error = "";
+					state.sources = [];
+					state.source = null;
+					state.choice = null;
+					picker.reset();
+					redraw(dialog);
+				});
+				// New item, then back here with it: what was typed goes into its boxes (logic.create_prefill).
+				item.on("click", "[data-bm-add-new]", () => {
+					const box = item.find(".bm-add-search");
+					const typed = String((box && box.val && box.val()) || "").trim();
+					dialog.hide();
+					this.create_dialog(this.bm.create_prefill(typed), (code) => this.add_here_dialog({ item_code: code, fresh: true }));
+				});
+				const sources = dialog.fields_dict.bm_source.$wrapper;
+				sources.on("click", "[data-bm-source]", (e) => {
+					state.source = e.currentTarget.getAttribute("data-bm-source");
+					state.choice = null;
+					redraw(dialog);
+				});
+				sources.on("click", "[data-bm-source-change]", () => {
+					state.source = null;
+					state.choice = null;
+					redraw(dialog);
+				});
+				sources.on("click", "[data-bm-choice]", (e) => {
+					state.choice = e.currentTarget.getAttribute("data-bm-choice");
+					const c = choice();
+					// All of it to start with: what is free to move there, or what is still to come on the order.
+					if (c && c.qty > 0) dialog.set_value("qty", c.qty);
+					redraw(dialog);
+				});
+				sources.on("click", "[data-bm-choice-change]", () => {
+					state.choice = null;
+					redraw(dialog);
+				});
+				if (start && start.item_code) pick_item(dialog, start.item_code, !!start.fresh);
+				else redraw(dialog);
+			},
+		});
+		return d;
+	}
+
+	// Add item here at a job site with no job of its own (v1.935.0; production's hand-made Job Site - SF). Stock
+	// there is charged to no job, so the items are added at the job's own site instead: the person names the job,
+	// its site opens (Controller.open_site), and what is at this site can be brought over from it with Moved here.
+	site_dialog() {
+		const here = this.here();
+		const name = (this.ctl.bin(here) || {}).warehouse_name || here;
+		let picker = null;
+		return this.save_dialog({
+			kind: "site",
+			row: null,
+			title: __("Add items for a job"),
+			primary_label: __("Open the job's site"),
+			fields: [
+				{
+					fieldtype: "HTML",
+					fieldname: "bm_site_text",
+					options: `<p>${this.esc(__("{0} has no job of its own, so stock added here is charged to no job.", [name]))}</p>
+						<p class="bm-muted">${this.esc(
+							__("Pick the job these are for. Its own site opens, and you add the items there. What is here already can be brought over from {0}.", [name])
+						)}</p>`,
+				},
+				{ fieldtype: "HTML", fieldname: "bm_job" },
+			],
+			values: () => ({ project: picker.project() }),
+			submit: (given) => this.ctl.open_site(given.project),
+			on_build: (d) => {
+				picker = this.job_picker(d, { item_code: "", stock_uom: "" }, {
+					sites_only: true,
+					why: __("Only the jobs that keep material on site are listed."),
+				});
+				picker.set_rule("site");
+			},
+		});
+	}
+
+	// Used on the job (v1.935.0): a take (api.stock_scan.take, a Material Issue) from the Project Shelf or a job site.
+	// At a job's site it is charged to that job (job_site_rules.site_take_project), so nothing is asked; at the
+	// shelf, and at a site with no job of its own, the person names the job (logic.take_rule), and at the shelf the
+	// jobs that hold the item are listed first.
+	take_dialog(row) {
+		const here = this.here();
+		const place = this.ctl.place(here);
+		const rule = this.bm.take_rule(place);
+		const at_shelf = !!place && place.kind === "shelf";
+		const charged =
+			place && place.kind === "site" && place.project
+				? __("Charged to {0}, the job this site is for.", [this.safe(place.project_name)])
+				: __("Posts a Material Issue from here, charged to the job.");
+		let picker = null;
+		return this.save_dialog({
+			kind: "take",
+			row,
+			title: __("Used on the job: {0}", [this.safe(row.item_name)]),
+			primary_label: __("Used on the job"),
+			values: (d, picked) => Object.assign({}, picked || {}, { project: picker.project(), job_rule: picker.rule() }),
+			on_build: (d) => {
+				picker = this.job_picker(d, row, {
+					holders: at_shelf,
+					why: at_shelf
+						? __("Everything on the Project Shelf belongs to a job, so the take names the job it was used on.")
+						: __("This job site has no job of its own, so the take names the job it was used on."),
+				});
+				picker.set_rule(rule);
+			},
+			fields: [
+				{ fieldtype: "HTML", fieldname: "bm_job" },
+				{
+					fieldtype: "Float",
+					fieldname: "qty",
+					label: __("How many were used ({0})", [this.safe(row.stock_uom)]),
+					description: charged,
+				},
+			],
+		});
+	}
+
+	// "What did one cost?" for an order line with no price (v1.935.0), asked as /stock-scan asks it
+	// (logic.orderPriceText): a person who may price the order types the price of one unit in the ORDER's unit, or
+	// says it was free and why; one who may only mark it free can do that or stop; one who can do neither is told
+	// that purchasing was asked, and nothing is received.
+	order_price_dialog(kind, row, given, prompt) {
+		const copy = this.bm.orderPriceText(prompt, given.qty);
+		const text = (extra) =>
+			`<p>${this.esc(copy.lead)}</p>${extra}<p class="bm-muted">${this.esc(copy.note)}</p>`;
+		if (!prompt.can_price && !prompt.can_mark_free) {
+			const d = new frappe.ui.Dialog({
+				title: this.safe(copy.title),
+				fields: [{ fieldtype: "HTML", fieldname: "bm_price_text", options: text(`<p>${this.esc(copy.cannot)}</p>`) }],
+				primary_action_label: copy.stop,
+				primary_action: () => d.hide(),
+			});
+			d.show();
+			return d;
+		}
+		const fields = [
+			{
+				fieldtype: "HTML",
+				fieldname: "bm_price_text",
+				options: text(prompt.can_price ? `<p class="bm-muted">${this.esc(copy.per)}</p>` : `<p>${this.esc(copy.cannot)}</p>`),
+			},
+		];
+		if (prompt.can_price) fields.push({ fieldtype: "Data", fieldname: "order_rate", label: this.safe(copy.label) });
+		if (prompt.can_mark_free) {
+			fields.push(
+				{ fieldtype: "Check", fieldname: "no_charge", label: this.safe(copy.free), default: prompt.can_price ? 0 : 1 },
+				{ fieldtype: "Data", fieldname: "no_charge_reason", label: this.safe(copy.reasonLabel), description: this.safe(copy.reasonHint) }
+			);
+		}
+		return this.save_dialog({
+			kind,
+			row,
+			title: this.safe(copy.title),
+			primary_label: prompt.can_price ? copy.button : copy.free,
+			fields,
+			// Free, with its reason; else the price, whose key is always set so a blank box is asked for, not sent.
+			values: (d, picked) => {
+				const p = picked || {};
+				const free = !prompt.can_price || !!(p.no_charge !== undefined ? p.no_charge : d.get_value("no_charge"));
+				const out = Object.assign({}, given, { order_uom: prompt.uom });
+				if (free) Object.assign(out, { no_charge: 1, no_charge_reason: p.no_charge_reason || d.get_value("no_charge_reason") || "" });
+				else out.order_rate = p.order_rate !== undefined ? p.order_rate : d.get_value("order_rate");
+				return out;
+			},
+		});
+	}
+
 	add_dialog() {
 		let timer = null;
 		let seq = 0;
@@ -2081,7 +2555,10 @@ class BinManagerPage {
 	//
 	// From a copy of the bundle below BM_CREATE_LEVEL it is the bin's own dialog it always was: this bin, no choice,
 	// saved through submit("create").
-	create_dialog(prefill) {
+	//
+	// `then` (v1.935.0): called with the new item's code once it is created, by Add item here, which carries on
+	// with it.
+	create_dialog(prefill, then) {
 		const boot = this.ctl.state.boot || {};
 		const ready = this.create_ready();
 		const here = this.here();
@@ -2188,10 +2665,17 @@ class BinManagerPage {
 			// A reply that never came may have saved: from then on the bin stays as it was sent.
 			submit: ready
 				? (given, ref) =>
-						this.ctl.create_item(given, ref).catch((err) => {
-							if (err && err.keep_ref && err.error && !locked) lock(dialog);
-							return Promise.reject(err);
-						})
+						this.ctl.create_item(given, ref).then(
+							(out) => {
+								const code = (out && out.result && out.result.item_code) || String(given.item_code || "").trim();
+								if (then && code) setTimeout(() => then(code), 0);
+								return out;
+							},
+							(err) => {
+								if (err && err.keep_ref && err.error && !locked) lock(dialog);
+								return Promise.reject(err);
+							}
+						)
 				: undefined,
 			on_build: (d) => {
 				const preview = d.fields_dict.preview.$wrapper;

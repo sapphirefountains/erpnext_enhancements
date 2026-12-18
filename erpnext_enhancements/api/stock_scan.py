@@ -1222,6 +1222,7 @@ def add(
 	order_rate=None,
 	no_charge=0,
 	no_charge_reason=None,
+	note=None,
 ):
 	"""Add stock to a location: received against an open order line, or added without one.
 
@@ -1261,6 +1262,15 @@ def add(
 	box: nothing is received, and purchasing gets a ToDo on the order (``asked`` names them),
 	made here, when the question is answered, so it is kept. No log row is written for the
 	question.
+
+	**At a job site** (v1.935.0, ER-2026-1360795) an order line bought for a different job is
+	refused before anything is asked or posted (``stock_scan_rules.site_receipt_clash``): a take at
+	the site is charged to the site's job, so the goods would be charged to the wrong one. A line
+	bought for no job may be received there.
+
+	``note`` (v1.935.0) is the reason given for stock added without a purchase order: the Bin
+	Manager's *Add item here* asks for one when the stock is on no record. It is added to the Stock
+	Entry's remarks for the reviewer (``stock_scan_rules.add_reason``), and ignored on a receipt.
 	"""
 	_check_access()
 	ref = _client_ref(client_ref)
@@ -1279,6 +1289,7 @@ def add(
 
 		line = cstr(purchase_order_item).strip()
 		purchase_order = frappe.db.get_value("Purchase Order Item", line, "parent")
+		_refuse_other_jobs_line(location, line, purchase_order)
 		prompt = _order_price_prompt(purchase_order, line, item, qty, order_rate, no_charge, no_charge_reason)
 		if prompt:
 			return prompt
@@ -1351,6 +1362,9 @@ def add(
 		remarks += " " + _("No cost was on record: {0} entered a unit cost of {1} per {2}.").format(
 			who, flt(rate, 4), item.stock_uom
 		)
+	reason = rules.add_reason(note)
+	if reason:
+		remarks += " " + _("Reason given: {0}").format(reason)
 	log = _begin_log(
 		ref,
 		rules.ACTION_ADD_WITHOUT_PO,
@@ -1377,6 +1391,29 @@ def add(
 	_post(se)
 	_finish_log(log, "Stock Entry", se.name)
 	return _result(log.name)
+
+
+def _refuse_other_jobs_line(location, line, purchase_order):
+	"""Refuse receiving, at a job's site, an order line bought for a different job (v1.935.0,
+	``stock_scan_rules.site_receipt_clash``). Nothing is read anywhere but a site, so a receipt
+	into a bin, the Project Shelf or the boneyard is exactly what it was."""
+	site_job = job_sites.site_project(location.name)
+	if not site_job:
+		return
+	line_job = frappe.db.get_value("Purchase Order Item", line, "project")
+	if not rules.site_receipt_clash(site_job, line_job):
+		return
+	names = {job: frappe.db.get_value("Project", job, "project_name") or job for job in (site_job, line_job)}
+	frappe.throw(
+		_(
+			"{0} was ordered for {1}, and {2} is the site of {3}. Receive it in the shop or at the site of {1}."
+		).format(
+			purchase_order or line,
+			names[line_job],
+			location.warehouse_name or location.name,
+			names[site_job],
+		)
+	)
 
 
 @frappe.whitelist(methods=["POST"])

@@ -600,6 +600,117 @@ class TestManagerBoot(_Base):
 		with self.assertRaises(base.FRAPPE.PermissionError):
 			base.bins.manager_boot()
 
+	def test_a_receipt_is_offered_only_to_who_may_post_one(self):
+		"""v1.935.0: Add item here offers "Delivered on a purchase order" only with Purchase Receipt create and
+		submit, the two api.stock_scan.add's receipt needs."""
+		self.assertIs(base.bins.manager_boot()["can_receive"], True)
+		STATE["perm"][("Purchase Receipt", "submit")] = False
+		self.assertIs(base.bins.manager_boot()["can_receive"], False)
+		STATE["perm"][("Purchase Receipt", "submit")] = True
+		STATE["perm"][("Purchase Receipt", "create")] = False
+		self.assertIs(base.bins.manager_boot()["can_receive"], False)
+
+
+class TestAddItemHereOnTheServer(_Base):
+	"""v1.935.0 (ER-2026-1360795): the server half of Add item here, on the real ``api/stock_scan.py``.
+
+	The page saves through /stock-scan's own ``add``, ``move_here`` and ``take``. Two things changed in
+	``add``: the reason given for stock on no record goes into the Stock Entry's remarks (``note``), and
+	at a job's site an order line bought for another job is refused before anything is asked or posted.
+	"""
+
+	SITE_JOB = "PRJ-90001"
+
+	def setUp(self):
+		super().setUp()
+		self._site_project = base.scan.job_sites.site_project
+		self._price_prompt = base.scan._order_price_prompt
+		self._procurement = sys.modules.get("erpnext_enhancements.api.procurement", _NO_ERPNEXT)
+		self.received = []
+		fake = types.ModuleType("erpnext_enhancements.api.procurement")
+
+		def receive_order_line(line, qty, warehouse, **kwargs):
+			self.received.append((line, qty, warehouse))
+			return {"purchase_receipt": "MAT-PRE-0001"}
+
+		fake.receive_order_line = receive_order_line
+		sys.modules["erpnext_enhancements.api.procurement"] = fake
+		# The line is priced: the order-price question is another suite's.
+		base.scan._order_price_prompt = lambda *args, **kwargs: None
+		for name, title in ((self.SITE_JOB, "Water Wall"), ("PRJ-80000", "Old Lobby")):
+			base._table("Project")[name] = {"name": name, "project_name": title, "status": "Open"}
+		for line, parent, project in (
+			("poi-7", "PO-0007", self.SITE_JOB),
+			("poi-8", "PO-0008", "PRJ-80000"),
+			("poi-9", "PO-0009", None),
+		):
+			base._table("Purchase Order Item")[line] = {"name": line, "parent": parent, "project": project}
+
+	def tearDown(self):
+		base.scan.job_sites.site_project = self._site_project
+		base.scan._order_price_prompt = self._price_prompt
+		if self._procurement is _NO_ERPNEXT:
+			sys.modules.pop("erpnext_enhancements.api.procurement", None)
+		else:
+			sys.modules["erpnext_enhancements.api.procurement"] = self._procurement
+
+	def at_site(self, warehouse=BIN_A):
+		"""Make ``warehouse`` the site of SITE_JOB, as job_sites answers it."""
+		base.scan.job_sites.site_project = lambda name: self.SITE_JOB if name == warehouse else None
+
+	def receive(self, line, ref=1):
+		return base.scan.add("PDT-0001", BIN_A, 2, base._ref(ref), purchase_order_item=line)
+
+	def test_the_reason_goes_into_the_entrys_remarks_as_one_clean_line(self):
+		base.scan.add("PDT-0001", BIN_A, 2, base._ref(1), without_po=1, note="  left over\n from <b>the</b> job ")
+		(se,) = base._vouchers("Stock Entry")
+		self.assertTrue(se["remarks"].endswith("Reason given: left over from the job"), se["remarks"])
+		(log,) = base._table("Stock Scan Log").values()
+		self.assertEqual(log["needs_review"], 1, "still flagged for a stock manager")
+
+	def test_without_a_reason_the_remarks_are_what_they_were(self):
+		base.scan.add("PDT-0001", BIN_A, 2, base._ref(1), without_po=1)
+		base.scan.add("PDT-0001", BIN_A, 2, base._ref(2), without_po=1, note="   ")
+		for se in base._vouchers("Stock Entry"):
+			self.assertNotIn("Reason given", se["remarks"])
+
+	def test_at_a_site_another_jobs_line_is_refused_before_anything(self):
+		self.at_site()
+		self.assertRefused(
+			self.receive,
+			"PO-0008 was ordered for Old Lobby",
+			"is the site of Water Wall",
+			"Receive it in the shop or at the site of Old Lobby",
+			line="poi-8",
+		)
+		self.assertEqual(self.received, [])
+		self.assertEqual(base._table("Stock Scan Log"), {})
+
+	def test_at_a_site_its_own_jobs_line_and_a_line_for_no_job_are_received(self):
+		self.at_site()
+		self.receive("poi-7", ref=1)
+		self.receive("poi-9", ref=2)
+		self.assertEqual(self.received, [("poi-7", 2.0, BIN_A), ("poi-9", 2.0, BIN_A)])
+
+	def test_anywhere_else_any_line_is_received_as_before(self):
+		self.receive("poi-8")
+		self.assertEqual(self.received, [("poi-8", 2.0, BIN_A)])
+
+	def test_the_site_is_checked_before_the_price_is_asked(self):
+		"""A line the site will refuse must not first ask what it cost (and make purchasing a ToDo)."""
+		asked = []
+		base.scan._order_price_prompt = lambda *args, **kwargs: asked.append(args)
+		self.at_site()
+		with self.assertRaises(base.FRAPPE.ValidationError):
+			self.receive("poi-8")
+		self.assertEqual(asked, [])
+
+	def test_the_endpoints_the_door_saves_through_are_posts(self):
+		source = API.read_text(encoding="utf-8")
+		for name in ("add", "move_here", "take"):
+			with self.subTest(endpoint=name):
+				self.assertRegex(source, rf'@frappe\.whitelist\(methods=\["POST"\]\)\ndef {name}\(')
+
 
 # --------------------------------------------------------------------------- the page
 

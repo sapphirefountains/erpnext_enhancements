@@ -19,13 +19,20 @@
  * The endpoints are the ones /stock-scan already calls, plus bin_assignments.create_and_assign
  * and bin_assignments.manager_boot, which this page added, and (v1.894.0) bin_assignments.create_item,
  * New item with no bin chosen.
+ *
+ * ADD ITEM HERE (v1.935.0, ER-2026-1360795) is the door at the places nothing is put on as an item's bin:
+ * the Project Shelf, the boneyard and a job site. It saves through /stock-scan's own add, move_here and take,
+ * so each is the document the phone page would post, logged and undoable alike.
  */
 
 // The unit-cost question (TASK-2026-02914): the same pure pieces /stock-scan asks it with, so the two
 // screens word it, check it and cap it alike. A count up from an empty bin, for an item ERPNext has
 // no cost for, is answered with {needs_valuation_rate: true, ...} instead of a save.
 export { MAX_UNIT_COST, costPromptText, isCostPrompt, unitCostProblem } from "../stock_scan/logic.js";
-import { unitCostProblem } from "../stock_scan/logic.js";
+// The order-price question (v1.809.0 on /stock-scan): a receipt on an order line with no price. Add item here
+// (v1.935.0) receives on order lines too, so it asks the same question in the same words.
+export { isOrderPricePrompt, orderPriceProblem, orderPriceText } from "../stock_scan/logic.js";
+import { orderPriceProblem, unitCostProblem } from "../stock_scan/logic.js";
 
 export const PAGE = "bin-manager";
 export const BA = "erpnext_enhancements.inventory_enhancements.bin_assignments.";
@@ -76,6 +83,13 @@ export const ENDPOINTS = {
 	create_item: BA + "create_item",
 	whose: BA + "change_whose",
 	undo: SCAN + "undo",
+	// Add item here (v1.935.0): where the stock came from decides the document. Moved here is a transfer
+	// (move_here); delivered on an order is a Purchase Receipt on its line (add); on no record is a Material
+	// Receipt at the cost on record, flagged for review (add, without_po). "Used on the job" is a take.
+	move_here: SCAN + "move_here",
+	receive: SCAN + "add",
+	found: SCAN + "add",
+	take: SCAN + "take",
 };
 
 export const ACTION_LABELS = {
@@ -87,6 +101,8 @@ export const ACTION_LABELS = {
 	add: "Add existing item",
 	create: "New item",
 	whose: "Change whose",
+	add_here: "Add item here",
+	take: "Used on the job",
 };
 
 // ------------------------------------------------------------------ routes
@@ -269,6 +285,16 @@ export function check_values(kind, row, values, current) {
 		if (v.job_rule && JOB_REFUSALS[v.job_rule] && !String(v.project || "").trim()) return JOB_REFUSALS[v.job_rule];
 		return null;
 	}
+	if (kind === "add_here") return v.item_code ? "Say where these came from." : "Pick an item.";
+	if (kind === "move_here" || kind === "receive" || kind === "found") return add_problem(kind, v);
+	if (kind === "take") {
+		const qty = number(v.qty);
+		const on_hand = Number(row && row.on_hand) || 0;
+		if (!Number.isFinite(qty) || qty <= 0) return "Enter how many were used, more than 0.";
+		if (qty > on_hand + TOLERANCE) return `Only ${amount(on_hand, row && row.stock_uom)} is here.`;
+		if (v.job_rule && JOB_REFUSALS[v.job_rule] && !String(v.project || "").trim()) return JOB_REFUSALS[v.job_rule];
+		return null;
+	}
 	if (kind === "add" && !(v.item_code || (row && row.item_code))) return "Pick an item.";
 	if (kind === "create" || kind === "create_item") {
 		for (const [field, words] of [
@@ -281,6 +307,11 @@ export function check_values(kind, row, values, current) {
 		}
 	}
 	return null;
+}
+
+// Whether a box holds something (Frappe hands back null for a blank Float).
+function given(value) {
+	return value !== null && value !== undefined && String(value).trim() !== "";
 }
 
 // The server call a save makes: { method, args }. Every write carries its client_ref; Undo is
@@ -319,6 +350,35 @@ export function request(kind, warehouse, row, values, ref) {
 	}
 	if (kind === "boneyard") {
 		const args = { item_code, from_warehouse: warehouse, qty: number(v.qty), client_ref: ref };
+		if (project) args.project = project;
+		return { method, args };
+	}
+	// Add item here (v1.935.0). `warehouse` is the place on screen, where the stock arrives; a move's source is
+	// `source`, never from_warehouse, which the controller reads as the place a row is at.
+	if (kind === "move_here") {
+		const args = { item_code, warehouse, from_warehouse: v.source, qty: number(v.qty), client_ref: ref };
+		if (project) args.project = project;
+		return { method, args };
+	}
+	if (kind === "receive") {
+		const args = { item_code, warehouse, qty: number(v.qty), client_ref: ref, purchase_order_item: v.purchase_order_item };
+		// The answer to the order-price question, when it was asked: free with a reason, or the price of one unit.
+		if (v.no_charge) {
+			args.no_charge = 1;
+			args.no_charge_reason = String(v.no_charge_reason || "").trim();
+		} else if (given(v.order_rate)) {
+			args.order_rate = orderPriceProblem(v.order_rate).rate;
+		}
+		return { method, args };
+	}
+	if (kind === "found") {
+		const args = { item_code, warehouse, qty: number(v.qty), client_ref: ref, without_po: 1, note: String(v.note || "").trim() };
+		if (project) args.project = project;
+		if ("rate" in v && given(v.rate)) args.rate = unitCostProblem(v.rate).rate;
+		return { method, args };
+	}
+	if (kind === "take") {
+		const args = { item_code, warehouse, qty: number(v.qty), client_ref: ref };
 		if (project) args.project = project;
 		return { method, args };
 	}
@@ -394,6 +454,8 @@ export function permissions(boot, location) {
 		can_count: !!b.can_count,
 		can_move: !!b.can_move,
 		can_create_items: !!b.can_create_items,
+		// Purchase Receipt create and submit (v1.935.0): Add item here's "Delivered on a purchase order".
+		can_receive: !!b.can_receive,
 		// Whether an item's name links to its Item record: Item read. A boot that does not say is "yes".
 		can_open_items: b.can_open_items !== false,
 		boneyard: b.boneyard_warehouse || null,
@@ -480,10 +542,25 @@ export function split_question(change, uom) {
 export const JOB_QUESTIONS = {
 	off: "Which job were these bought for?",
 	onto: "Which job are these being set aside for?",
+	// Add item here and Used on the job (v1.935.0).
+	found: "Which job are these for?",
+	take: "Which job were these used on?",
+	site: "Which job are these for?",
 };
 export const JOB_REFUSALS = {
 	off: "Pick the job these were bought for.",
 	onto: "Pick the job these are being set aside for.",
+	found: "Pick the job these are for.",
+	take: "Pick the job these were used on.",
+	site: "Pick the job these are for.",
+};
+// The line a chosen job is shown on: "Bought for Water Wall".
+export const JOB_CHOSEN = {
+	off: "Bought for",
+	onto: "Set aside for",
+	found: "For",
+	take: "Used on",
+	site: "For",
 };
 
 /**
@@ -539,12 +616,13 @@ export function apply_local(kind, row, values) {
 	const qty = number((values || {}).qty);
 	if (!Number.isFinite(qty)) return row;
 	const on_hand = Number(row.on_hand) || 0;
-	if (kind === "move" || kind === "boneyard") row.on_hand = Math.max(on_hand - qty, 0);
+	if (kind === "move" || kind === "boneyard" || kind === "take") row.on_hand = Math.max(on_hand - qty, 0);
 	else if (kind === "count") row.on_hand = Math.max(qty, 0);
 	return row;
 }
 
-// The buttons a row shows, in order. `warehouse` is the bin on screen.
+// The buttons a row shows, in order. `warehouse` is the bin on screen; `place` is here_place's answer for it
+// (v1.935.0), which a page from before it does not pass, and then no row offers a take.
 //   count     Stock Reconciliation create + submit (set_count posts one as the user)
 //   whose     the same, at the Project Shelf when a count there names its jobs (change_whose)
 //   move      Stock Entry create + submit, and something here to move
@@ -552,7 +630,9 @@ export function apply_local(kind, row, values) {
 //             put on (assignable: not the boneyard, the Project Shelf or a job site)
 //   boneyard  the module gate, a transfer, a boneyard set, something here, and not the boneyard
 //   unassign  the module gate, for an item this bin holds by rule, default or nobody's decision
-export function row_actions(row, perms, warehouse) {
+//   take      "Used on the job" (v1.935.0): Stock Entry create + submit, something here, at the Project Shelf or
+//             a job site that is not a finished job's (a take there is charged to that job, and refused)
+export function row_actions(row, perms, warehouse, place) {
 	const p = perms || {};
 	const r = row || {};
 	const here = Number(r.on_hand) > TOLERANCE;
@@ -565,6 +645,7 @@ export function row_actions(row, perms, warehouse) {
 	if (p.can_manage && !r.assigned && assignable(p, warehouse)) out.push("keep");
 	if (p.can_manage && p.can_move && p.boneyard && !is_boneyard && here) out.push("boneyard");
 	if (p.can_manage && (r.assigned || r.is_default || r.undecided)) out.push("unassign");
+	if (p.can_move && here && place && !place.closed && (place.kind === "shelf" || place.kind === "site")) out.push("take");
 	return out;
 }
 
@@ -615,6 +696,182 @@ export function create_prefill(query) {
 	const text = String(query || "").trim();
 	if (!text) return {};
 	return /\s/.test(text) ? { item_name: text } : { item_code: text };
+}
+
+// ------------------------------------------------------------------ Add item here (v1.935.0)
+
+// The purchasing lead's ask (ER-2026-1360795): add an item at the Project Shelf, the boneyard and a job site.
+// Add existing item and New item are an assign, which those places refuse (assignable), so they had no way in
+// here. Stock arrives at them three ways, each a different document, and the dialog asks which
+// (ADD_SOURCES). Every save is /stock-scan's own (add, move_here), so it is logged and undoable the same way.
+
+// The answers to "Where did these come from?".
+export const ADD_SOURCES = [
+	{ key: "move_here", label: "Moved here from another location", button: "Move here" },
+	{ key: "receive", label: "Delivered on a purchase order not yet received", button: "Receive" },
+	{ key: "found", label: "Not on any record", button: "Add" },
+];
+
+// The longest reason "Not on any record" takes: stock_scan_rules.ADD_REASON_MAX, one line for the reviewer.
+export const ADD_NOTE_MAX = 140;
+
+/**
+ * What kind of place `warehouse` is, for Add item here and Used on the job: { warehouse, kind, project,
+ * project_name, closed } with kind "shelf", "site" or "boneyard", or null for any other place. `bin` is the boot's row for it
+ * (bin_views.decorate gives every job site its kind, and a job's site its project); `location` is the bin's own
+ * read, which answers for a site opened since the boot was read (get_location's job_site and project_shelf).
+ * A site with no job of its own (production's hand-made Job Site - SF) has project null.
+ */
+export function here_place(perms, warehouse, bin, location) {
+	const p = perms || {};
+	const b = bin || {};
+	const loc = location && location.warehouse === warehouse ? location : {};
+	if (!warehouse) return null;
+	if (p.boneyard && p.boneyard === warehouse) return { warehouse, kind: "boneyard", project: null, project_name: null, closed: false };
+	if (b.kind === "project_shelf" || loc.project_shelf) return { warehouse, kind: "shelf", project: null, project_name: null, closed: false };
+	const site = loc.job_site && loc.job_site.project ? loc.job_site : null;
+	if (b.kind === "job_site" || site) {
+		const project = b.project || (site && site.project) || null;
+		const project_name = project ? b.project_name || (site && site.project_name) || project : null;
+		return { warehouse, kind: "site", project, project_name, closed: !!b.project_closed };
+	}
+	return null;
+}
+
+// The bin's door: Add item here, at a place nothing is put on as an item's bin (assignable is false: the Project
+// Shelf, the boneyard, a job site), for a caller who may post a transfer or a receipt. Not at a finished job's
+// site: nothing more goes there (job_sites.refuse_send).
+export function here_actions(perms, warehouse, place) {
+	const p = perms || {};
+	if (!warehouse || assignable(p, warehouse)) return [];
+	if (place && place.closed) return [];
+	return p.can_move || p.can_receive ? ["add_here"] : [];
+}
+
+// Whether the door adds at this place, or first opens a job's own site: a job site with no job of its own is
+// charged to nobody, so its stock is added at the job's site instead (the person names the job).
+export function needs_job_site(place) {
+	return !!place && place.kind === "site" && !place.project;
+}
+
+/**
+ * The answers to "Where did these come from?" for the item picked: get_item's answer at the place on screen.
+ * Each is { key, label, button, enabled, why, choices }, a choice being { value, label, qty, enabled, why, ...}.
+ *   move_here  the places it is on hand elsewhere (get_item's `elsewhere`), each a source to transfer from,
+ *              with what is free to move there (`available`). Stock Entry create + submit (can_move).
+ *   receive    its open purchase order lines (`open_orders`), each with what is still to come, in the stock
+ *              unit. Purchase Receipt create + submit (can_receive). At a job's site a line bought for another
+ *              job is shown and refused (stock_scan_rules.site_receipt_clash): the site's takes are its job's.
+ *   found      on no record: a Material Receipt at the cost on record, flagged for review (can_move).
+ * A brand-new item (`fresh`: just made with New item) is on no record anywhere, so "found" is all it gets.
+ */
+export function add_sources(item, perms, place, fresh) {
+	const p = perms || {};
+	const it = item || {};
+	const uom = it.stock_uom || "";
+	const here = place && place.warehouse;
+	const site_job = place && place.kind === "site" ? place.project : null;
+	const places = (Array.isArray(it.elsewhere) ? it.elsewhere : [])
+		.filter((e) => e && e.warehouse && e.warehouse !== here)
+		.map((e) => {
+			const free = Number(e.available !== undefined && e.available !== null ? e.available : e.on_hand) || 0;
+			const where = e.job_site ? " (job site)" : e.project_shelf ? " (Project Shelf)" : "";
+			return {
+				value: e.warehouse,
+				label: `${e.warehouse_name || e.warehouse}${where} · ${amount(free, uom)}`,
+				qty: free,
+				enabled: free > TOLERANCE,
+				why: free > TOLERANCE ? "" : "All of it is reserved there.",
+			};
+		});
+	const lines = (Array.isArray(it.open_orders) ? it.open_orders : [])
+		.filter((l) => l && l.purchase_order_item)
+		.map((l) => {
+			const to_come = Number(l.pending_stock_qty) || 0;
+			const job = l.project_name || l.project;
+			const other = !!(site_job && l.project && l.project !== site_job);
+			const bits = [l.purchase_order, l.supplier_name || l.supplier, `${amount(to_come, uom)} to come`];
+			if (job) bits.push(`for ${job}`);
+			else if (l.for_project_shelf) bits.push("for the Project Shelf");
+			return {
+				value: l.purchase_order_item,
+				label: bits.filter(Boolean).join(" · "),
+				qty: to_come,
+				project: l.project || null,
+				enabled: !other && to_come > TOLERANCE,
+				why: other ? `Ordered for ${job}: receive it in the shop or at that job's site.` : "",
+			};
+		});
+	const source = (key, enabled, why, choices) => {
+		const s = ADD_SOURCES.find((x) => x.key === key);
+		return { key, label: s.label, button: s.button, enabled, why: enabled ? "" : why, choices };
+	};
+	const found = source("found", !!p.can_move, "You can't post stock entries.", []);
+	if (fresh) return [found];
+	return [
+		source(
+			"move_here",
+			!!p.can_move && places.some((c) => c.enabled),
+			p.can_move ? "It is on hand nowhere else." : "You can't post stock entries.",
+			places
+		),
+		source(
+			"receive",
+			!!p.can_receive && lines.some((c) => c.enabled),
+			!p.can_receive ? "You can't receive purchase orders." : lines.length ? "None of its open orders can be received here." : "There is no open purchase order for it.",
+			lines
+		),
+		found,
+	];
+}
+
+/**
+ * The job question a source asks at `place` (here_place): "onto" or "off" for a move onto or off the Project
+ * Shelf (`move_rule`, the controller's job_rule between the source and here), "found" for stock on no record at
+ * the shelf (everything on it is a job's), else null. A receipt carries its order line's job, and a job's site
+ * names its own, so neither asks.
+ */
+export function add_job_rule(source, place, move_rule) {
+	if (source === "move_here") return move_rule || null;
+	if (source === "found") return place && place.kind === "shelf" ? "found" : null;
+	return null;
+}
+
+// The job question Used on the job asks: at the Project Shelf, and at a job site with no job of its own. At a
+// job's site the take is that job's (job_site_rules.site_take_project), so nothing is asked.
+export function take_rule(place) {
+	if (!place) return null;
+	if (place.kind === "shelf") return "take";
+	return place.kind === "site" && !place.project ? "take" : null;
+}
+
+// What check_values says about an Add item here save, or null.
+function add_problem(kind, v) {
+	if (!v.item_code) return "Pick an item.";
+	const qty = number(v.qty);
+	const uom = v.stock_uom;
+	if (kind === "move_here" && !v.source) return "Pick where it was moved from.";
+	if (kind === "receive" && !v.purchase_order_item) return "Pick the purchase order it came on.";
+	if (!Number.isFinite(qty) || qty <= 0) return "Enter how many, more than 0.";
+	if (kind === "move_here" && given(v.max) && qty > Number(v.max) + TOLERANCE) return `Only ${amount(v.max, uom)} can be moved from there.`;
+	if (kind === "found") {
+		const note = String(v.note || "").trim();
+		if (!note) return "Say why these are here, in one line for the reviewer.";
+		if (note.length > ADD_NOTE_MAX) return `Keep the reason to one line (${ADD_NOTE_MAX} characters).`;
+	}
+	if (v.job_rule && JOB_REFUSALS[v.job_rule] && !String(v.project || "").trim()) return JOB_REFUSALS[v.job_rule];
+	// The answers to the server's questions, once asked: the order's price, or a unit cost.
+	if (kind === "receive" && v.no_charge) {
+		if (!String(v.no_charge_reason || "").trim()) return "Say why it was free.";
+	} else if (kind === "receive" && "order_rate" in v) {
+		const price = orderPriceProblem(v.order_rate, v.order_uom);
+		if (price.problem) return price.problem;
+	}
+	if (kind === "found" && "rate" in v) {
+		const cost = unitCostProblem(given(v.rate) ? v.rate : "", uom, qty, v.max_value);
+		if (cost.problem) return cost.problem;
+	}
+	return null;
 }
 
 // Unassign is refused while stock is here (stock_scan_rules.unassign_refusal), so with stock it
@@ -744,6 +1001,10 @@ export function describe_log(row) {
 			return `Moved ${qty} of ${what} here`;
 		case "Take":
 			return `Took ${qty} of ${what}`;
+		case "Add Without PO":
+			return `Added ${qty} of ${what} here (on no record)`;
+		case "Receive":
+			return `Received ${qty} of ${what}${r.purchase_order ? ` on ${r.purchase_order}` : ""}`;
 		default:
 			return `${r.action || "Saved"}: ${qty} of ${what}`;
 	}

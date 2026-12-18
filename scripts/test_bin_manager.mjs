@@ -153,12 +153,22 @@ function makeServer(options) {
 			if (name === "set_count" && fixture.nocost && (!args.rate || fixture.stubborn)) {
 				return { needs_valuation_rate: true, item_code: args.item_code, item_name: "ELBOW, 2 IN", uom: "Unit", qty: args.qty, suggestion: 6.5, source: "the last purchase of it: Purchase Order PO-0007, Oct 3", max_rate: 100000, max_value: 25000 };
 			}
+			// Add item here (v1.935.0): stock on no record for an item with no cost asks what one costs, and a receipt on
+			// an order line with no price asks the order's price, until the answer comes with the save.
+			if (name === "add" && fixture.add_nocost && args.without_po && !args.rate) {
+				return { needs_valuation_rate: true, item_code: args.item_code, item_name: "VALVE", uom: "Unit", qty: args.qty, suggestion: null, source: null, max_rate: 100000, max_value: 25000 };
+			}
+			if (name === "add" && fixture.order_prompt && args.purchase_order_item && !args.order_rate && !args.no_charge) {
+				return Object.assign({ needs_order_price: true, item_code: args.item_code, item_name: "VALVE", qty: args.qty, max_rate: 100000 }, fixture.order_prompt);
+			}
 			if (name === "search_items") return JSON.parse(JSON.stringify(fixture.search_items || [{ item_code: "PDT-0009", item_name: "VALVE", is_stock_item: 1, on_hand_here: 0 }]));
 			// New item with no bin (v1.894.0, bin_assignments.create_item): the Item alone, no log row.
 			if (name === "create_item") {
 				return { item_code: args.item_code, item_name: args.item_name, repeated: !!server.repeat, message: `Created ${args.item_name} (${args.item_code}). It is on no bin yet: add it to its bin with Add existing item.` };
 			}
 			if (name === "create_and_assign") server.created.push({ warehouse: args.warehouse, item_code: args.item_code, item_name: args.item_name, stock_uom: args.stock_uom });
+			// Add item here (v1.935.0): the item at the place on screen, where else it is and its open order lines.
+			if (name === "get_item" && fixture.item_here) return JSON.parse(JSON.stringify(fixture.item_here(args)));
 			// The item's card at a location: at the Project Shelf it says which jobs hold the item (v1.804.0).
 			if (name === "get_item") return JSON.parse(JSON.stringify(fixture.shelf_item || { item_code: args.item_code, project_shelf: false, shelf_jobs: [], shelf_jobs_exact: true }));
 			if (name === "search_projects") return JSON.parse(JSON.stringify(fixture.jobs_found || [{ project: "PRJ-90007", project_name: "Courtyard Rill", customer: "Greenway Homes", status: "Active" }]));
@@ -2922,11 +2932,388 @@ test("the real page: a copy of the bundle below the level keeps the bin's own Ne
 	check("no count opened from an old copy", registry.dialogs.length, 0);
 });
 
+// ------------------------------------------------------------------ Add item here and Used on the job (v1.935.0)
+
+// ER-2026-1360795, the purchasing lead's ask: an add item and add existing item at the Project Shelf, the boneyard and
+// the job sites. Those places take no item as its bin, so the bin's Add existing item and New item (an assign) are
+// refused there. This door adds stock by saying where it came from, through /stock-scan's own saves.
+const NO_JOB_SITE = "Job Site - SF";
+const ADD_BOOT = Object.assign({}, SHELF_BOOT, {
+	can_receive: true,
+	bins: SHELF_BOOT.bins.concat([
+		{ warehouse: NO_JOB_SITE, warehouse_name: "Job Site", trail: "Job Sites", kind: "job_site", on_hand_items: 2, assigned_items: 0, missing_items: 0, unassigned_items: 0 },
+	]),
+});
+// get_item at the place on screen: where else the item is, and its open order lines (api.stock_scan._item_payload).
+const ITEM_HERE = (args) => ({
+	item_code: args.item_code,
+	item_name: args.item_code === "PDT-0009" ? "VALVE" : "FITTING, ELBOW, 2 IN",
+	stock_uom: "Unit",
+	is_stock_item: 1,
+	blocked: null,
+	// At the shelf get_item also says which jobs hold the item there (v1.804.0): a take there starts from them.
+	...(args.warehouse === SHELF ? { project_shelf: true, shelf_jobs: TWO_JOBS.shelf_jobs, shelf_jobs_exact: true } : {}),
+	elsewhere: [
+		{ warehouse: BIN_A, warehouse_name: "Bin A1-1-1", on_hand: 4, available: 4, job_site: false, project_shelf: false },
+		{ warehouse: SITE, warehouse_name: "Job Site PRJ-90001 Water Wall", on_hand: 2, available: 2, job_site: true, project_shelf: false },
+		{ warehouse: BIN_B, warehouse_name: "Shelf B/2", on_hand: 1, available: 0, job_site: false, project_shelf: false },
+	].filter((e) => e.warehouse !== args.warehouse),
+	open_orders: [
+		{ purchase_order: "PO-0007", purchase_order_item: "poi-7", supplier_name: "Pumps Inc", project: "PRJ-90001", project_name: "Water Wall", pending_stock_qty: 6 },
+		{ purchase_order: "PO-0008", purchase_order_item: "poi-8", supplier_name: "Pumps Inc", project: "PRJ-80000", project_name: "Old Lobby", pending_stock_qty: 3 },
+		{ purchase_order: "PO-0009", purchase_order_item: "poi-9", supplier_name: "Fittings Co", project: null, pending_stock_qty: 5, for_project_shelf: true },
+	],
+});
+const ADD_FIXTURE = Object.assign({}, VIEW_FIXTURE, { boot: ADD_BOOT, item_here: ITEM_HERE, shelf_item: TWO_JOBS });
+
+const wrapOf = (d, field) => d.fields_dict[field].$wrapper;
+const htmlOf = (d, field) => wrapOf(d, field).__state.html || "";
+// A delegated click or input inside one of the dialog's HTML fields, as the person makes it.
+const fire = (d, field, selector, value) => {
+	const h = wrapOf(d, field).__state.handlers.find((x) => x.selector === selector);
+	if (!h) throw new Error(`no ${selector} handler on ${field}`);
+	return h.fn({ currentTarget: { getAttribute: () => value, value } });
+};
+const barOf = (registry) => ((registry.found[".bm-bin-actions"] || [{}])[0].innerHTML || "");
+const itemsOf = (registry) => ((registry.found[".bm-items"] || [{}])[0].innerHTML || "");
+const resultsOf = (registry, selector) => (registry.found[selector] ? registry.found[selector].__state.html || "" : "");
+async function openAdd(fixture, warehouse) {
+	const loaded = loadPage(Object.assign({}, ADD_FIXTURE, fixture || {}));
+	loaded.world.go_to("/desk/bin-manager/" + encodeURIComponent(warehouse || SHELF));
+	await settle();
+	loaded.click({ "data-act": "add_here" });
+	loaded.d = loaded.registry.dialogs.pop();
+	await settle();
+	return loaded;
+}
+async function pickItem(d, code) {
+	fire(d, "bm_item", "[data-bm-item]", code || "PDT-0009");
+	await settle();
+}
+
+test("add item here: where the door is, the places, and what a row offers", () => {
+	const perms = logic.permissions(ADD_BOOT);
+	const bin = (w) => ADD_BOOT.bins.find((b) => b.warehouse === w);
+	const place = (w) => logic.here_place(perms, w, bin(w), null);
+	check("the shelf", place(SHELF), { warehouse: SHELF, kind: "shelf", project: null, project_name: null, closed: false });
+	check("the boneyard", place(BONEYARD).kind, "boneyard");
+	check("a job's site, with its job", place(SITE), { warehouse: SITE, kind: "site", project: "PRJ-90001", project_name: "Water Wall", closed: false });
+	check("a finished job's site", place(OLD_SITE).closed, true);
+	check("a site with no job of its own", [place(NO_JOB_SITE).project, logic.needs_job_site(place(NO_JOB_SITE)), logic.needs_job_site(place(SITE))], [null, true, false]);
+	check("a shop bin or a vehicle is none of these", [place(BIN_A), place(VAN)], [null, null]);
+	check("a site opened since the boot answers from its own read", logic.here_place(perms, "Job Site PRJ-1 New - SF", null, { warehouse: "Job Site PRJ-1 New - SF", job_site: { project: "PRJ-1", project_name: "New" } }).project, "PRJ-1");
+	check("the door: the shelf, the boneyard and the sites", [SHELF, BONEYARD, SITE, NO_JOB_SITE].map((w) => logic.here_actions(perms, w, place(w))), [["add_here"], ["add_here"], ["add_here"], ["add_here"]]);
+	check("never at a finished job's site, a bin or a vehicle", [OLD_SITE, BIN_A, VAN].map((w) => logic.here_actions(perms, w, place(w))), [[], [], []]);
+	check("a bin keeps its own two", logic.bin_actions(perms, BIN_A), ["add", "create"]);
+	check("the bin's own two are still not offered at the shelf", logic.bin_actions(perms, SHELF), []);
+	const none = logic.permissions(Object.assign({}, ADD_BOOT, { can_move: false, can_receive: false }));
+	check("no transfer and no receipt: no door", logic.here_actions(none, SHELF, place(SHELF)), []);
+	check("a receipt alone is enough for the door", logic.here_actions(logic.permissions(Object.assign({}, ADD_BOOT, { can_move: false })), SHELF, place(SHELF)), ["add_here"]);
+	const row = { item_code: "PDT-0001", on_hand: 4, stock_uom: "Unit" };
+	check("Used on the job at the shelf and a job's site", [SHELF, SITE, NO_JOB_SITE].map((w) => logic.row_actions(row, perms, w, place(w)).includes("take")), [true, true, true]);
+	check("not at the boneyard, a bin, a finished job's site, or with nothing here", [
+		logic.row_actions(row, perms, BONEYARD, place(BONEYARD)).includes("take"),
+		logic.row_actions(row, perms, BIN_A, place(BIN_A)).includes("take"),
+		logic.row_actions(row, perms, OLD_SITE, place(OLD_SITE)).includes("take"),
+		logic.row_actions(Object.assign({}, row, { on_hand: 0 }), perms, SHELF, place(SHELF)).includes("take"),
+	], [false, false, false, false]);
+	check("a page from before the door passes no place: no take", logic.row_actions(row, perms, SHELF).includes("take"), false);
+	check("who a take asks", [SHELF, SITE, NO_JOB_SITE, BONEYARD].map((w) => logic.take_rule(place(w))), ["take", null, "take", null]);
+});
+
+test("add item here: the answers to where these came from", () => {
+	const perms = logic.permissions(ADD_BOOT);
+	const bin = (w) => ADD_BOOT.bins.find((b) => b.warehouse === w);
+	const at = (w) => logic.here_place(perms, w, bin(w), null);
+	const shelf = logic.add_sources(ITEM_HERE({ item_code: "PDT-0009", warehouse: SHELF }), perms, at(SHELF), false);
+	check("three answers, in order, all open", shelf.map((s) => [s.key, s.enabled]), [["move_here", true], ["receive", true], ["found", true]]);
+	check("moved from: each place with what is free there", shelf[0].choices.map((c) => [c.value, c.label, c.enabled, c.why]), [
+		[BIN_A, "Bin A1-1-1 · 4 Unit", true, ""],
+		[SITE, "Job Site PRJ-90001 Water Wall (job site) · 2 Unit", true, ""],
+		[BIN_B, "Shelf B/2 · 0 Unit", false, "All of it is reserved there."],
+	]);
+	check("the order lines, with what is still to come and whose", shelf[1].choices.map((c) => [c.value, c.label, c.qty]), [
+		["poi-7", "PO-0007 · Pumps Inc · 6 Unit to come · for Water Wall", 6],
+		["poi-8", "PO-0008 · Pumps Inc · 3 Unit to come · for Old Lobby", 3],
+		["poi-9", "PO-0009 · Fittings Co · 5 Unit to come · for the Project Shelf", 5],
+	]);
+	const site = logic.add_sources(ITEM_HERE({ item_code: "PDT-0009", warehouse: SITE }), perms, at(SITE), false);
+	check("at a job's site, another job's line is shown and refused", site[1].choices.map((c) => [c.value, c.enabled, c.why]), [
+		["poi-7", true, ""],
+		["poi-8", false, "Ordered for Old Lobby: receive it in the shop or at that job's site."],
+		["poi-9", true, ""],
+	]);
+	check("the site itself is not a place to move from", site[0].choices.map((c) => c.value), [BIN_A, BIN_B]);
+	const no_receipts = logic.add_sources(ITEM_HERE({ item_code: "PDT-0009", warehouse: SHELF }), logic.permissions(Object.assign({}, ADD_BOOT, { can_receive: false })), at(SHELF), false);
+	check("no Purchase Receipt rights: the order answer is closed, and says why", [no_receipts[1].enabled, no_receipts[1].why], [false, "You can't receive purchase orders."]);
+	const bare = logic.add_sources({ item_code: "X", stock_uom: "Unit", elsewhere: [], open_orders: [] }, perms, at(SHELF), false);
+	check("nowhere else and no order: only on no record", bare.map((s) => [s.key, s.enabled, s.why]), [
+		["move_here", false, "It is on hand nowhere else."],
+		["receive", false, "There is no open purchase order for it."],
+		["found", true, ""],
+	]);
+	check("a brand-new item is on no record anywhere", logic.add_sources(ITEM_HERE({ item_code: "PDT-0420", warehouse: SHELF }), perms, at(SHELF), true).map((s) => s.key), ["found"]);
+	check("the job each answer asks at the shelf", [
+		logic.add_job_rule("move_here", at(SHELF), logic.shelf_move(perms.shelves, BIN_A, SHELF, (w) => w === SITE)),
+		logic.add_job_rule("move_here", at(SHELF), logic.shelf_move(perms.shelves, SITE, SHELF, (w) => w === SITE)),
+		logic.add_job_rule("receive", at(SHELF), null),
+		logic.add_job_rule("found", at(SHELF), null),
+	], ["onto", null, null, "found"]);
+	check("and elsewhere: a move off the shelf to the boneyard names its job; nothing else does", [
+		logic.add_job_rule("move_here", at(BONEYARD), logic.shelf_move(perms.shelves, SHELF, BONEYARD, (w) => w === SITE)),
+		logic.add_job_rule("found", at(BONEYARD), null),
+		logic.add_job_rule("found", at(SITE), null),
+	], ["off", null, null]);
+});
+
+test("add item here: what is refused before sending, and each save's request", () => {
+	const ref = logic.client_ref(1760000000000, 0.5);
+	const SCAN = "erpnext_enhancements.api.stock_scan.";
+	const v = { item_code: "PDT-0009", stock_uom: "Unit", qty: 2 };
+	const with_ = (extra) => Object.assign({}, v, extra);
+	check("no item, then no answer", [logic.check_values("add_here", null, {}), logic.check_values("add_here", null, v)], ["Pick an item.", "Say where these came from."]);
+	check("on no record needs a reason", logic.check_values("found", null, with_({ note: "  " })), "Say why these are here, in one line for the reviewer.");
+	check("of one line", logic.check_values("found", null, with_({ note: "x".repeat(141) })), "Keep the reason to one line (140 characters).");
+	check("and at the shelf a job", logic.check_values("found", null, with_({ note: "left over", job_rule: "found" })), "Pick the job these are for.");
+	check("then it may go", logic.check_values("found", null, with_({ note: "left over", job_rule: "found", project: "PRJ-90001" })), null);
+	check("how many, more than 0", logic.check_values("found", null, with_({ qty: 0, note: "x" })), "Enter how many, more than 0.");
+	check("the unit cost, once asked", logic.check_values("found", null, with_({ note: "x", rate: null, max_value: 25000 })), "Enter the unit cost per Unit.");
+	check("moved from where", logic.check_values("move_here", null, v), "Pick where it was moved from.");
+	check("no more than is free there", logic.check_values("move_here", null, with_({ source: BIN_A, max: 1 })), "Only 1 Unit can be moved from there.");
+	check("onto the shelf names its job", logic.check_values("move_here", null, with_({ source: BIN_A, max: 4, job_rule: "onto" })), "Pick the job these are being set aside for.");
+	check("which order", logic.check_values("receive", null, v), "Pick the purchase order it came on.");
+	check("the order's price, once asked, in the order's unit", logic.check_values("receive", null, with_({ purchase_order_item: "poi-7", order_rate: "abc", order_uom: "Box" })), "Enter the price per Box as a number, like 12.50.");
+	check("free needs a reason", logic.check_values("receive", null, with_({ purchase_order_item: "poi-7", no_charge: 1, no_charge_reason: " " })), "Say why it was free.");
+	const row = { item_code: "PDT-0001", on_hand: 4, stock_uom: "Unit" };
+	check("used: how many", logic.check_values("take", row, { qty: "" }), "Enter how many were used, more than 0.");
+	check("used: no more than is here", logic.check_values("take", row, { qty: 5 }), "Only 4 Unit is here.");
+	check("used at the shelf: which job", logic.check_values("take", row, { qty: 1, job_rule: "take" }), "Pick the job these were used on.");
+
+	check("on no record: /stock-scan's add, without a purchase order, with the reason and the job", logic.request("found", SHELF, null, with_({ note: " left over ", project: " PRJ-90001 " }), ref), {
+		method: SCAN + "add",
+		args: { item_code: "PDT-0009", warehouse: SHELF, qty: 2, client_ref: ref, without_po: 1, note: "left over", project: "PRJ-90001" },
+	});
+	check("with the unit cost it was asked for", logic.request("found", BONEYARD, null, with_({ note: "x", rate: "7.5" }), ref).args.rate, 7.5);
+	check("moved here: the place on screen is where it goes, the source where it was", logic.request("move_here", SHELF, null, with_({ source: BIN_A, qty: "4", project: "PRJ-90007" }), ref), {
+		method: SCAN + "move_here",
+		args: { item_code: "PDT-0009", warehouse: SHELF, from_warehouse: BIN_A, qty: 4, client_ref: ref, project: "PRJ-90007" },
+	});
+	check("delivered on an order: add on the line, its job from the order", logic.request("receive", SITE, null, with_({ purchase_order_item: "poi-7", qty: 6, project: "PRJ-1" }), ref), {
+		method: SCAN + "add",
+		args: { item_code: "PDT-0009", warehouse: SITE, qty: 6, client_ref: ref, purchase_order_item: "poi-7" },
+	});
+	check("with the order's price", logic.request("receive", SITE, null, with_({ purchase_order_item: "poi-7", order_rate: "12.50" }), ref).args.order_rate, 12.5);
+	check("or free, and why", logic.request("receive", SITE, null, with_({ purchase_order_item: "poi-7", no_charge: 1, no_charge_reason: " warranty " }), ref).args, { item_code: "PDT-0009", warehouse: SITE, qty: 2, client_ref: ref, purchase_order_item: "poi-7", no_charge: 1, no_charge_reason: "warranty" });
+	check("used on the job: a take, with the job named", logic.request("take", SHELF, row, { qty: 1, project: "PRJ-80000" }, ref), {
+		method: SCAN + "take",
+		args: { item_code: "PDT-0001", warehouse: SHELF, qty: 1, client_ref: ref, project: "PRJ-80000" },
+	});
+	check("at a job's site the take sends no job: the site's own is charged", "project" in logic.request("take", SITE, row, { qty: 1 }, ref).args, false);
+	check("the list says what each was", [
+		logic.describe_log({ action: "Add Without PO", qty: 2, stock_uom: "Unit", item_name: "VALVE" }),
+		logic.describe_log({ action: "Receive", qty: 6, stock_uom: "Unit", item_name: "VALVE", purchase_order: "PO-0007" }),
+	], ["Added 2 Unit of VALVE here (on no record)", "Received 6 Unit of VALVE on PO-0007"]);
+	const local = { on_hand: 4 };
+	logic.apply_local("take", local, { qty: 1 });
+	check("a take takes it off the row at once", local.on_hand, 3);
+});
+
+test("the real page: the shelf gets Add item here, a bin keeps its own, an older bundle neither", async () => {
+	const { world, registry } = loadPage(ADD_FIXTURE);
+	world.go_to("/desk/bin-manager/" + encodeURIComponent(SHELF));
+	await settle();
+	check("Add item here at the shelf, and not the bin's two", [/data-act="add_here"/.test(barOf(registry)), /data-act="add"[^_]/.test(barOf(registry)), /data-act="create"/.test(barOf(registry))], [true, false, false]);
+	check("its label", /Add item here/.test(barOf(registry)), true);
+	check("Used on the job on a row with stock", /data-act="take"/.test(itemsOf(registry)), true);
+	world.go_to("/desk/bin-manager/" + encodeURIComponent(BIN_A));
+	await settle();
+	check("a bin: its own two, no door", [/data-act="add"/.test(barOf(registry)), /data-act="add_here"/.test(barOf(registry)), /data-act="take"/.test(itemsOf(registry))], [true, false, false]);
+	world.go_to("/desk/bin-manager/" + encodeURIComponent(OLD_SITE));
+	await settle();
+	check("not at a finished job's site", /data-act="add_here"/.test(barOf(registry)), false);
+	const old = loadPage(Object.assign({}, ADD_FIXTURE, { bundle_version: 6 }));
+	old.world.go_to("/desk/bin-manager/" + encodeURIComponent(SHELF));
+	await settle();
+	check("a level-6 copy in the tab: no door and no take, nothing throws", [/data-act="add_here"/.test(barOf(old.registry)), /data-act="take"/.test(itemsOf(old.registry))], [false, false]);
+});
+
+test("the real page: moved here from a bin onto the shelf names the job and posts move_here", async () => {
+	const { server, registry, d } = await openAdd();
+	check("it asks for the item first", /Which item\?/.test(htmlOf(d, "bm_item")), true);
+	fire(d, "bm_item", ".bm-add-search", "valve");
+	await afterSearch();
+	check("a search, at this place", server.calls.filter((c) => c.method.endsWith("search_items")).pop().args, { query: "valve", warehouse: SHELF });
+	check("the match is offered", /data-bm-item="PDT-0009"/.test(resultsOf(registry, ".bm-add-results")), true);
+	await pickItem(d);
+	check("the item is read at the shelf", server.calls.filter((c) => c.method.endsWith("stock_scan.get_item")).pop().args, { item_code: "PDT-0009", warehouse: SHELF });
+	check("the three answers", [/data-bm-source="move_here"/, /data-bm-source="receive"/, /data-bm-source="found"/].map((re) => re.test(htmlOf(d, "bm_source"))), [true, true, true]);
+	check("how many waits for an answer", d.props["qty.hidden"], 1);
+	fire(d, "bm_source", "[data-bm-source]", "move_here");
+	check("the places it is", /data-bm-choice="Bin A1-1-1 - SF"/.test(htmlOf(d, "bm_source")), true);
+	fire(d, "bm_source", "[data-bm-choice]", BIN_A);
+	await settle();
+	check("all that is free there, to start with", d.values.qty, 4);
+	check("how many shows; no reason is asked", [d.props["qty.hidden"], d.props["note.hidden"]], [0, 1]);
+	check("a bin onto the shelf asks whose it is", /Which job are these being set aside for\?/.test(jobHtml(d)), true);
+	check("the button says what it does", d.get_primary_btn().__state.text, "Move here");
+	const before = server.writes().length;
+	await d.click_primary();
+	await settle();
+	check("no job: refused in words, nothing sent", [/Pick the job these are being set aside for\./.test(msgOf(d)), server.writes().length], [true, before]);
+	fire(d, "bm_job", ".bm-job-search", "court");
+	await afterSearch();
+	pickJob(d, "PRJ-90007");
+	await d.click_primary();
+	await settle();
+	const move = server.writes().pop();
+	check("move_here, from the bin to the shelf, with the job", [move.method.endsWith("stock_scan.move_here"), move.args.warehouse, move.args.from_warehouse, move.args.qty, move.args.project], [true, SHELF, BIN_A, 4, "PRJ-90007"]);
+	check("the dialog closed", d.shown, false);
+});
+
+test("the real page: on no record asks a reason and a job at the shelf, then what one costs", async () => {
+	const { server, registry, d } = await openAdd({ add_nocost: true });
+	await pickItem(d);
+	fire(d, "bm_source", "[data-bm-source]", "found");
+	check("the reason box shows, and the job question", [d.props["note.hidden"], /Which job are these for\?/.test(jobHtml(d))], [0, true]);
+	check("it says it is reviewed", /flagged for a stock manager to review/.test(htmlOf(d, "bm_source")), true);
+	d.values.qty = 2;
+	const before = server.writes().length;
+	await d.click_primary();
+	await settle();
+	check("no reason: refused, nothing sent", [/Say why these are here/.test(msgOf(d)), server.writes().length], [true, before]);
+	d.values.note = "left over from the Water Wall job";
+	fire(d, "bm_job", ".bm-job-search", "court");
+	await afterSearch();
+	pickJob(d, "PRJ-90007");
+	await d.click_primary();
+	await settle();
+	const asked = server.writes().pop();
+	check("sent once, without a cost", [asked.method.endsWith("stock_scan.add"), asked.args.without_po, asked.args.note, asked.args.project, "rate" in asked.args], [true, 1, "left over from the Water Wall job", "PRJ-90007", false]);
+	const cost = registry.dialogs.pop();
+	check("the cost question opened, worded for an add", [cost.opts.title, /ERPNext needs one to add 2 Unit/.test(cost.opts.fields.find((f) => f.fieldname === "bm_cost_text").options)], ["What does one cost?", true]);
+	cost.values.rate = 5;
+	await cost.click_primary();
+	await settle();
+	const posted = server.writes().pop();
+	check("the same add, with the cost, the reason and the job", [posted.args.rate, posted.args.note, posted.args.project, posted.args.without_po], [5, "left over from the Water Wall job", "PRJ-90007", 1]);
+	check("the cost dialog closed", cost.shown, false);
+});
+
+test("the real page: a receipt on an order line asks the order's price when it has none", async () => {
+	const { server, registry, d } = await openAdd({ order_prompt: { can_price: true, can_mark_free: true, uom: "Box", purchase_order: "PO-0007" } });
+	await pickItem(d);
+	fire(d, "bm_source", "[data-bm-source]", "receive");
+	fire(d, "bm_source", "[data-bm-choice]", "poi-7");
+	await settle();
+	check("what is still to come, to start with; the line's job is its own", [d.values.qty, asksForJob(d)], [6, false]);
+	await d.click_primary();
+	await settle();
+	check("sent on the line", server.writes().pop().args.purchase_order_item, "poi-7");
+	const price = registry.dialogs.pop();
+	check("the order-price question", [price.opts.title, price.opts.primary_action_label], ["What did one cost?", "Receive at this price"]);
+	price.values.order_rate = "abc";
+	await price.click_primary();
+	await settle();
+	check("a price that is not a number is refused in the order's unit", /Enter the price per Box as a number/.test(msgOf(price)), true);
+	price.values.order_rate = "12.50";
+	await price.click_primary();
+	await settle();
+	const received = server.writes().pop();
+	check("received at that price", [received.args.purchase_order_item, received.args.order_rate, received.args.qty], ["poi-7", 12.5, 6]);
+
+	const stuck = await openAdd({ order_prompt: { can_price: false, can_mark_free: false, uom: "Box", purchase_order: "PO-0007", asked: ["Purchasing"] } });
+	await pickItem(stuck.d);
+	fire(stuck.d, "bm_source", "[data-bm-source]", "receive");
+	fire(stuck.d, "bm_source", "[data-bm-choice]", "poi-9");
+	await stuck.d.click_primary();
+	await settle();
+	const told = stuck.registry.dialogs.pop();
+	const sent = stuck.server.writes().length;
+	check("no rights to price it: told that purchasing was asked", [/^This one can(&#39;|')t be received yet$/.test(told.opts.title), /Purchasing has been asked/.test(told.opts.fields[0].options), told.opts.primary_action_label], [true, true, "OK"]);
+	told.opts.primary_action();
+	check("and OK sends nothing", stuck.server.writes().length, sent);
+});
+
+test("the real page: at a job's site another job's line can't be picked, and a site with no job opens the job's own", async () => {
+	const site = await openAdd({}, SITE);
+	await pickItem(site.d);
+	fire(site.d, "bm_source", "[data-bm-source]", "receive");
+	check("the other job's line is shown, closed, with why", /data-bm-choice="poi-8" disabled>[^<]*<span class="bm-muted">Ordered for Old Lobby/.test(htmlOf(site.d, "bm_source")), true);
+
+	const { server, world, registry, d } = await openAdd({}, NO_JOB_SITE);
+	check("it asks for the job instead of an item", [d.opts.title, /Which job are these for\?/.test(jobHtml(d)), "bm_item" in d.fields_dict], ["Add items for a job", true, false]);
+	await d.click_primary();
+	await settle();
+	check("no job: refused", /Pick the job these are for\./.test(msgOf(d)), true);
+	fire(d, "bm_job", ".bm-job-search", "court");
+	await afterSearch();
+	check("only the jobs that keep a site are searched", server.calls.filter((c) => c.method.endsWith("search_projects")).pop().args, { query: "court", job_sites_only: 1 });
+	pickJob(d, "PRJ-90007");
+	await d.click_primary();
+	await until(() => world.route()[1] === "Job Site PRJ-90001 Opened - SF");
+	check("the job's site was opened", server.calls.filter((c) => c.method.endsWith("stock_scan.job_site")).pop().args, { project: "PRJ-90007" });
+	check("and it is on screen, one entry on", [world.route(), world.entries.length, world.index], [["bin-manager", "Job Site PRJ-90001 Opened - SF"], 3, 2]);
+	check("saying how to bring over what is at the site with no job", /to bring what is at Job Site, use Add item here and pick Moved here from another location/.test(page_notice(registry)), true);
+	check("no stock was posted", server.writes().length, 0);
+});
+
+test("the real page: Used on the job names the job at the shelf; a job's site charges its own", async () => {
+	const { server, world, registry, click } = loadPage(ADD_FIXTURE);
+	world.go_to("/desk/bin-manager/" + encodeURIComponent(SHELF));
+	await settle();
+	click({ "data-act": "take", "data-item": "PDT-0001" });
+	const d = registry.dialogs.pop();
+	await settle();
+	check("it asks which job, starting from those that hold it here", [/Which job were these used on\?/.test(jobHtml(d)), /data-bm-job="PRJ-80000">Old Lobby · 1 Unit here/.test(jobHtml(d))], [true, true]);
+	d.values.qty = 1;
+	const before = server.writes().length;
+	await d.click_primary();
+	await settle();
+	check("no job: refused, nothing sent", [/Pick the job these were used on\./.test(msgOf(d)), server.writes().length], [true, before]);
+	pickJob(d, "PRJ-80000");
+	check("shown as used on it", /Used on <b>Old Lobby<\/b>/.test(jobHtml(d)), true);
+	await d.click_primary();
+	await settle();
+	const take = server.writes().pop();
+	check("a take from the shelf, charged to that job", [take.method.endsWith("stock_scan.take"), take.args.warehouse, take.args.qty, take.args.project], [true, SHELF, 1, "PRJ-80000"]);
+
+	world.go_to("/desk/bin-manager/" + encodeURIComponent(SITE));
+	await settle();
+	click({ "data-act": "take", "data-item": "PDT-0001" });
+	const s = registry.dialogs.pop();
+	await settle();
+	check("at a job's site nothing is asked, and it says whose it is", [asksForJob(s), /Charged to Water Wall/.test(s.opts.fields.find((f) => f.fieldname === "qty").description)], [false, true]);
+	s.values.qty = 2;
+	await s.click_primary();
+	await settle();
+	check("a take from the site, with no job sent", ["project" in server.writes().pop().args], [false]);
+});
+
+test("the real page: New item from Add item here comes back with only Not on any record", async () => {
+	const { server, registry, d } = await openAdd();
+	fire(d, "bm_item", ".bm-add-search", "elbow");
+	await afterSearch();
+	fire(d, "bm_item", "[data-bm-add-new]", "1");
+	check("the add dialog gave way to New item", d.shown, false);
+	const create = registry.dialogs.pop();
+	check("New item, on no bin at the shelf", [create.opts.title, "bin_list" in create.fields_dict], ["New item", true]);
+	fillItem(create);
+	await create.click_primary();
+	await until(() => registry.dialogs.length > 0);
+	check("the Item alone was made", writesTo(server, "create_item").length, 1);
+	const again = registry.dialogs.pop();
+	await settle();
+	check("Add item here again, with the new item", [/Adding <b>FITTING, ELBOW, 2 IN<\/b>/.test(htmlOf(again, "bm_item"))], [true]);
+	check("and on no record already chosen, the only answer", [/Not on any record/.test(htmlOf(again, "bm_source")), /data-bm-source="/.test(htmlOf(again, "bm_source")), again.props["note.hidden"]], [true, false, 0]);
+});
+
 test("the bundle's level and the page's are one number", () => {
 	const page = fs.readFileSync(PAGE_JS, "utf8");
+	const add = Number(/const BM_ADD_LEVEL = (\d+);/.exec(page)[1]);
 	const create = Number(/const BM_CREATE_LEVEL = (\d+);/.exec(page)[1]);
 	const split = Number(/const BM_SPLIT_LEVEL = (\d+);/.exec(page)[1]);
-	check("BM_CREATE_LEVEL is the bundle's VERSION", create, BUNDLE_VERSION);
+	check("BM_ADD_LEVEL is the bundle's VERSION", add, BUNDLE_VERSION);
+	check("BM_CREATE_LEVEL is at or below it", create <= BUNDLE_VERSION, true);
 	check("BM_SPLIT_LEVEL is at or below it", split <= BUNDLE_VERSION, true);
 });
 

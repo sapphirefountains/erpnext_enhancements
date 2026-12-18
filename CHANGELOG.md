@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.935.0] - 2026-12-18
+
+ER-2026-1360795, from the purchasing and receiving lead: "I need an add item and add existing item
+to the Project Shelf, Bone Yard, and Job Site locations." On the Bin Manager those two buttons put an
+item *on a bin* (a Putaway Rule), and nothing is assigned at those three places by design, so they
+were hidden there and the server refused them. What was missing is a way to put stock there from
+the PC, so the change adds a door that does exactly that, through the documents /stock-scan already
+posts. The operations manager took all seven recommended picks on 2026-12-18.
+
+### Added
+- **Add item here** on the Bin Manager, at the Project Shelf, the boneyard and a job site (not at a
+  finished job's site). It asks for the item, then where it came from, because that decides the
+  document: *Moved here from another location* is a Material Transfer (`move_here`), *Delivered on a
+  purchase order not yet received* is a Purchase Receipt on that line (`add`), and *Not on any record*
+  is a Material Receipt at the cost on record, flagged for review (`add` with `without_po`). Each is
+  logged and undoable as on the phone page. A source that cannot be used is listed with the reason
+  rather than hidden: stock that is all reserved, an order line bought for another job at a job's
+  site, no permission. The order-price and unit-cost questions are /stock-scan's own, in its words.
+- **Add items for a job**, which `Job Site - SF` (the job site with no job) opens in place of Add item
+  here: pick the job, and its own site is opened (`api.stock_scan.job_site`) and shown. The stock
+  already at `Job Site - SF` is left where it is; someone who knows which job it belongs to moves it.
+- **Used on the job**, a row action at the Project Shelf and at a job site: a Material Issue (`take`)
+  charged to the job. At the shelf it asks which job; at a job's site the site's job is charged. Until
+  now stock left those places for good only from the phone page.
+- **`manager_boot` returns `can_receive`** (Purchase Receipt create and submit), so the page offers a
+  receipt only to who may post one, as it does with every other action.
+- **`api.stock_scan.add` takes `note`**: the one-line reason the Bin Manager asks for with stock on no
+  record, cleaned by `stock_scan_rules.add_reason` (tags dropped, one line, at most 140 characters)
+  and written into the entry's remarks for the reviewer. Optional; /stock-scan sends none.
+
+### Changed
+- **`api.stock_scan.add` refuses, at a job's site, an order line bought for another job**
+  (`_refuse_other_jobs_line`, `stock_scan_rules.site_receipt_clash`). Everything at a job's site is
+  taken for that job, so another job's parts received there would be charged to the wrong job on the
+  first take. The check runs before the order-price question and before anything is written. It also
+  applies to /stock-scan, where nothing stopped it before. A line with no job or the site's own job is
+  received as before, and anywhere that is not a job's site nothing changes.
+- **The Bin Manager bundle is level 7** (`BM_ADD_LEVEL`). A tab still holding level 6 shows the page as
+  it was, with no Add item here, rather than calling something its bundle lacks.
+
 ## [1.934.2] - 2026-12-17
 
 The app's own Gemini drafting features move to Google's current fast model, Gemini 4 Hydrogen,

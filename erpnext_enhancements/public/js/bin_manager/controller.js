@@ -33,6 +33,11 @@
  * screen the dialog was opened on. The save's notice is carried across that one route change
  * (carry_notice), and the new item's count is offered on the bin once its list holds the item
  * (count_next, take_count_next).
+ *
+ * ADD ITEM HERE (v1.935.0, ER-2026-1360795) is a save like any other (submit), with the kind the person's
+ * answer to "Where did these come from?" names. Its reads are item_here (the item at the place on screen: where
+ * else it is, its open order lines) and, at a job site with no job of its own, open_site, which opens the job's
+ * own site and goes to it: one set_route, one entry, the notice carried across as New item's is.
  */
 
 import * as logic from "./logic.js";
@@ -410,6 +415,19 @@ export class Controller {
 		);
 	}
 
+	// What kind of place a bin is for Add item here and Used on the job (logic.here_place): the shelf, a site
+	// (with its job, or none) or the boneyard; null for any other.
+	place(warehouse) {
+		return logic.here_place(this.perms(), warehouse, this.bin(warehouse), this.state.location);
+	}
+
+	// The item at the bin on screen (api.stock_scan.get_item): where else it is on hand and its open order
+	// lines, the sources Add item here offers.
+	item_here(item_code) {
+		const warehouse = this.state.target && this.state.target.warehouse;
+		return this.env.call(logic.READS.item, { item_code, warehouse }, { quiet: true });
+	}
+
 	// Whether a place is a job's site (the boot says each bin's kind).
 	is_site(warehouse) {
 		const bin = this.bin(warehouse);
@@ -452,9 +470,11 @@ export class Controller {
 		return this.env.call(logic.READS.count_whose, { item_code }, { quiet: true });
 	}
 
-	// Jobs by name, for a move onto the shelf or a job the shelf's list does not show.
-	search_jobs(query) {
-		return this.env.call(logic.READS.search_projects, { query }, { quiet: true });
+	// Jobs by name, for a move onto the shelf or a job the shelf's list does not show. `sites_only`: only the
+	// jobs of a type that keeps material on site (Inventory Scanner Settings), for a job's own site.
+	search_jobs(query, sites_only) {
+		const args = sites_only ? { query, job_sites_only: 1 } : { query };
+		return this.env.call(logic.READS.search_projects, args, { quiet: true });
 	}
 
 	destinations(query) {
@@ -466,7 +486,8 @@ export class Controller {
 
 	// One save from a dialog. Resolves { message, result }; rejects { message, keep_ref }, the
 	// dialog showing the message inline and sending the same reference again only when keep_ref.
-	// Resolves { prompt } instead when the server asked for a unit cost (logic.isCostPrompt): nothing was
+	// Resolves { prompt } instead when the server asked for a unit cost (logic.isCostPrompt) or, for a receipt
+	// on an order line with no price, for the order's price (logic.isOrderPricePrompt, v1.935.0): nothing was
 	// saved, so nothing is reported, listed or reloaded, and the page asks and submits again.
 	submit(kind, row, values, ref) {
 		// The place the row is at: the bin on screen, or the one a view's row names (By project
@@ -482,7 +503,7 @@ export class Controller {
 		}
 		return this.env.call(req.method, req.args, { quiet: true }).then(
 			(result) => {
-				if (logic.isCostPrompt(result)) return { prompt: result, message: "" };
+				if (logic.isCostPrompt(result) || logic.isOrderPricePrompt(result)) return { prompt: result, message: "" };
 				// The row changes now; saved() reads the list again and that is the truth. Not for a repeated save
 				// (the server returned a save it had already made): the list may have been read since.
 				if (!(result && result.repeated)) logic.apply_local(kind, row, values);
@@ -562,6 +583,35 @@ export class Controller {
 				}
 				this.state.boot_stale = true;
 				return send(site.warehouse);
+			},
+			(err) => Promise.reject({ message: (err && err.message) || "", keep_ref: false, error: err })
+		);
+	}
+
+	/**
+	 * Add item here at a job site with no job of its own (v1.935.0): stock there is charged to nobody, so the
+	 * items are added at the job's own site instead. Opens it (api.stock_scan.job_site, which refuses a job that
+	 * has finished, and creates the site the first time) and goes to it, with a notice saying how to bring over
+	 * what is at the site with no job. Opening a site posts no stock: a failure saved nothing.
+	 */
+	open_site(project) {
+		const job = String(project || "").trim();
+		if (!job) return Promise.reject({ message: logic.JOB_REFUSALS.site, keep_ref: true });
+		const from = this.state.target && this.state.target.warehouse;
+		return this.env.call(logic.OPEN_SITE, { project: job }, { quiet: true }).then(
+			(site) => {
+				if (!site || !site.warehouse) return Promise.reject({ message: "The job site could not be opened.", keep_ref: false });
+				const name = site.warehouse_name || site.warehouse;
+				const left = from ? (this.bin(from) || {}).warehouse_name || from : "";
+				const message = left
+					? `This is ${name}. Add the items here; to bring what is at ${left}, use Add item here and pick Moved here from another location.`
+					: `This is ${name}. Add the items here.`;
+				this.state.boot_stale = true;
+				this.state.carry_notice = { key: logic.route_key({ screen: "bin", warehouse: site.warehouse }), notice: { message, log: null } };
+				this.open_bin(site.warehouse);
+				// A site opened just now is not in the bins yet: the Move dialog's list needs it.
+				this.load_boot(true);
+				return { message: "", result: site };
 			},
 			(err) => Promise.reject({ message: (err && err.message) || "", keep_ref: false, error: err })
 		);
