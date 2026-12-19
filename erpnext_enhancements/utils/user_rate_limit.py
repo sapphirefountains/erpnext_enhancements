@@ -52,7 +52,7 @@ def enforce_user_rate(bucket, limit, seconds, user=None):
 
 
 def count_user_rate(bucket, limit, seconds, user=None):
-	""":func:`enforce_user_rate` inside a background job too (v1.936.0).
+	""":func:`enforce_user_rate` inside a background job too (v1.937.0).
 
 	For work a person started in a request and a job carries out: the Kremio app's chat asks
 	Triton from a job, and counts each answer in the Desk widget's own bucket so the two share

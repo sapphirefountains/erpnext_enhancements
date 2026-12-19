@@ -437,6 +437,12 @@ doctype_js = {
 		# package can still be on its way. A plain script, not a bundle, so it needs no level guard; it never
 		# writes frm.doc, so the form never turns "Not Saved".
 		"public/js/po_package_tracking.js",
+		# v1.936.0 -- supplier turnaround (ER-2026-1368785): on a draft order with a supplier, the Supplier
+		# field's help line gives the supplier's median days from PO Date to delivery and how many orders
+		# fully received in the last 12 months it rests on (api/supplier_turnaround.py), to set Required By
+		# and the Expected Delivery Date from. Fills in no date and never writes frm.doc; the field's help
+		# line, not the dashboard headline purchase_order_project.js already uses.
+		"public/js/po_supplier_turnaround.js",
 	],
 	# v1.807.0 -- Supplier Returns (the operations manager, 2026-11-12). One file under five doctypes: Create >
 	# Return to Supplier on a submitted receipt (the ticked rows, or every line that can still go
@@ -4890,7 +4896,7 @@ assistant_skills = [
 # Connect's docs/TIMECLOCK.md, protocol "1". See kremio_actions/README.md.
 kremio_time_clock = ["erpnext_enhancements.kremio_actions.time_clock.SapphireTimeClock"]
 
-# Triton in the Kremio app's chat (v1.936.0). Read ONLY by Kremio Connect 0.16.0 and later (its
+# Triton in the Kremio app's chat (v1.937.0). Read ONLY by Kremio Connect 0.16.0 and later (its
 # assistant contract, docs/ASSISTANT.md, protocol "1"); an older Kremio Connect ignores it, and so
 # does a site without one. The provider is an adapter over triton_chat.py, the Desk widget's own
 # bridge: the same people (user_has_widget_access), the same conversations, one hourly budget shared
