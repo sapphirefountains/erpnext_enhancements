@@ -2865,6 +2865,12 @@ jobs:
       # editor step, which stays last so its Pillow upgrade reaches no other suite.
       - name: Purchase Order received dates
         run: python -m unittest erpnext_enhancements.tests.test_po_received_dates -v
+      # Supplier Delivery Turnaround (v1.936.0, ER-2026-1368785): the report's figures per supplier,
+      # only fully received orders counted, lateness against the supplier's Expected Delivery Date and
+      # against Required By, the hint's median over 12 months, the GET-only endpoint's permission check,
+      # and the form script's three sentences run under node.
+      - name: Supplier delivery turnaround
+        run: python -m unittest erpnext_enhancements.tests.test_supplier_turnaround -v
       # The email editor (v1.933.0, api/email_editor.py, email_markup.py and the email-editor Desk page):
       # every starter and personal template survives the editor byte for byte (through a recorded run of
       # a real browser and a stand-in for one); a placeholder the browser would move opens read-only; a

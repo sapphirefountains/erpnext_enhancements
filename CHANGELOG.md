@@ -47,6 +47,41 @@ posts. The operations manager took all seven recommended picks on 2026-12-18.
 - **The Bin Manager bundle is level 7** (`BM_ADD_LEVEL`). A tab still holding level 6 shows the page as
   it was, with no Add item here, rather than calling something its bundle lacks.
 
+## [1.936.0] - 2026-12-18
+
+How long each supplier takes to deliver, and a hint on the next order (ER-2026-1368785,
+TASK-2026-03591). Built on the received dates v1.935.0 keeps on the Purchase Order.
+
+### Added
+- **Supplier Delivery Turnaround** (`inventory_enhancements/report/supplier_delivery_turnaround/`),
+  a Script Report on Purchase Order for PO Creator, Purchase User, Purchase Manager and Stock User.
+  One row per supplier from its fully received orders: received orders; average, median, fastest
+  and slowest days from PO Date to the last receipt; average days late against the supplier's
+  Expected Delivery Date (over the orders that have one, counted beside it) and against Required
+  By; the last delivery. Every filter optional (received from and to, supplier, project); it opens
+  on the last 12 months.
+- **A hint under Supplier on a draft Purchase Order** (`public/js/po_supplier_turnaround.js`):
+  the supplier's median days from PO Date to delivery over orders fully received in the last 12
+  months, and how many orders it rests on, or a line saying there are none. It fills in no date
+  and never writes the form, so the order never turns "Not Saved".
+- `api/supplier_turnaround.get_supplier_turnaround` (GET), behind the hint. Needs Purchase Order
+  read; the figures come from `frappe.get_list`, so they cover only the orders the caller may read.
+- `supplier_turnaround.py`, the rules and arithmetic both share, and `tests/test_supplier_turnaround.py`
+  (bench-free, its own step in `ci-suites.yml`).
+
+### Notes
+- **Only fully received orders count.** `custom_turnaround_days` is an Int, which frappe makes
+  `NOT NULL DEFAULT 0`, so a part-received order holds 0. The query and the arithmetic both drop
+  orders under 100% received, so that 0 never reaches a figure; a same-day order's real 0 does.
+- **The hint shows the median, the report all four figures**, the operations manager's pick of
+  2026-12-18. On prod most orders arrived within a week and a few took over 90 days, so one slow
+  order would pull an average past what the supplier usually does.
+- **Lateness is judged against the supplier's Expected Delivery Date, with Required By beside
+  it.** The Task named Required By, but that is our need date, not the supplier's promise; on its
+  own it would count an order placed late against the supplier.
+- The window is by delivery date: "the last 12 months" means orders whose last receipt fell in
+  them, counted in the site's own today (`nowdate`), not the server's UTC clock.
+
 ## [1.935.0] - 2026-12-18
 
 A Purchase Order now records when its goods arrived (ER-2026-1368785, TASK-2026-03590). The

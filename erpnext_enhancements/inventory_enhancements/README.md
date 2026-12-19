@@ -75,6 +75,7 @@ model, the pure rules and the label reads.
 | `report/supplier_returns_money_outstanding/` | **Supplier Returns: Money Outstanding** (v1.807.0): returns that went back and were not paid for, by supplier and age, with expected, received, difference, where the amount comes from, and where the bill stands |
 | `report/item_naming_audit/` | The naming work list, worst-first |
 | `report/warehouse_transactions/` | Warehouse Transactions (v1.797.0): every stock movement and the person who made it. See *Warehouse Transactions* below |
+| `report/supplier_delivery_turnaround/` | Supplier Delivery Turnaround (v1.936.0): how long each supplier takes from PO Date to delivery, and how late against its own Expected Delivery Date and our Required By, from fully received orders. See *When it arrived* below |
 | `report/location_contents/` | Location Contents (v1.805.0): what is at a bin or a group of bins, and what should be, with a plain status per item. See *Inventory reports* below |
 | `report/where_is_this_item/` | Where Is This Item (v1.805.0): every place an item is, split into shop bins, the Project Shelf by job, job sites by job, vehicles and the Boneyard |
 | `report/project_materials/` | Project Materials (v1.805.0): what was ordered and received for a job and where each item stands; with no Project, what each job holds now |
@@ -2597,6 +2598,36 @@ by the Purchase Receipt and never by a person:
   must check `per_received` too, because a same-day order is a real 0.
 * **Orders received before v1.935.0** were filled in by `patches/backfill_po_received_dates.py`
   (223 orders, 539 lines on 2026-12-18), using the hook's own recompute.
+
+### Supplier Delivery Turnaround and the hint on the order (v1.936.0)
+
+The second half of the ER: from those dates, how long each supplier takes, and what to expect
+from the next order. `supplier_turnaround.py` (top level, beside `po_received_dates.py`) holds the
+rules and the arithmetic for both readers:
+
+* **The Supplier Delivery Turnaround report** (`report/supplier_delivery_turnaround/`, a Script
+  Report on Purchase Order for PO Creator, Purchase User, Purchase Manager and Stock User). One row
+  per supplier: received orders; average, median, fastest and slowest days from PO Date to the last
+  receipt; average days late against the supplier's *Expected Delivery Date* (over the orders that
+  have one, and the count beside it) and against *Required By*; and the last delivery. Every filter
+  is optional; the dates filter on *Last Received* and open on the last 12 months.
+* **The hint on a draft Purchase Order** (`public/js/po_supplier_turnaround.js`, through
+  `api/supplier_turnaround.get_supplier_turnaround`, GET). Under *Supplier*: "Usually N days from
+  PO Date to delivery: the median of M orders fully received in the last 12 months." It fills in no
+  date; the buyer sets *Required By* and *Expected Delivery Date* from it.
+
+The rules were the operations manager's picks of 2026-12-18:
+
+* **Only fully received orders count.** A part-received order holds 0 in *Turnaround (Days)*, and
+  that 0 must never reach an average. A same-day order's 0 is real and does count.
+* **The hint shows the median**: on prod most orders arrive within a week and a few take over 90
+  days, so one slow order would pull an average past what the supplier usually does. The report
+  shows all four figures.
+* **Lateness is judged against the supplier's own date first.** *Required By* is when we needed
+  it, not what the supplier promised, so it gets its own column rather than standing in. Both are
+  the header's dates; ERPNext keeps the header's *Required By* at the earliest line's.
+* **Only what the reader may see.** Both read through `frappe.get_list`, so Purchase Order
+  permissions and User Permissions apply to the figures too.
 
 ## Tests
 
