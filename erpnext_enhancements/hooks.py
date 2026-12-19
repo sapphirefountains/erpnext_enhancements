@@ -4896,7 +4896,7 @@ assistant_skills = [
 # Connect's docs/TIMECLOCK.md, protocol "1". See kremio_actions/README.md.
 kremio_time_clock = ["erpnext_enhancements.kremio_actions.time_clock.SapphireTimeClock"]
 
-# Triton in the Kremio app's chat (v1.937.0). Read ONLY by Kremio Connect 0.16.0 and later (its
+# Triton in the Kremio app's chat (v1.938.0). Read ONLY by Kremio Connect 0.16.0 and later (its
 # assistant contract, docs/ASSISTANT.md, protocol "1"); an older Kremio Connect ignores it, and so
 # does a site without one. The provider is an adapter over triton_chat.py, the Desk widget's own
 # bridge: the same people (user_has_widget_access), the same conversations, one hourly budget shared

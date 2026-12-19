@@ -437,6 +437,41 @@ class TestStoreRuns(unittest.TestCase):
 		self.assertFalse(rules.page_is_stale("garbage", "2026-09-24"))
 
 
+
+class TestAddItemHere(unittest.TestCase):
+	"""v1.937.0 (ER-2026-1360795): the Bin Manager's Add item here, at the Project Shelf, the boneyard and
+	the job sites. The two rules ``api.stock_scan.add`` applies for it."""
+
+	def test_the_reason_is_one_clean_line(self):
+		self.assertEqual(rules.add_reason("  left over\n from <b>the</b>   job  "), "left over from the job")
+		self.assertEqual(rules.add_reason("<script>alert(1)</script>found"), "alert(1)found")
+		self.assertEqual(rules.add_reason("qty 2 < 3"), "qty 2 3", "a stray bracket is dropped, never markup")
+
+	def test_no_reason_is_none(self):
+		for blank in (None, "", "   ", "\n\t", "<br>"):
+			with self.subTest(blank=blank):
+				self.assertIsNone(rules.add_reason(blank))
+
+	def test_a_long_reason_is_cut_to_one_line(self):
+		reason = rules.add_reason("x" * 500)
+		self.assertEqual(len(reason), rules.ADD_REASON_MAX)
+		self.assertTrue(reason.endswith("\u2026"))
+		self.assertEqual(rules.add_reason("y" * rules.ADD_REASON_MAX), "y" * rules.ADD_REASON_MAX)
+
+	def test_the_page_and_the_server_cap_the_reason_alike(self):
+		logic = (REPO_ROOT / "erpnext_enhancements" / "public" / "js" / "bin_manager" / "logic.js").read_text(
+			encoding="utf-8"
+		)
+		self.assertIn(f"export const ADD_NOTE_MAX = {rules.ADD_REASON_MAX};", logic)
+
+	def test_only_two_different_jobs_clash_at_a_site(self):
+		self.assertTrue(rules.site_receipt_clash("PRJ-1", "PRJ-2"))
+		self.assertFalse(rules.site_receipt_clash("PRJ-1", "PRJ-1"), "the site's own job")
+		self.assertFalse(rules.site_receipt_clash("PRJ-1", None), "shop stock may land at a site")
+		self.assertFalse(rules.site_receipt_clash(None, "PRJ-2"), "not a site: nothing to clash with")
+		self.assertFalse(rules.site_receipt_clash("", ""))
+
+
 class TestQrSvg(unittest.TestCase):
 	def test_matrix_to_svg_draws_runs_as_one_path(self):
 		matrix = [

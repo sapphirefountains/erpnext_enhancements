@@ -955,3 +955,40 @@ def remark(
 	if project:
 		text += f" for {project}"
 	return text + "."
+
+
+#: The longest reason an add without a purchase order keeps (v1.937.0, ER-2026-1360795): one line,
+#: for the stock manager who reviews the add.
+ADD_REASON_MAX = 140
+
+
+def add_reason(text):
+	"""The reason given for stock added with no purchase order, as one clean line, or ``None``.
+
+	The Bin Manager's *Add item here* asks for it when the stock is on no record (v1.937.0); the
+	phone page does not, so it is optional to the endpoint. It goes into the Stock Entry's remarks,
+	which the ledger and the reviewer read: whitespace is folded to single spaces, angle brackets are
+	dropped with any tag they make (the remarks are plain text, never markup), and it is cut to
+	:data:`ADD_REASON_MAX`.
+	"""
+	clean = re.sub(r"[<>]", " ", re.sub(r"</?[A-Za-z][^<>]*>", "", str(text or "")))
+	clean = re.sub(r"\s+", " ", clean).strip()
+	if not clean:
+		return None
+	if len(clean) > ADD_REASON_MAX:
+		clean = clean[: ADD_REASON_MAX - 1].rstrip() + "…"
+	return clean
+
+
+def site_receipt_clash(site_project, line_project):
+	"""Whether receiving an order line at a job site would put one job's goods on another's site.
+
+	``site_project`` is the job whose site the receipt goes into (``None`` for any other place),
+	``line_project`` the job the order line was bought for (``None`` for shop stock). Only two
+	different jobs clash (v1.937.0): a take at a site is charged to the site's job, so goods bought
+	for another job would be charged to the wrong one. A line bought for no job may land at a site,
+	and its cost reaches the site's job when it is used, as a move there does.
+	"""
+	site = str(site_project or "").strip()
+	line = str(line_project or "").strip()
+	return bool(site and line and site != line)

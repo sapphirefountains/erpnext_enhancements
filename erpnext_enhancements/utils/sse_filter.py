@@ -153,7 +153,7 @@ def scrub_sse_frame(frame: bytes) -> bytes:
 def iter_sse_events(chunks, *, max_buffer: int = MAX_BUFFER):
 	"""Yield each ``data:`` frame of an SSE byte stream as a parsed JSON value, URL values blanked.
 
-	For a reader rather than a relay (v1.937.0): the Kremio app's chat reads Triton's stream in a
+	For a reader rather than a relay (v1.938.0): the Kremio app's chat reads Triton's stream in a
 	background job and keeps only what it needs (``triton_chat.stream_events``). Frames are cut on
 	the same separator as :func:`filter_sse_stream`, and joined the way the widget joins them
 	(several ``data:`` lines with a newline). A frame that is not JSON, a comment and an

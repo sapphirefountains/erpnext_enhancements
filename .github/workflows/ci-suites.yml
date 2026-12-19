@@ -2871,7 +2871,7 @@ jobs:
       # and the form script's three sentences run under node.
       - name: Supplier delivery turnaround
         run: python -m unittest erpnext_enhancements.tests.test_supplier_turnaround -v
-      # Triton in the Kremio app's chat (v1.937.0, kremio_actions/assistant.py over triton_chat.py): the
+      # Triton in the Kremio app's chat (v1.938.0, kremio_actions/assistant.py over triton_chat.py): the
       # widget's access rule, turn, budget and Approve/Decline, word for word; text, status and proposed
       # actions (never their arguments) read from real SSE bytes cut at any offset; failures as Kremio's,
       # with nothing about Triton on the phone; a stale token re-minted once; the widget's _request

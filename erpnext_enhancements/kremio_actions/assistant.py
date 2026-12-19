@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Sapphire Fountains and contributors
 # For license information, please see license.txt
 
-"""Triton in the Kremio app's chat (v1.937.0): Sapphire's assistant provider for Kremio, an adapter.
+"""Triton in the Kremio app's chat (v1.938.0): Sapphire's assistant provider for Kremio, an adapter.
 
 Kremio Connect's assistant contract (its ``docs/ASSISTANT.md``, protocol "1", Kremio Connect
 0.16.0) asks a site app for one provider class, named in ``hooks.py``::
