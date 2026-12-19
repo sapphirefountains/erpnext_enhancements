@@ -20,7 +20,7 @@
  * and bin_assignments.manager_boot, which this page added, and (v1.894.0) bin_assignments.create_item,
  * New item with no bin chosen.
  *
- * ADD ITEM HERE (v1.935.0, ER-2026-1360795) is the door at the places nothing is put on as an item's bin:
+ * ADD ITEM HERE (v1.937.0, ER-2026-1360795) is the door at the places nothing is put on as an item's bin:
  * the Project Shelf, the boneyard and a job site. It saves through /stock-scan's own add, move_here and take,
  * so each is the document the phone page would post, logged and undoable alike.
  */
@@ -30,7 +30,7 @@
 // no cost for, is answered with {needs_valuation_rate: true, ...} instead of a save.
 export { MAX_UNIT_COST, costPromptText, isCostPrompt, unitCostProblem } from "../stock_scan/logic.js";
 // The order-price question (v1.809.0 on /stock-scan): a receipt on an order line with no price. Add item here
-// (v1.935.0) receives on order lines too, so it asks the same question in the same words.
+// (v1.937.0) receives on order lines too, so it asks the same question in the same words.
 export { isOrderPricePrompt, orderPriceProblem, orderPriceText } from "../stock_scan/logic.js";
 import { orderPriceProblem, unitCostProblem } from "../stock_scan/logic.js";
 
@@ -83,7 +83,7 @@ export const ENDPOINTS = {
 	create_item: BA + "create_item",
 	whose: BA + "change_whose",
 	undo: SCAN + "undo",
-	// Add item here (v1.935.0): where the stock came from decides the document. Moved here is a transfer
+	// Add item here (v1.937.0): where the stock came from decides the document. Moved here is a transfer
 	// (move_here); delivered on an order is a Purchase Receipt on its line (add); on no record is a Material
 	// Receipt at the cost on record, flagged for review (add, without_po). "Used on the job" is a take.
 	move_here: SCAN + "move_here",
@@ -353,7 +353,7 @@ export function request(kind, warehouse, row, values, ref) {
 		if (project) args.project = project;
 		return { method, args };
 	}
-	// Add item here (v1.935.0). `warehouse` is the place on screen, where the stock arrives; a move's source is
+	// Add item here (v1.937.0). `warehouse` is the place on screen, where the stock arrives; a move's source is
 	// `source`, never from_warehouse, which the controller reads as the place a row is at.
 	if (kind === "move_here") {
 		const args = { item_code, warehouse, from_warehouse: v.source, qty: number(v.qty), client_ref: ref };
@@ -454,7 +454,7 @@ export function permissions(boot, location) {
 		can_count: !!b.can_count,
 		can_move: !!b.can_move,
 		can_create_items: !!b.can_create_items,
-		// Purchase Receipt create and submit (v1.935.0): Add item here's "Delivered on a purchase order".
+		// Purchase Receipt create and submit (v1.937.0): Add item here's "Delivered on a purchase order".
 		can_receive: !!b.can_receive,
 		// Whether an item's name links to its Item record: Item read. A boot that does not say is "yes".
 		can_open_items: b.can_open_items !== false,
@@ -542,7 +542,7 @@ export function split_question(change, uom) {
 export const JOB_QUESTIONS = {
 	off: "Which job were these bought for?",
 	onto: "Which job are these being set aside for?",
-	// Add item here and Used on the job (v1.935.0).
+	// Add item here and Used on the job (v1.937.0).
 	found: "Which job are these for?",
 	take: "Which job were these used on?",
 	site: "Which job are these for?",
@@ -622,7 +622,7 @@ export function apply_local(kind, row, values) {
 }
 
 // The buttons a row shows, in order. `warehouse` is the bin on screen; `place` is here_place's answer for it
-// (v1.935.0), which a page from before it does not pass, and then no row offers a take.
+// (v1.937.0), which a page from before it does not pass, and then no row offers a take.
 //   count     Stock Reconciliation create + submit (set_count posts one as the user)
 //   whose     the same, at the Project Shelf when a count there names its jobs (change_whose)
 //   move      Stock Entry create + submit, and something here to move
@@ -630,7 +630,7 @@ export function apply_local(kind, row, values) {
 //             put on (assignable: not the boneyard, the Project Shelf or a job site)
 //   boneyard  the module gate, a transfer, a boneyard set, something here, and not the boneyard
 //   unassign  the module gate, for an item this bin holds by rule, default or nobody's decision
-//   take      "Used on the job" (v1.935.0): Stock Entry create + submit, something here, at the Project Shelf or
+//   take      "Used on the job" (v1.937.0): Stock Entry create + submit, something here, at the Project Shelf or
 //             a job site that is not a finished job's (a take there is charged to that job, and refused)
 export function row_actions(row, perms, warehouse, place) {
 	const p = perms || {};
@@ -698,7 +698,7 @@ export function create_prefill(query) {
 	return /\s/.test(text) ? { item_name: text } : { item_code: text };
 }
 
-// ------------------------------------------------------------------ Add item here (v1.935.0)
+// ------------------------------------------------------------------ Add item here (v1.937.0)
 
 // The purchasing lead's ask (ER-2026-1360795): add an item at the Project Shelf, the boneyard and a job site.
 // Add existing item and New item are an assign, which those places refuse (assignable), so they had no way in

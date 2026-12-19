@@ -439,7 +439,7 @@ class TestStoreRuns(unittest.TestCase):
 
 
 class TestAddItemHere(unittest.TestCase):
-	"""v1.935.0 (ER-2026-1360795): the Bin Manager's Add item here, at the Project Shelf, the boneyard and
+	"""v1.937.0 (ER-2026-1360795): the Bin Manager's Add item here, at the Project Shelf, the boneyard and
 	the job sites. The two rules ``api.stock_scan.add`` applies for it."""
 
 	def test_the_reason_is_one_clean_line(self):

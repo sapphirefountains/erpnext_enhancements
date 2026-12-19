@@ -601,7 +601,7 @@ class TestManagerBoot(_Base):
 			base.bins.manager_boot()
 
 	def test_a_receipt_is_offered_only_to_who_may_post_one(self):
-		"""v1.935.0: Add item here offers "Delivered on a purchase order" only with Purchase Receipt create and
+		"""v1.937.0: Add item here offers "Delivered on a purchase order" only with Purchase Receipt create and
 		submit, the two api.stock_scan.add's receipt needs."""
 		self.assertIs(base.bins.manager_boot()["can_receive"], True)
 		STATE["perm"][("Purchase Receipt", "submit")] = False
@@ -612,7 +612,7 @@ class TestManagerBoot(_Base):
 
 
 class TestAddItemHereOnTheServer(_Base):
-	"""v1.935.0 (ER-2026-1360795): the server half of Add item here, on the real ``api/stock_scan.py``.
+	"""v1.937.0 (ER-2026-1360795): the server half of Add item here, on the real ``api/stock_scan.py``.
 
 	The page saves through /stock-scan's own ``add``, ``move_here`` and ``take``. Two things changed in
 	``add``: the reason given for stock on no record goes into the Stock Entry's remarks (``note``), and

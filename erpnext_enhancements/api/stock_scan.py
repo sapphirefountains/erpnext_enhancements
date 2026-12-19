@@ -1263,12 +1263,12 @@ def add(
 	made here, when the question is answered, so it is kept. No log row is written for the
 	question.
 
-	**At a job site** (v1.935.0, ER-2026-1360795) an order line bought for a different job is
+	**At a job site** (v1.937.0, ER-2026-1360795) an order line bought for a different job is
 	refused before anything is asked or posted (``stock_scan_rules.site_receipt_clash``): a take at
 	the site is charged to the site's job, so the goods would be charged to the wrong one. A line
 	bought for no job may be received there.
 
-	``note`` (v1.935.0) is the reason given for stock added without a purchase order: the Bin
+	``note`` (v1.937.0) is the reason given for stock added without a purchase order: the Bin
 	Manager's *Add item here* asks for one when the stock is on no record. It is added to the Stock
 	Entry's remarks for the reviewer (``stock_scan_rules.add_reason``), and ignored on a receipt.
 	"""
@@ -1394,7 +1394,7 @@ def add(
 
 
 def _refuse_other_jobs_line(location, line, purchase_order):
-	"""Refuse receiving, at a job's site, an order line bought for a different job (v1.935.0,
+	"""Refuse receiving, at a job's site, an order line bought for a different job (v1.937.0,
 	``stock_scan_rules.site_receipt_clash``). Nothing is read anywhere but a site, so a receipt
 	into a bin, the Project Shelf or the boneyard is exactly what it was."""
 	site_job = job_sites.site_project(location.name)

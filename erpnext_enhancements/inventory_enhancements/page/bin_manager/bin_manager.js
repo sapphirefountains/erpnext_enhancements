@@ -107,7 +107,7 @@ const BM_SPLIT_LEVEL = 5;
 // deploy) keeps the bin's own New item as it was, and every other screen says to reload instead of drawing a
 // button that would throw. scripts/test_bin_manager.mjs holds this at or below the bundle's VERSION.
 const BM_CREATE_LEVEL = 6;
-// Add item here and Used on the job (v1.935.0, ER-2026-1360795): the Project Shelf, the boneyard and a job site
+// Add item here and Used on the job (v1.937.0, ER-2026-1360795): the Project Shelf, the boneyard and a job site
 // get a door of their own, saved through /stock-scan's add, move_here and take. A copy of the bundle below this
 // level (a tab open across the deploy) draws neither button, and the bin works as it did.
 // scripts/test_bin_manager.mjs holds this equal to the bundle's VERSION.
@@ -655,7 +655,7 @@ class BinManagerPage {
 		this.$root.find(".bm-name").text(loc ? loc.warehouse_name : warehouse);
 		this.$root.find(".bm-trail").text(loc ? loc.trail || "" : "");
 		const actions = st.boot ? this.bm.bin_actions(perms, warehouse) : [];
-		// Add item here (v1.935.0), where nothing is put on as an item's bin: from a bundle at BM_ADD_LEVEL.
+		// Add item here (v1.937.0), where nothing is put on as an item's bin: from a bundle at BM_ADD_LEVEL.
 		if (st.boot && this.add_ready()) actions.push(...this.bm.here_actions(perms, warehouse, this.ctl.place(warehouse)));
 		const shown = this.reorder_shown();
 		const toggle = this.reorder
@@ -731,7 +731,7 @@ class BinManagerPage {
 		}
 		const perms = this.perms();
 		const warehouse = loc.warehouse;
-		// Used on the job (v1.935.0) is offered by the kind of place this is: from a bundle at BM_ADD_LEVEL.
+		// Used on the job (v1.937.0) is offered by the kind of place this is: from a bundle at BM_ADD_LEVEL.
 		const place = this.add_ready() ? this.ctl.place(warehouse) : undefined;
 		const notes = [];
 		if (perms.boneyard && perms.boneyard === warehouse) {
@@ -1380,7 +1380,7 @@ class BinManagerPage {
 	// get_values()/get_value() again then finds no quantity and says "Enter the quantity you counted,
 	// 0 or more." to a person who just typed 0. So the action uses `picked`, and puts a refused 0 back in
 	// its box (restore_zeros) so the person sees what they typed.
-	// `kind` is the save's kind, or (Add item here, v1.935.0) a function of the values that names it: the person's
+	// `kind` is the save's kind, or (Add item here, v1.937.0) a function of the values that names it: the person's
 	// answer to "Where did these come from?" decides which save it is.
 	save_dialog({ kind, row, title, fields, primary_label, values, on_build, submit }) {
 		let ref = this.ctl.new_ref();
@@ -1402,7 +1402,7 @@ class BinManagerPage {
 					(out) => {
 						busy = false;
 						button.prop("disabled", false);
-						// Not a save: the order line being received has no price (v1.935.0, the question /stock-scan asks).
+						// Not a save: the order line being received has no price (v1.937.0, the question /stock-scan asks).
 						if (out && out.prompt && out.prompt.needs_order_price) {
 							if ("order_rate" in given || given.no_charge) {
 								this.dialog_message(d, __("The order still has no price for this item. Ask purchasing to put one on it."));
@@ -1449,7 +1449,7 @@ class BinManagerPage {
 	// save_dialog), and logic.check_values refuses a blank, a zero, a negative and a cost above the cap in
 	// words, inside the dialog.
 	cost_dialog(kind, row, given, prompt) {
-		// A count is "count in"; stock added with no record (Add item here, v1.935.0) is an add, which is reviewed.
+		// A count is "count in"; stock added with no record (Add item here, v1.937.0) is an add, which is reviewed.
 		const copy = this.bm.costPromptText(prompt, given.qty, kind === "count" ? "count in" : "add");
 		this.save_dialog({
 			kind,
@@ -1731,7 +1731,7 @@ class BinManagerPage {
 	// Drawn into an HTML field, whose wrapper always exists (a Data field that starts hidden has no
 	// input to listen on: see move_dialog). The search box is drawn once per question and only the
 	// results under it are replaced, so typing is never interrupted.
-	// `opts` (v1.935.0, Add item here and Used on the job): `why`, the line under the question; `holders`, whether a
+	// `opts` (v1.937.0, Add item here and Used on the job): `why`, the line under the question; `holders`, whether a
 	// take lists the jobs that hold the item on the shelf; `sites_only`, a search of the jobs that keep a site only.
 	job_picker(d, row, opts) {
 		const o = opts || {};
@@ -2051,7 +2051,7 @@ class BinManagerPage {
 		d.show();
 	}
 
-	// ------------------------------------------------------------------ Add item here (v1.935.0, ER-2026-1360795)
+	// ------------------------------------------------------------------ Add item here (v1.937.0, ER-2026-1360795)
 
 	// The Project Shelf, the boneyard and a job site take no item as its bin, so Add existing item and New item (an
 	// assign) are not offered there. This is their door. Step one finds the item, or makes it with New item; step
@@ -2340,7 +2340,7 @@ class BinManagerPage {
 		return d;
 	}
 
-	// Add item here at a job site with no job of its own (v1.935.0; production's hand-made Job Site - SF). Stock
+	// Add item here at a job site with no job of its own (v1.937.0; production's hand-made Job Site - SF). Stock
 	// there is charged to no job, so the items are added at the job's own site instead: the person names the job,
 	// its site opens (Controller.open_site), and what is at this site can be brought over from it with Moved here.
 	site_dialog() {
@@ -2375,7 +2375,7 @@ class BinManagerPage {
 		});
 	}
 
-	// Used on the job (v1.935.0): a take (api.stock_scan.take, a Material Issue) from the Project Shelf or a job site.
+	// Used on the job (v1.937.0): a take (api.stock_scan.take, a Material Issue) from the Project Shelf or a job site.
 	// At a job's site it is charged to that job (job_site_rules.site_take_project), so nothing is asked; at the
 	// shelf, and at a site with no job of its own, the person names the job (logic.take_rule), and at the shelf the
 	// jobs that hold the item are listed first.
@@ -2416,7 +2416,7 @@ class BinManagerPage {
 		});
 	}
 
-	// "What did one cost?" for an order line with no price (v1.935.0), asked as /stock-scan asks it
+	// "What did one cost?" for an order line with no price (v1.937.0), asked as /stock-scan asks it
 	// (logic.orderPriceText): a person who may price the order types the price of one unit in the ORDER's unit, or
 	// says it was free and why; one who may only mark it free can do that or stop; one who can do neither is told
 	// that purchasing was asked, and nothing is received.
@@ -2556,7 +2556,7 @@ class BinManagerPage {
 	// From a copy of the bundle below BM_CREATE_LEVEL it is the bin's own dialog it always was: this bin, no choice,
 	// saved through submit("create").
 	//
-	// `then` (v1.935.0): called with the new item's code once it is created, by Add item here, which carries on
+	// `then` (v1.937.0): called with the new item's code once it is created, by Add item here, which carries on
 	// with it.
 	create_dialog(prefill, then) {
 		const boot = this.ctl.state.boot || {};

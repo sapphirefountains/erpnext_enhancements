@@ -153,7 +153,7 @@ function makeServer(options) {
 			if (name === "set_count" && fixture.nocost && (!args.rate || fixture.stubborn)) {
 				return { needs_valuation_rate: true, item_code: args.item_code, item_name: "ELBOW, 2 IN", uom: "Unit", qty: args.qty, suggestion: 6.5, source: "the last purchase of it: Purchase Order PO-0007, Oct 3", max_rate: 100000, max_value: 25000 };
 			}
-			// Add item here (v1.935.0): stock on no record for an item with no cost asks what one costs, and a receipt on
+			// Add item here (v1.937.0): stock on no record for an item with no cost asks what one costs, and a receipt on
 			// an order line with no price asks the order's price, until the answer comes with the save.
 			if (name === "add" && fixture.add_nocost && args.without_po && !args.rate) {
 				return { needs_valuation_rate: true, item_code: args.item_code, item_name: "VALVE", uom: "Unit", qty: args.qty, suggestion: null, source: null, max_rate: 100000, max_value: 25000 };
@@ -167,7 +167,7 @@ function makeServer(options) {
 				return { item_code: args.item_code, item_name: args.item_name, repeated: !!server.repeat, message: `Created ${args.item_name} (${args.item_code}). It is on no bin yet: add it to its bin with Add existing item.` };
 			}
 			if (name === "create_and_assign") server.created.push({ warehouse: args.warehouse, item_code: args.item_code, item_name: args.item_name, stock_uom: args.stock_uom });
-			// Add item here (v1.935.0): the item at the place on screen, where else it is and its open order lines.
+			// Add item here (v1.937.0): the item at the place on screen, where else it is and its open order lines.
 			if (name === "get_item" && fixture.item_here) return JSON.parse(JSON.stringify(fixture.item_here(args)));
 			// The item's card at a location: at the Project Shelf it says which jobs hold the item (v1.804.0).
 			if (name === "get_item") return JSON.parse(JSON.stringify(fixture.shelf_item || { item_code: args.item_code, project_shelf: false, shelf_jobs: [], shelf_jobs_exact: true }));
@@ -2932,7 +2932,7 @@ test("the real page: a copy of the bundle below the level keeps the bin's own Ne
 	check("no count opened from an old copy", registry.dialogs.length, 0);
 });
 
-// ------------------------------------------------------------------ Add item here and Used on the job (v1.935.0)
+// ------------------------------------------------------------------ Add item here and Used on the job (v1.937.0)
 
 // ER-2026-1360795, the purchasing lead's ask: an add item and add existing item at the Project Shelf, the boneyard and
 // the job sites. Those places take no item as its bin, so the bin's Add existing item and New item (an assign) are

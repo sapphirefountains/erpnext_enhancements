@@ -239,12 +239,12 @@ only, so a return does not reduce it (only cancelling the issue does). The ledge
 hidden on this site's Project form and nothing here reads it. With neither a line
 nor `without_po`, `add` refuses to post: receiving stock that *is* on an order without the order
 double-counts it on the day the order's own receipt arrives.
-**At a job's site, a line bought for another job is refused** (v1.935.0,
+**At a job's site, a line bought for another job is refused** (v1.937.0,
 `_refuse_other_jobs_line`, `stock_scan_rules.site_receipt_clash`), before the order-price question
 and before anything is written: whatever is at a job's site is taken for that job
 (`job_site_rules.site_take_project`), so receiving another job's parts there would charge them to
 the wrong job on the first take. A line with no job, or the site's own job's, is received as
-before; anywhere that is not a job's site, any line is. `add` also takes **`note`** (v1.935.0): a
+before; anywhere that is not a job's site, any line is. `add` also takes **`note`** (v1.937.0): a
 one-line reason for stock added on no record, cleaned by `stock_scan_rules.add_reason` (tags
 dropped, one line, at most 140 characters) and written into the entry's remarks as "Reason given:
 …" for whoever reviews it. /stock-scan sends none, so nothing changes there.
@@ -1242,7 +1242,7 @@ one, a quantity of at most what is here). Frappe builds no input for a hidden fi
 hidden "Make <bin> this item's bin" box is attached when the box is first shown, never at build time (that threw
 and made the Move button look dead until v1.728.0).
 
-**Add item here and Used on the job (v1.935.0).** ER-2026-1360795, from the purchasing and receiving
+**Add item here and Used on the job (v1.937.0).** ER-2026-1360795, from the purchasing and receiving
 lead: "I need an add item and add existing item to the Project Shelf, Bone Yard, and Job Site
 locations." Add existing item and New item put an item *on a bin* (a Putaway Rule), and nothing is
 assigned at those three places by design, so the ask is met by a different door: **Add item here**,
@@ -2564,6 +2564,39 @@ in the 180 days before 2026-11-12 had a rate of 0.
 
 Left alone: returns, internal transfers, non-stock lines, and every document already submitted.
 Accounting's way past it in a console is `doc.flags.ignore_receipt_price_guard`.
+
+## When it arrived: received dates on the order (v1.935.0)
+
+ER-2026-1368785 asked for the order to "mark and remember" when its items arrived, so the
+purchasing role can see each supplier's turnaround and plan the next order from it.
+`received_qty` and `per_received` say how much is here, never when. `po_received_dates.py` (a
+top-level module beside `po_order_stage.py`) keeps three read-only dates on the order, written
+by the Purchase Receipt and never by a person:
+
+| Field | Where on the form | What it holds |
+|---|---|---|
+| *Received Date* (`Purchase Order Item.custom_received_date`) | the item row's own form, after *Received Qty* | The posting date of the latest submitted receipt for that line |
+| *Last Received* (`Purchase Order.custom_last_received_date`) | the first section, after *Expected Delivery Date* | The latest of those across the order |
+| *Turnaround (Days)* (`Purchase Order.custom_turnaround_days`) | under *Last Received*, shown at 100% received | Calendar days from the PO Date to *Last Received*, once the whole order is received |
+
+* **ERPNext's Procurement Tracker report already works out the line date** ("Actual Delivery
+  Date"), but only while it runs, and it never measured turnaround. The rule here is the report's,
+  copied on purpose: submitted receipts only, returns left out, latest posting date per line.
+* **The rules were the operations manager's picks of 2026-12-18:** turnaround starts at the PO Date
+  (the approval stamp fell on that day for 196 of 200 received orders); the latest receipt per line;
+  turnaround only once fully received; a return is not an arrival; a canceled receipt is undone by
+  working the dates out again from the receipts still submitted; calendar days.
+* **Every way of receiving reaches it**, because each ends in a submitted Purchase Receipt:
+  *Receive Items*, Create > Purchase Receipt, the intake drafts once submitted, and a Stock Scan
+  "+" on an order line. A Purchase Invoice with *Update Stock* is not listened to; prod had none
+  against an order. Store-run receipts have no order and are not touched.
+* **The date is the receipt's posting date**, which is the day it was entered unless someone
+  changed it. *Receive Items* has a date field for a late entry.
+* **The Int column cannot be blank**: frappe makes every Int column `NOT NULL DEFAULT 0`. So a
+  part-received order holds 0 and the form hides it. Anything that reads *Turnaround (Days)*
+  must check `per_received` too, because a same-day order is a real 0.
+* **Orders received before v1.935.0** were filled in by `patches/backfill_po_received_dates.py`
+  (223 orders, 539 lines on 2026-12-18), using the hook's own recompute.
 
 ## Tests
 

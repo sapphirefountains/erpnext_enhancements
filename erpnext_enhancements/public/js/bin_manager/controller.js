@@ -34,7 +34,7 @@
  * (carry_notice), and the new item's count is offered on the bin once its list holds the item
  * (count_next, take_count_next).
  *
- * ADD ITEM HERE (v1.935.0, ER-2026-1360795) is a save like any other (submit), with the kind the person's
+ * ADD ITEM HERE (v1.937.0, ER-2026-1360795) is a save like any other (submit), with the kind the person's
  * answer to "Where did these come from?" names. Its reads are item_here (the item at the place on screen: where
  * else it is, its open order lines) and, at a job site with no job of its own, open_site, which opens the job's
  * own site and goes to it: one set_route, one entry, the notice carried across as New item's is.
@@ -487,7 +487,7 @@ export class Controller {
 	// One save from a dialog. Resolves { message, result }; rejects { message, keep_ref }, the
 	// dialog showing the message inline and sending the same reference again only when keep_ref.
 	// Resolves { prompt } instead when the server asked for a unit cost (logic.isCostPrompt) or, for a receipt
-	// on an order line with no price, for the order's price (logic.isOrderPricePrompt, v1.935.0): nothing was
+	// on an order line with no price, for the order's price (logic.isOrderPricePrompt, v1.937.0): nothing was
 	// saved, so nothing is reported, listed or reloaded, and the page asks and submits again.
 	submit(kind, row, values, ref) {
 		// The place the row is at: the bin on screen, or the one a view's row names (By project
@@ -589,7 +589,7 @@ export class Controller {
 	}
 
 	/**
-	 * Add item here at a job site with no job of its own (v1.935.0): stock there is charged to nobody, so the
+	 * Add item here at a job site with no job of its own (v1.937.0): stock there is charged to nobody, so the
 	 * items are added at the job's own site instead. Opens it (api.stock_scan.job_site, which refuses a job that
 	 * has finished, and creates the site the first time) and goes to it, with a notice saying how to bring over
 	 * what is at the site with no job. Opening a site posts no stock: a failure saved nothing.

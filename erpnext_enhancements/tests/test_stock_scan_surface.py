@@ -104,7 +104,7 @@ CONTRACT = {
 		{"item_code", "warehouse", "qty", "client_ref"},
 		# ``order_rate``, ``no_charge`` and ``no_charge_reason`` (v1.809.0): the answer to "what did
 		# one cost?" when the order line being received is a stock item's with no price.
-		# ``note`` (v1.935.0): the Bin Manager's one-line reason for stock added on no record.
+		# ``note`` (v1.937.0): the Bin Manager's one-line reason for stock added on no record.
 		{
 			"purchase_order_item",
 			"without_po",
