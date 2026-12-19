@@ -1266,6 +1266,8 @@ def manager_boot():
 	* ``can_count`` -- Stock Reconciliation create **and** submit (:func:`set_count` posts one as
 	  the user); ``can_move`` -- Stock Entry create and submit (a move posts a transfer).
 	* ``can_create_items`` -- Item create, which the quick Item is inserted with.
+	* ``can_receive`` -- Purchase Receipt create and submit (v1.937.0): *Add item here* offers
+	  "Delivered on a purchase order" only to a caller who could post the receipt.
 	* ``can_open_items`` -- Item read: the page links an item's name to its Item record only for those who
 	  can open it.
 	* ``show_reorder`` -- the caller's own switch for the Reorder column (``planner_views_prefs``), off by
@@ -1325,6 +1327,12 @@ def manager_boot():
 			frappe.has_permission("Stock Entry", "create") and frappe.has_permission("Stock Entry", "submit")
 		),
 		"can_create_items": bool(frappe.has_permission("Item", "create")),
+		# Add item here's "Delivered on a purchase order" (v1.937.0): api.stock_scan.add posts a
+		# Purchase Receipt as the user for it.
+		"can_receive": bool(
+			frappe.has_permission("Purchase Receipt", "create")
+			and frappe.has_permission("Purchase Receipt", "submit")
+		),
 		# A count at the Project Shelf names its jobs (v1.843.0): the dialog asks count_plan, and the
 		# shelf's rows offer Change whose. A page that does not see this flag counts as it always did.
 		"shelf_count_jobs": bool(project_shelf.warehouses()),

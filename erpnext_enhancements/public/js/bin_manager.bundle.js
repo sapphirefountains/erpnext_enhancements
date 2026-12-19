@@ -34,7 +34,11 @@ import { Controller } from "./bin_manager/controller.js";
 // 6 since v1.894.0: New item from every screen, the bin optional (Controller.create_item, take_count_next;
 // logic.create_bins, create_start, create_request, create_prefill, can_create). The page's BM_CREATE_LEVEL is 6:
 // a tab holding a level-5 copy across the deploy keeps the bin's own New item and says to reload elsewhere.
-const VERSION = 6;
+// 7 since v1.937.0 (ER-2026-1360795): Add item here at the Project Shelf, the boneyard and a job site, and Used
+// on the job (logic.here_place, here_actions, add_sources, add_job_rule, take_rule, the move_here / receive /
+// found / take requests, the order-price prompt; Controller.item_here, open_site). The page's BM_ADD_LEVEL is 7:
+// a tab holding a level-6 copy across the deploy draws neither button, and the bin works as it did.
+const VERSION = 7;
 
 try {
 	if (typeof window !== "undefined" && !(window.sf_bin_manager && window.sf_bin_manager.version >= VERSION)) {
